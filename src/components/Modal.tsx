@@ -1,0 +1,40 @@
+import { useEffect, useRef, type ReactNode } from 'react'
+import { X } from 'lucide-react'
+
+interface Props {
+  title: string
+  onClose: () => void
+  children: ReactNode
+}
+
+/** Diálogo nativo (<dialog>) em formato de bottom sheet no mobile. */
+export default function Modal({ title, onClose, children }: Props) {
+  const ref = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const d = ref.current
+    if (d && !d.open) d.showModal()
+  }, [])
+
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      aria-label={title}
+      className="m-0 mt-auto max-h-[90dvh] w-full max-w-none overflow-y-auto rounded-t-2xl border border-border bg-surface p-0 text-foreground backdrop:bg-background/70 sm:m-auto sm:max-w-md sm:rounded-2xl"
+    >
+      <div className="flex flex-col gap-4 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <header className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Fechar" className="-mr-2 grid size-11 place-items-center text-muted">
+            <X className="size-5" />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  )
+}

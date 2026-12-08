@@ -1,0 +1,136 @@
+import { useState, type FormEvent } from 'react'
+import { Lock, Upload } from 'lucide-react'
+import { createSession, type CryptoSession } from '../lib/crypto'
+import { emptyVault, type VaultData } from '../lib/types'
+import { hasVault, readStoredBlob, saveVault, unlockBlob, wipeVault } from '../lib/vault'
+import RestoreDialog from './RestoreDialog'
+
+interface Props {
+  onUnlock: (s: CryptoSession, d: VaultData) => void
+}
+
+const MIN_LENGTH = 8
+
+export default function Login({ onUnlock }: Props) {
+  const [exists, setExists] = useState(hasVault)
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [restoring, setRestoring] = useState(false)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setError('')
+    if (!exists) {
+      if (password.length < MIN_LENGTH) return setError(`Use pelo menos ${MIN_LENGTH} caracteres.`)
+      if (password !== confirm) return setError('As senhas não coincidem.')
+    }
+    setBusy(true)
+    try {
+      if (exists) {
+        const blob = readStoredBlob()
+        if (!blob) throw new Error('Cofre não encontrado.')
+        const { session, data } = await unlockBlob(password, blob)
+        onUnlock(session, data)
+      } else {
+        const session = await createSession(password)
+        const data = emptyVault()
+        await saveVault(session, data)
+        onUnlock(session, data)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro inesperado.')
+      setBusy(false)
+    }
+  }
+
+  function reset() {
+    if (!confirm_('Apagar todos os dados deste aparelho? Isso não pode ser desfeito.')) return
+    wipeVault()
+    setExists(false)
+    setPassword('')
+    setError('')
+  }
+
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center gap-8 px-6 py-12">
+      <header className="flex flex-col items-center gap-3 text-center">
+        <img src="./icons/icon-192.png" alt="" className="size-16 rounded-2xl" />
+        <h1 className="text-2xl font-semibold">Carteira</h1>
+        <p className="text-sm leading-relaxed text-muted text-pretty">
+          {exists
+            ? 'Digite sua senha para desbloquear.'
+            : 'Crie uma senha. Ela cifra seus dados neste aparelho e nunca é salva. Se esquecer, os dados serão perdidos.'}
+        </p>
+      </header>
+
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted">Senha</span>
+          <input
+            type="password"
+            autoComplete={exists ? 'current-password' : 'new-password'}
+            autoFocus
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="h-12 rounded-xl border border-border bg-surface px-4 outline-none focus:border-primary"
+          />
+        </label>
+        {!exists && (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm text-muted">Confirmar senha</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              className="h-12 rounded-xl border border-border bg-surface px-4 outline-none focus:border-primary"
+            />
+          </label>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-loss">
+            {error}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={busy || !password}
+          className="mt-2 flex h-12 items-center justify-center gap-2 rounded-xl bg-primary font-medium text-primary-foreground disabled:opacity-50"
+        >
+          <Lock className="size-4" aria-hidden />
+          {busy ? 'Processando…' : exists ? 'Desbloquear' : 'Criar cofre'}
+        </button>
+      </form>
+
+      <div className="flex flex-col items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setRestoring(true)}
+          className="flex h-11 items-center gap-2 px-3 text-sm text-muted"
+        >
+          <Upload className="size-4" aria-hidden />
+          Restaurar backup
+        </button>
+        {exists && (
+          <button type="button" onClick={reset} className="h-11 px-3 text-sm text-loss/80">
+            Esqueci a senha (apagar dados)
+          </button>
+        )}
+      </div>
+
+      {restoring && (
+        <RestoreDialog
+          onClose={() => setRestoring(false)}
+          onRestored={(s, d) => {
+            setRestoring(false)
+            onUnlock(s, d)
+          }}
+        />
+      )}
+    </main>
+  )
+}
+
+const confirm_ = (msg: string) => window.confirm(msg)

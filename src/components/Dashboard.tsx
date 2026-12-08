@@ -1,0 +1,166 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Eye, EyeOff, Lock, Plus, RefreshCw } from 'lucide-react'
+import type { CryptoSession } from '../lib/crypto'
+import { relativeTime } from '../lib/format'
+import { buildSeries, refreshAll, totals, valueAsset } from '../lib/portfolio'
+import type { Asset, VaultData } from '../lib/types'
+import Summary from './Summary'
+import Chart from './Chart'
+import AssetList from './AssetList'
+import AssetForm from './AssetForm'
+import DataActions from './DataActions'
+
+interface Props {
+  data: VaultData
+  session: CryptoSession
+  onChange: (d: VaultData) => void
+  onReplace: (s: CryptoSession, d: VaultData) => void
+  onLock: () => void
+}
+
+export default function Dashboard({ data, session, onChange, onReplace, onLock }: Props) {
+  const [refreshing, setRefreshing] = useState(false)
+  const [errors, setErrors] = useState<string[]>([])
+  const [editing, setEditing] = useState<Asset | 'new' | null>(null)
+  const dataRef = useRef(data)
+  dataRef.current = data
+
+  const hidden = data.settings.hideBalances
+  const vals = useMemo(() => data.assets.map((a) => valueAsset(a, data.prices)), [data.assets, data.prices])
+  const total = useMemo(() => totals(vals), [vals])
+  const series = useMemo(() => buildSeries(data), [data])
+
+  async function refresh() {
+    if (refreshing) return
+    setRefreshing(true)
+    setErrors([])
+    const r = await refreshAll(dataRef.current)
+    // Mescla com o estado atual (o usuário pode ter editado durante a atualização).
+    const current = dataRef.current
+    const byId = new Map(r.data.assets.map((a) => [a.id, a]))
+    onChange({
+      ...current,
+      prices: r.data.prices,
+      history: r.data.history,
+      snapshots: r.data.snapshots,
+      assets: current.assets.map((a) => {
+        const fresh = byId.get(a.id)
+        return fresh && fresh.source === a.source
+          ? { ...a, quantity: fresh.quantity, updatedAt: fresh.updatedAt, error: fresh.error, addressCount: fresh.addressCount }
+          : a
+      }),
+    })
+    setErrors(r.errors)
+    setRefreshing(false)
+  }
+
+  // Atualiza ao abrir o app se os preços estiverem desatualizados (> 10 min).
+  useEffect(() => {
+    const age = data.prices ? Date.now() - new Date(data.prices.updatedAt).getTime() : Infinity
+    if (age > 10 * 60_000) refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function saveAsset(asset: Asset) {
+    const exists = data.assets.some((a) => a.id === asset.id)
+    onChange({ ...data, assets: exists ? data.assets.map((a) => (a.id === asset.id ? asset : a)) : [...data.assets, asset] })
+    setEditing(null)
+  }
+
+  function deleteAsset(id: string) {
+    onChange({ ...data, assets: data.assets.filter((a) => a.id !== id) })
+    setEditing(null)
+  }
+
+  const toggleHidden = () => onChange({ ...data, settings: { ...data.settings, hideBalances: !hidden } })
+
+  return (
+    <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-10 flex items-center justify-between bg-background/90 px-4 py-2 backdrop-blur">
+        <h1 className="text-lg font-semibold">Carteira</h1>
+        <nav className="flex items-center" aria-label="Ações">
+          <IconButton label={hidden ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={toggleHidden}>
+            {hidden ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+          </IconButton>
+          <IconButton label="Atualizar saldos" onClick={refresh} disabled={refreshing}>
+            <RefreshCw className={`size-5 ${refreshing ? 'animate-spin' : ''}`} />
+          </IconButton>
+          <IconButton label="Bloquear" onClick={onLock}>
+            <Lock className="size-5" />
+          </IconButton>
+        </nav>
+      </header>
+
+      <main className="flex flex-1 flex-col gap-6 px-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <Summary total={total} hidden={hidden} />
+
+        <p className="-mt-4 text-xs text-muted" aria-live="polite">
+          {refreshing ? 'Atualizando…' : `Preços atualizados ${relativeTime(data.prices?.updatedAt)}`}
+        </p>
+
+        {errors.length > 0 && (
+          <ul role="alert" className="flex flex-col gap-1 rounded-xl border border-loss/30 bg-loss/10 p-3 text-sm text-loss">
+            {errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        )}
+
+        <Chart points={series} hidden={hidden} />
+
+        <section className="flex flex-col gap-3" aria-labelledby="assets-title">
+          <div className="flex items-center justify-between">
+            <h2 id="assets-title" className="font-semibold">
+              Ativos
+            </h2>
+            <button
+              type="button"
+              onClick={() => setEditing('new')}
+              className="flex h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-primary"
+            >
+              <Plus className="size-4" aria-hidden />
+              Adicionar
+            </button>
+          </div>
+          <AssetList vals={vals} totalBrl={total.brl} hidden={hidden} onSelect={setEditing} />
+        </section>
+
+        <DataActions data={data} session={session} onReplace={onReplace} />
+      </main>
+
+      {editing && (
+        <AssetForm
+          initial={editing === 'new' ? undefined : editing}
+          onSave={saveAsset}
+          onDelete={deleteAsset}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function IconButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className="grid size-11 place-items-center rounded-xl text-muted hover:text-foreground disabled:opacity-50"
+    >
+      {children}
+    </button>
+  )
+}

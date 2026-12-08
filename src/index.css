@@ -1,0 +1,38 @@
+@import 'tailwindcss' source(none);
+@source './';
+
+@theme {
+  --color-background: #0f1115;
+  --color-surface: #171a21;
+  --color-surface-2: #1f232c;
+  --color-border: #2a2f3a;
+  --color-foreground: #e8eaee;
+  --color-muted: #8a91a0;
+  --color-primary: #f7931a;
+  --color-primary-foreground: #0f1115;
+  --color-gain: #3fb68b;
+  --color-loss: #e5484d;
+  --font-sans: system-ui, -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+html,
+body,
+#root {
+  min-height: 100dvh;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
