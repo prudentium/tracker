@@ -7,9 +7,10 @@ import { HDKey } from '@scure/bip32'
 import * as btc from '@scure/btc-signer'
 import type { ScriptType } from './types'
 
-const MEMPOOL = 'https://mempool.space/api'
+const ESPLORA = ['https://mempool.space/api', 'https://blockstream.info/api']
 const GAP_LIMIT = 20
-const CONCURRENCY = 4
+const CONCURRENCY = 2
+const BATCH_DELAY_MS = 350
 
 const VERSIONS: Record<string, { pub: number; script: Exclude<ScriptType, 'auto'> }> = {
   xpub: { pub: 0x0488b21e, script: 'pkh' },
@@ -106,13 +107,29 @@ interface AddrStats {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+const MAX_ATTEMPTS = 6
+const REQUEST_TIMEOUT_MS = 8_000
+// Sticks to whichever Esplora server last answered so one slow host doesn't stall every request.
+let preferredServer = 0
+
 async function fetchAddress(addr: string, attempt = 0): Promise<AddrStats> {
-  const res = await fetch(`${MEMPOOL}/address/${addr}`)
-  if (res.status === 429 && attempt < 4) {
-    await sleep(1000 * 2 ** attempt)
+  const serverIndex = (preferredServer + attempt) % ESPLORA.length
+  const api = ESPLORA[serverIndex]
+  let res: Response
+  try {
+    res = await fetch(`${api}/address/${addr}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    if (res.ok) preferredServer = serverIndex
+  } catch {
+    // Esplora servers return 429 without CORS headers, so the browser surfaces it as a network error.
+    if (attempt + 1 >= MAX_ATTEMPTS) throw new Error('Servidores BTC indisponíveis ou limitando requisições. Tente de novo em instantes.')
+    await sleep(1000 * 2 ** Math.floor(attempt / ESPLORA.length))
     return fetchAddress(addr, attempt + 1)
   }
-  if (!res.ok) throw new Error(`mempool.space respondeu ${res.status}`)
+  if ((res.status === 429 || res.status >= 500) && attempt + 1 < MAX_ATTEMPTS) {
+    await sleep(1000 * 2 ** Math.floor(attempt / ESPLORA.length))
+    return fetchAddress(addr, attempt + 1)
+  }
+  if (!res.ok) throw new Error(`Servidor BTC respondeu ${res.status}`)
   const j = await res.json()
   const c = j.chain_stats
   const m = j.mempool_stats
@@ -135,6 +152,7 @@ async function scanChain(spec: XpubSpec, prefix: number[]) {
     }
     scanned += batch.length
     index += CONCURRENCY
+    if (unusedStreak < GAP_LIMIT) await sleep(BATCH_DELAY_MS)
   }
   return { sats, scanned }
 }

@@ -4,7 +4,9 @@ import { toLocalDate } from './format'
 const CG = 'https://api.coingecko.com/api/v3'
 
 export async function fetchPrices(): Promise<Prices> {
-  const res = await fetch(`${CG}/simple/price?ids=bitcoin,usd-coin&vs_currencies=brl,usd`)
+  const res = await fetch(`${CG}/simple/price?ids=bitcoin,usd-coin&vs_currencies=brl,usd`, {
+    signal: AbortSignal.timeout(15_000),
+  })
   if (!res.ok) throw new Error(`CoinGecko respondeu ${res.status}`)
   const j = await res.json()
   if (!j.bitcoin?.brl || !j['usd-coin']?.brl) throw new Error('Resposta de preços inválida')
@@ -16,7 +18,9 @@ export async function fetchPrices(): Promise<Prices> {
 }
 
 async function dailyBrl(id: string): Promise<[string, number][]> {
-  const res = await fetch(`${CG}/coins/${id}/market_chart?vs_currency=brl&days=90&interval=daily`)
+  const res = await fetch(`${CG}/coins/${id}/market_chart?vs_currency=brl&days=90&interval=daily`, {
+    signal: AbortSignal.timeout(15_000),
+  })
   if (!res.ok) throw new Error(`CoinGecko respondeu ${res.status}`)
   const j = (await res.json()) as { prices: [number, number][] }
   const byDay = new Map<string, number>()

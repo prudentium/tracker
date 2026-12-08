@@ -20,6 +20,7 @@ export async function fetchUsdcBalance(address: string): Promise<number> {
       method: 'eth_call',
       params: [{ to: USDC_BASE, data }, 'latest'],
     }),
+    signal: AbortSignal.timeout(15_000),
   })
   if (!res.ok) throw new Error(`RPC Base respondeu ${res.status}`)
   const j = await res.json()
