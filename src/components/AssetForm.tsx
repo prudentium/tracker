@@ -1,0 +1,180 @@
+import { useMemo, useState, type FormEvent } from 'react'
+import { isEvmAddress } from '../lib/base'
+import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
+import { fmtQty, parseNumber } from '../lib/format'
+import { KIND_INFO } from '../lib/portfolio'
+import type { Asset, AssetKind, ScriptType } from '../lib/types'
+import Modal from './Modal'
+
+interface Props {
+  initial?: Asset
+  onSave: (a: Asset) => void
+  onDelete: (id: string) => void
+  onClose: () => void
+}
+
+const KINDS = Object.keys(KIND_INFO) as AssetKind[]
+
+const SCRIPTS: { value: ScriptType; label: string }[] = [
+  { value: 'auto', label: 'Automático (pelo prefixo)' },
+  { value: 'wpkh', label: 'Native SegWit (bc1q…)' },
+  { value: 'sh-wpkh', label: 'Nested SegWit (3…)' },
+  { value: 'pkh', label: 'Legacy (1…)' },
+  { value: 'tr', label: 'Taproot (bc1p…)' },
+]
+
+const input = 'h-12 w-full rounded-xl border border-border bg-background px-4 outline-none focus:border-primary'
+
+export default function AssetForm({ initial, onSave, onDelete, onClose }: Props) {
+  const [kind, setKind] = useState<AssetKind>(initial?.kind ?? 'btc-onchain')
+  const [label, setLabel] = useState(initial?.label ?? '')
+  const [source, setSource] = useState(initial?.source ?? '')
+  const [scriptType, setScriptType] = useState<ScriptType>(initial?.scriptType ?? 'auto')
+  const [quantity, setQuantity] = useState(initial ? String(initial.quantity).replace('.', ',') : '')
+  const [avgPrice, setAvgPrice] = useState(initial?.avgPriceBrl ? String(initial.avgPriceBrl).replace('.', ',') : '')
+  const [error, setError] = useState('')
+
+  const info = KIND_INFO[kind]
+  const isXpub = kind === 'btc-onchain' && /^[xyz]pub/.test(source.trim())
+  const preview = useMemo(
+    () => (kind === 'btc-onchain' && source.trim() && !/^(bc1|[13])/.test(source.trim()) ? previewFirstAddress(source, scriptType) : null),
+    [kind, source, scriptType],
+  )
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    setError('')
+    const src = source.trim()
+    if (looksLikeSecret(src) || looksLikeSecret(label)) {
+      return setError('Nunca insira seed, chave privada ou blinding key. Use apenas dados públicos.')
+    }
+    if (info.auto) {
+      try {
+        if (kind === 'btc-onchain') parseBtcSource(src, scriptType)
+        else if (!isEvmAddress(src)) throw new Error('Endereço 0x inválido')
+      } catch (err) {
+        return setError(err instanceof Error ? err.message : 'Origem inválida')
+      }
+    }
+    const qty = info.auto ? (initial?.source === src ? initial.quantity : 0) : parseNumber(quantity)
+    if (!info.auto && (!Number.isFinite(qty) || qty < 0)) return setError('Quantidade inválida')
+    const avg = avgPrice.trim() ? parseNumber(avgPrice) : 0
+    if (!Number.isFinite(avg) || avg < 0) return setError('Preço médio inválido')
+
+    onSave({
+      id: initial?.id ?? crypto.randomUUID(),
+      kind,
+      label: label.trim().slice(0, 40) || info.name,
+      source: info.auto ? src : undefined,
+      scriptType: kind === 'btc-onchain' && isXpub ? scriptType : undefined,
+      quantity: qty,
+      avgPriceBrl: avg,
+      updatedAt: info.auto && initial?.source === src ? initial.updatedAt : undefined,
+      addressCount: info.auto && initial?.source === src ? initial.addressCount : undefined,
+    })
+  }
+
+  return (
+    <Modal title={initial ? 'Editar ativo' : 'Novo ativo'} onClose={onClose}>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted">Tipo</span>
+          <select
+            value={kind}
+            disabled={!!initial}
+            onChange={(e) => setKind(e.target.value as AssetKind)}
+            className={input}
+          >
+            {KINDS.map((k) => (
+              <option key={k} value={k}>
+                {KIND_INFO[k].name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted">Nome</span>
+          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={info.name} maxLength={40} className={input} />
+        </label>
+
+        {info.auto ? (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm text-muted">{info.hint}</span>
+            <textarea
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              rows={3}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              className="w-full rounded-xl border border-border bg-background p-3 font-mono text-sm outline-none focus:border-primary"
+              style={{ fontSize: 16 }}
+            />
+            <span className="text-xs leading-relaxed text-muted">
+              Apenas dados públicos. Nunca informe seed, chave privada ou blinding key.
+            </span>
+          </label>
+        ) : (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm text-muted">Quantidade ({info.unit})</span>
+            <input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0,00" className={input} />
+          </label>
+        )}
+
+        {isXpub && (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm text-muted">Tipo de endereço</span>
+            <select value={scriptType} onChange={(e) => setScriptType(e.target.value as ScriptType)} className={input}>
+              {SCRIPTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {preview && (
+          <p className="break-all rounded-lg bg-surface-2 p-3 font-mono text-xs leading-relaxed text-muted">
+            Primeiro endereço: {preview}
+          </p>
+        )}
+
+        {info.auto && initial && (
+          <p className="text-xs text-muted">
+            Saldo atual: {fmtQty(initial.quantity)} {info.unit}
+            {initial.addressCount ? ` (${initial.addressCount} endereços consultados)` : ''}
+          </p>
+        )}
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm text-muted">Preço médio pago por {info.unit} (R$)</span>
+          <input inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" className={input} />
+        </label>
+
+        {error && (
+          <p role="alert" className="text-sm text-loss">
+            {error}
+          </p>
+        )}
+
+        <div className="flex gap-3">
+          {initial && (
+            <button
+              type="button"
+              onClick={() => window.confirm('Remover este ativo?') && onDelete(initial.id)}
+              className="h-12 flex-1 rounded-xl border border-border text-loss"
+            >
+              Remover
+            </button>
+          )}
+          <button type="submit" className="h-12 flex-[2] rounded-xl bg-primary font-medium text-primary-foreground">
+            Salvar
+          </button>
+        </div>
+        {info.auto && !initial && <p className="text-xs text-muted">O saldo será consultado ao tocar em atualizar.</p>}
+      </form>
+    </Modal>
+  )
+}

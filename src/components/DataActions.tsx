@@ -1,0 +1,60 @@
+import { useState } from 'react'
+import { Download, FileSpreadsheet, Upload } from 'lucide-react'
+import { encryptJson, type CryptoSession } from '../lib/crypto'
+import { buildCsv, downloadFile, stamp } from '../lib/export'
+import type { VaultData } from '../lib/types'
+import RestoreDialog from './RestoreDialog'
+
+interface Props {
+  data: VaultData
+  session: CryptoSession
+  onReplace: (s: CryptoSession, d: VaultData) => void
+}
+
+/** Exportar CSV, gerar backup cifrado e restaurar backup. */
+export default function DataActions({ data, session, onReplace }: Props) {
+  const [restoring, setRestoring] = useState(false)
+
+  async function backup() {
+    const blob = await encryptJson(session, data)
+    downloadFile(`carteira-backup-${stamp()}.json`, JSON.stringify(blob), 'application/json')
+  }
+
+  const csv = () => downloadFile(`carteira-${stamp()}.csv`, buildCsv(data), 'text/csv;charset=utf-8')
+
+  const btn = 'flex h-12 items-center gap-3 px-4 text-left text-sm active:bg-surface-2'
+
+  return (
+    <section aria-labelledby="data-title" className="flex flex-col gap-3">
+      <h2 id="data-title" className="font-semibold">
+        Dados
+      </h2>
+      <div className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+        <button type="button" onClick={csv} className={btn}>
+          <FileSpreadsheet className="size-4 text-muted" aria-hidden />
+          Exportar CSV
+        </button>
+        <button type="button" onClick={backup} className={btn}>
+          <Download className="size-4 text-muted" aria-hidden />
+          Baixar backup cifrado
+        </button>
+        <button type="button" onClick={() => setRestoring(true)} className={btn}>
+          <Upload className="size-4 text-muted" aria-hidden />
+          Restaurar backup
+        </button>
+      </div>
+      <p className="text-xs leading-relaxed text-muted">
+        O backup é cifrado com a sua senha atual. Para restaurar, você precisará dela.
+      </p>
+      {restoring && (
+        <RestoreDialog
+          onClose={() => setRestoring(false)}
+          onRestored={(s, d) => {
+            setRestoring(false)
+            onReplace(s, d)
+          }}
+        />
+      )}
+    </section>
+  )
+}
