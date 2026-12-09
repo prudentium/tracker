@@ -13,13 +13,13 @@ export default function Summary({ total, hidden }: Props) {
   return (
     <section aria-label="Patrimônio total" className="flex flex-col gap-1 pt-4">
       <p className="text-sm text-muted">Patrimônio total</p>
-      <p className="tabular text-4xl font-semibold tracking-tight">{h(fmtBrl(total.brl))}</p>
+      <p className="tabular text-[44px] leading-[1.1] font-bold tracking-tight">{h(fmtBrl(total.brl))}</p>
       <p className="tabular flex flex-wrap gap-x-3 text-sm text-muted">
         <span>{h(fmtUsd(total.usd))}</span>
       </p>
       {total.cost > 0 && (
         <p className={`tabular mt-1 text-sm ${tone}`}>
-          {h(signedBrl(total.pnl))} ({fmtPct(total.pnlPct)}) <span className="text-muted">{total.partial ? 'só nos ativos com preço médio' : 'sobre o custo'}</span>
+          {h(signedBrl(total.pnl))} ({fmtPct(total.pnlPct)}) <span className="text-muted">{total.partial ? 'nos ativos com preço médio' : 'sobre o custo'}</span>
         </p>
       )}
     </section>

@@ -22,7 +22,7 @@ export default function AssetList({ vals, totalBrl, hidden, onSelect }: Props) {
   const h = (s: string) => (hidden ? HIDDEN : s)
 
   return (
-    <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+    <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl bg-surface">
       {vals.map((v) => {
         const info = KIND_INFO[v.asset.kind]
         const share = totalBrl > 0 ? v.valueBrl / totalBrl : 0
@@ -35,12 +35,12 @@ export default function AssetList({ vals, totalBrl, hidden, onSelect }: Props) {
               className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left active:bg-surface-2"
             >
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex items-center gap-1.5 truncate font-medium">
+                <span className="flex items-center gap-1.5 truncate text-[17px] font-medium">
                   {v.asset.label}
                   {v.asset.error && <AlertCircle className="size-4 shrink-0 text-loss" aria-label="Erro ao atualizar" />}
                 </span>
-                <span className="tabular truncate text-xs text-muted">
-                  {info.name} · {h(`${fmtQty(v.asset.quantity)} ${info.unit}`)}
+                <span className="tabular text-[13px] text-muted">
+                  {v.asset.label !== info.name && `${info.name} · `}{h(`${fmtQty(v.asset.quantity)} ${info.unit}`)}
                   {info.auto && ` · ${relativeTime(v.asset.updatedAt)}`}
                 </span>
               </div>

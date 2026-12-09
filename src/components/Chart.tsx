@@ -19,7 +19,7 @@ export default function Chart({ points, hidden }: Props) {
   return (
     <section aria-label="Patrimônio nos últimos 90 dias" className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between">
-        <h2 className="font-semibold">90 dias</h2>
+        <h2 className="section-title">90 dias</h2>
         {estimated && hasData && <span className="text-xs text-muted">Dias sem registro são estimados</span>}
       </div>
       <div className="h-48 w-full">
