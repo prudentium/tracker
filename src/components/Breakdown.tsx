@@ -1,5 +1,8 @@
+import { useState } from 'react'
+import { Check, ChevronRight } from 'lucide-react'
 import { HIDDEN, fmtBrl, fmtSats, fmtUsd } from '../lib/format'
 import { breakdown, type AssetValuation } from '../lib/portfolio'
+import Modal from './Modal'
 
 interface Props {
   vals: AssetValuation[]
@@ -7,47 +10,80 @@ interface Props {
   onToggle: (id: string) => void
 }
 
-function Row({ title, value, sub }: { title: string; value: string; sub: string }) {
+function Stat({ title, value, sub, dot }: { title: string; value: string; sub: string; dot: string }) {
   return (
-    <li className="flex min-h-16 items-center justify-between gap-3 px-4 py-3">
-      <span className="text-[17px]">{title}</span>
-      <span className="tabular flex flex-col items-end">
-        <span className="text-[17px] font-semibold">{value}</span>
-        <span className="text-[13px] text-muted">{sub}</span>
+    <div className="flex min-w-0 flex-col gap-0.5 px-4 py-3">
+      <span className="flex items-center gap-1.5 text-xs text-muted">
+        <span aria-hidden className={`size-2 rounded-full ${dot}`} />
+        {title}
       </span>
-    </li>
+      <span className="tabular truncate text-[17px] font-semibold">{value}</span>
+      <span className="tabular truncate text-xs text-muted">{sub}</span>
+    </div>
   )
 }
 
+/**
+ * Alocação numa barra e dois números, não um painel. Quais ativos entram no
+ * equivalente é ajuste raro: mora numa folha, a um toque, sem chips laranja
+ * nem parágrafo de instrução na home.
+ */
 export default function Breakdown({ vals, hidden, onToggle }: Props) {
+  const [open, setOpen] = useState(false)
   if (vals.length === 0) return null
   const b = breakdown(vals)
   const h = (s: string) => (hidden ? HIDDEN : s)
+  const total = b.btc.brl + b.fiat.brl
+  const btcShare = total > 0 ? (b.btc.brl / total) * 100 : 0
 
   return (
-    <section aria-label="Resumo por tipo" className="flex flex-col gap-2">
-      <ul className="divide-y divide-border overflow-hidden rounded-xl bg-surface">
-        <Row title="Meu Bitcoin" value={h(fmtSats(b.btc.sats))} sub={h(`${fmtBrl(b.btc.brl)} · ${fmtUsd(b.btc.usd)}`)} />
-        <Row title="Dólar e real" value={h(fmtUsd(b.fiat.usd))} sub={h(fmtBrl(b.fiat.brl))} />
-        <Row title="Equivalente em sats" value={h(fmtSats(b.equivalentSats))} sub="se tudo fosse bitcoin" />
-        <li className="flex flex-wrap gap-2 px-4 py-3">
-          {vals.map((v) => {
-            const on = v.asset.inEquivalent !== false
-            return (
-              <button
-                key={v.asset.id}
-                type="button"
-                aria-pressed={on}
-                onClick={() => onToggle(v.asset.id)}
-                className={`min-h-11 rounded-full px-4 text-[15px] ${on ? 'bg-primary/15 text-primary' : 'bg-surface-2 text-muted line-through'}`}
-              >
-                {v.asset.label}
-              </button>
-            )
-          })}
-        </li>
-      </ul>
-      <p className="px-1 text-xs text-muted">Toque num ativo para incluir ou tirar do equivalente em sats.</p>
+    <section aria-label="Alocação" className="overflow-hidden rounded-2xl bg-surface">
+      {/* Oculto: a barra não conta a proporção. */}
+      <div aria-hidden className="flex h-1.5 bg-surface-2">
+        {!hidden && total > 0 && (
+          <>
+            <span className="bg-primary" style={{ width: `${btcShare}%` }} />
+            <span className="flex-1 bg-[#64d2ff]" />
+          </>
+        )}
+      </div>
+      <div className="grid grid-cols-2 divide-x divide-border">
+        <Stat title="Bitcoin" dot="bg-primary" value={h(fmtSats(b.btc.sats))} sub={h(fmtBrl(b.btc.brl))} />
+        <Stat title="Dólar e real" dot="bg-[#64d2ff]" value={h(fmtUsd(b.fiat.usd))} sub={h(fmtBrl(b.fiat.brl))} />
+      </div>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex min-h-12 w-full items-center gap-2 border-t border-border px-4 text-left text-sm active:bg-surface-2"
+      >
+        <span className="flex-1 text-muted">Equivalente em sats</span>
+        <span className="tabular font-medium">{h(fmtSats(b.equivalentSats))}</span>
+        <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
+      </button>
+
+      {open && (
+        <Modal title="Equivalente em sats" onClose={() => setOpen(false)}>
+          <div className="flex flex-wrap gap-2">
+            {vals.map((v) => {
+              const on = v.asset.inEquivalent !== false
+              return (
+                <button
+                  key={v.asset.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => onToggle(v.asset.id)}
+                  className={`glass flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[15px] font-medium motion-safe:transition-transform motion-safe:active:scale-95 ${
+                    on ? 'text-primary' : 'text-muted opacity-60'
+                  }`}
+                >
+                  {on && <Check className="size-4" aria-hidden />}
+                  {v.asset.label}
+                </button>
+              )
+            })}
+          </div>
+        </Modal>
+      )}
     </section>
   )
 }

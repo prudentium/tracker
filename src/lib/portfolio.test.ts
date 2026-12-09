@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   breakdown,
   buildSeries,
+  canRecordSnapshot,
   chartDomain,
   findDuplicateSource,
   monthlyGains,
@@ -213,6 +214,18 @@ describe('portfolio: série e ganhos', () => {
       { month: '2026-10', sats: 500 },
       { month: '2026-11', sats: -100 },
     ])
+  })
+})
+
+describe('portfolio: snapshot só de carteira inteira', () => {
+  const auto = asset({ id: '1', source: 'bc1qexemplo', quantity: 0.5, updatedAt: '2026-12-09T12:00:00.000Z' })
+  it('aceita fresco e manual; recusa parcial, erro e sem preços', () => {
+    expect(canRecordSnapshot([auto, asset({ id: '2', kind: 'depix', quantity: 10 })], prices, [])).toBe(true)
+    expect(canRecordSnapshot([{ ...auto, updatedAt: undefined }], prices, [])).toBe(false)
+    expect(canRecordSnapshot([{ ...auto, error: 'falhou' }], prices, [])).toBe(false)
+    expect(canRecordSnapshot([auto], prices, ['Preços: falhou'])).toBe(false)
+    expect(canRecordSnapshot([auto], undefined, [])).toBe(false)
+    expect(canRecordSnapshot([], prices, [])).toBe(false)
   })
 })
 

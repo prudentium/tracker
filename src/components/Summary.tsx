@@ -1,31 +1,54 @@
-import { HIDDEN, fmtBrl, fmtPct, fmtUsd, signedBrl } from '../lib/format'
+import { useState } from 'react'
+import { HIDDEN, fmtBrl, fmtPct, fmtSats, fmtUsd, relativeTime, signedBrl } from '../lib/format'
 import type { totals } from '../lib/portfolio'
+import Segmented from './Segmented'
 
 interface Props {
   total: ReturnType<typeof totals>
+  /** Equivalente em sats dos ativos escolhidos, a outra lente do total. */
+  equivalentSats: number
+  pricesAt?: string
   hidden: boolean
 }
 
-export default function Summary({ total, hidden }: Props) {
+/**
+ * O número da home, e só ele: lente reais/sats, dólar quieto e L/P numa
+ * pílula curta. A ressalva inteira mora no detalhe do L/P; aqui fica
+ * "est.", com o nome acessível dizendo o resto.
+ */
+export default function Summary({ total, equivalentSats, pricesAt, hidden }: Props) {
+  const [lens, setLens] = useState<'brl' | 'sats'>('brl')
   const h = (s: string) => (hidden ? HIDDEN : s)
-  const tone = total.pnl > 0 ? 'text-gain' : total.pnl < 0 ? 'text-loss' : 'text-muted'
+  const tone =
+    total.pnl > 0 ? 'bg-gain/12 text-gain' : total.pnl < 0 ? 'bg-loss/12 text-loss' : 'bg-surface text-muted'
+  const caveat = [total.estimated && 'estimado', total.partial && 'só na parte com preço'].filter(Boolean).join(', ')
 
   return (
-    <section aria-label="Patrimônio total" className="flex flex-col gap-1 pt-4">
-      <p className="text-sm text-muted">Patrimônio total</p>
-      <p className="tabular text-[44px] leading-[1.1] font-bold tracking-tight">{h(fmtBrl(total.brl))}</p>
-      <p className="tabular flex flex-wrap gap-x-3 text-sm text-muted">
-        <span>{h(fmtUsd(total.usd))}</span>
+    <section aria-label="Patrimônio total" className="flex flex-col gap-1 pt-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted">
+          Patrimônio <span className="text-xs">· {relativeTime(pricesAt)}</span>
+        </p>
+        <Segmented value={lens} onChange={setLens} label="Moeda do total" options={[['brl', 'R$'], ['sats', 'sats']]} />
+      </div>
+      <p className="tabular text-[clamp(2.25rem,11vw,2.875rem)] leading-[1.08] font-bold tracking-tight">
+        {h(lens === 'brl' ? fmtBrl(total.brl) : fmtSats(equivalentSats))}
       </p>
-      {total.cost > 0 &&
-        (hidden ? (
-          // Percentual e cor também contam: oculto é só pontos, em cinza.
-          <p className="tabular mt-1 text-sm text-muted">{HIDDEN}</p>
-        ) : (
-          <p className={`tabular mt-1 text-sm ${tone}`}>
-            {signedBrl(total.pnl)} ({fmtPct(total.pnlPct)}) <span className="text-muted">{total.estimated ? 'estimado, ' : ''}{total.partial ? 'na parte com preço' : 'sobre o custo'}</span>
-          </p>
-        ))}
+      <div className="tabular flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+        <span className="text-muted">{h(lens === 'brl' ? fmtUsd(total.usd) : fmtBrl(total.brl))}</span>
+        {total.cost > 0 &&
+          (hidden ? (
+            <span className="text-muted">{HIDDEN}</span>
+          ) : (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[13px] font-medium ${tone}`}
+              title={caveat || undefined}
+            >
+              {signedBrl(total.pnl)} · {fmtPct(total.pnlPct)}
+              {caveat && <span className="opacity-70"> est.<span className="sr-only"> ({caveat})</span></span>}
+            </span>
+          ))}
+      </div>
     </section>
   )
 }

@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
-import { relativeTime } from '../lib/format'
 import { breakdown, buildSeries, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
@@ -151,7 +150,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const markBackup = () => onChange({ ...dataRef.current, settings: { ...dataRef.current.settings, lastBackupAt: new Date().toISOString() } })
   const backupAge = data.settings.lastBackupAt ? (Date.now() - new Date(data.settings.lastBackupAt).getTime()) / 864e5 : Infinity
   const needsBackup = data.assets.length > 0 && backupAge > 7
-  const btcSats = breakdown(vals).btc.sats
+  const b = breakdown(vals)
+  const btcSats = b.btc.sats
 
   const toggleHidden = () => onChange({ ...data, settings: { ...data.settings, hideBalances: !hidden } })
 
@@ -202,16 +202,14 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
           role="tabpanel"
           id={`painel-${tab}`}
           aria-labelledby={`tab-${tab}`}
-          className="mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pb-32"
+          className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 pb-32"
         >
           {tab === 'carteira' && (
             <>
               {needsBackup && (
                 <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm">
                   <p>
-                    {data.settings.lastBackupAt
-                      ? `Seu último backup foi há ${Math.floor(backupAge)} dias.`
-                      : 'Você ainda não fez backup neste aparelho.'}
+                    {data.settings.lastBackupAt ? `Backup há ${Math.floor(backupAge)} dias` : 'Sem backup'}
                   </p>
                   <button
                     type="button"
@@ -226,13 +224,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                 </div>
               )}
 
-              <Summary total={total} hidden={hidden} />
+              <Summary total={total} equivalentSats={b.equivalentSats} pricesAt={data.prices?.updatedAt} hidden={hidden} />
 
-              {!refreshing && (
-                <p className="-mt-5 text-xs text-muted">
-                  Preços atualizados {relativeTime(data.prices?.updatedAt)}
-                </p>
-              )}
 
               {errors.length > 0 && (
                 <ul role="alert" className="flex flex-col gap-1 rounded-xl border border-loss/30 bg-loss/10 p-3 text-sm text-loss">
@@ -246,9 +239,9 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
 
               <Breakdown vals={vals} hidden={hidden} onToggle={toggleEquivalent} />
 
-              <section className="flex flex-col gap-3" aria-labelledby="assets-title">
+              <section className="flex flex-col gap-2" aria-labelledby="assets-title">
                 <div className="flex items-center justify-between">
-                  <h2 id="assets-title" className="section-title">
+                  <h2 id="assets-title" className="px-1 text-sm font-semibold text-muted">
                     Ativos
                   </h2>
                   <button
@@ -260,7 +253,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                     Adicionar
                   </button>
                 </div>
-                <AssetList vals={vals} totalBrl={total.brl} hasPrices={!!data.prices} hidden={hidden} onSelect={setEditing} />
+                <AssetList vals={vals} hasPrices={!!data.prices} hidden={hidden} onSelect={setEditing} />
               </section>
             </>
           )}
