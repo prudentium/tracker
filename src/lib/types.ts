@@ -40,6 +40,8 @@ export interface Snapshot {
   brl: number
   usd: number
   sats: number
+  /** Sats de bitcoin de verdade (BTC, Lightning, L-BTC) no dia. */
+  btcSats?: number
 }
 
 /** Preços históricos diários em BRL usados para estimar dias sem registro. */
@@ -55,7 +57,7 @@ export interface VaultData {
   snapshots: Snapshot[]
   prices?: Prices
   history?: PriceHistory
-  settings: { hideBalances: boolean }
+  settings: { hideBalances: boolean; goalSats?: number; lastBackupAt?: string }
 }
 
 export const emptyVault = (): VaultData => ({
