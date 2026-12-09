@@ -209,6 +209,6 @@ export function monthlyGains(snapshots: Snapshot[]): MonthGain[] {
   const months = [...last.keys()].sort()
   return months.map((m, i) => ({
     month: m,
-    sats: last.get(m)! - (i === 0 ? first.get(m)! : last.get(months[i - 1])!),
+    sats: (last.get(m) ?? 0) - (i === 0 ? (first.get(m) ?? 0) : (last.get(months[i - 1]) ?? 0)),
   }))
 }

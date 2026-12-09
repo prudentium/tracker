@@ -1,0 +1,19 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "files": { "includes": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"] },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "a11y": {
+        // A tela de bloqueio tem um campo só: o foco na senha é de propósito.
+        "noAutofocus": "off",
+        // Grupo de botões no estilo iOS com role=radio; trocar por inputs é redesign.
+        "useSemanticElements": "off"
+      }
+    }
+  }
+}

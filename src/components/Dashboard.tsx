@@ -66,6 +66,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
   }
 
   // Atualiza ao abrir o app se os preços estiverem desatualizados (> 10 min).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: só na abertura, de propósito
   useEffect(() => {
     const age = data.prices ? Date.now() - new Date(data.prices.updatedAt).getTime() : Infinity
     if (age > 10 * 60_000) refresh()
