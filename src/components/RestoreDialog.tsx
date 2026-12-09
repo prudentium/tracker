@@ -73,7 +73,7 @@ export default function RestoreDialog({ onClose, onRestored }: Props) {
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="h-12 rounded-xl border border-border bg-background px-4 outline-none focus:border-primary"
+            className="field bg-background"
           />
         </label>
         {error && (

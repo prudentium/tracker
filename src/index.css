@@ -33,6 +33,19 @@ textarea {
   font-size: 16px;
 }
 
+/* Campo de formulário, um só: antes a mesma fila de classes vivia copiada
+ * em cinco telas. Fundo e largura ficam em quem usa (login é surface). */
+@utility field {
+  height: 3rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-border);
+  padding-inline: 1rem;
+  outline: none;
+  &:focus {
+    border-color: var(--color-primary);
+  }
+}
+
 @utility section-title {
   font-size: 1.375rem;
   line-height: 1.2;

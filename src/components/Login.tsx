@@ -90,7 +90,7 @@ export default function Login({ onUnlock }: Props) {
             autoFocus
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="h-12 rounded-xl border border-border bg-surface px-4 outline-none focus:border-primary"
+            className="field bg-surface"
           />
         </label>
         {!exists && (
@@ -101,7 +101,7 @@ export default function Login({ onUnlock }: Props) {
               autoComplete="new-password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
-              className="h-12 rounded-xl border border-border bg-surface px-4 outline-none focus:border-primary"
+              className="field bg-surface"
             />
           </label>
         )}

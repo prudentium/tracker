@@ -13,8 +13,6 @@ interface Props {
   onClose: () => void
 }
 
-const input = 'h-12 w-full rounded-xl border border-border bg-background px-4 outline-none focus:border-primary'
-
 /**
  * Entradas BTC e o preço de cada uma. O preço do dia é estimativa: a cadeia
  * sabe quando chegou, não quanto foi pago fora dela. Tocar numa entrada
@@ -123,7 +121,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
                           value={value}
                           onChange={(e) => setValue(e.target.value)}
                           placeholder="Ex.: 350000"
-                          className={input}
+                          className="field w-full bg-background"
                         />
                       </label>
                       {error && (
