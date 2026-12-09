@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Eye, EyeOff, Lock, Plus, RefreshCw } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
 import { relativeTime } from '../lib/format'
 import { breakdown, buildSeries, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
@@ -14,6 +14,8 @@ import AssetList from './AssetList'
 import AssetForm from './AssetForm'
 import DataActions from './DataActions'
 import PnlSheet from './PnlSheet'
+import Privacy from './Privacy'
+import TabBar, { TABS, type Tab } from './TabBar'
 
 interface Props {
   data: VaultData
@@ -31,6 +33,27 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const [errors, setErrors] = useState<string[]>([])
   const [editing, setEditing] = useState<Asset | 'new' | null>(null)
   const [pnlId, setPnlId] = useState<string | null>(null)
+  const [tab, setTab] = useState<Tab>('carteira')
+  const [privacy, setPrivacy] = useState(false)
+  // Uma rolagem só na casca, com a posição de cada tela guardada: voltar a
+  // uma aba encontra o lugar onde ela estava, como no iOS.
+  const scrollRef = useRef<HTMLElement>(null)
+  const scrollTops = useRef<Record<string, number>>({})
+  const view = tab === 'ajustes' && privacy ? 'privacidade' : tab
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollTops.current[view] ?? 0
+  }, [view])
+
+  function selectTab(t: Tab) {
+    if (t === tab) {
+      // Tocar na aba atual volta à raiz dela e ao topo, gesto do iOS.
+      setPrivacy(false)
+      scrollTops.current[t] = 0
+      scrollRef.current?.scrollTo({ top: 0 })
+      return
+    }
+    setTab(t)
+  }
   const dataRef = useRef(data)
   dataRef.current = data
   const alive = useRef(true)
@@ -133,43 +156,30 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const toggleHidden = () => onChange({ ...data, settings: { ...data.settings, hideBalances: !hidden } })
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col pt-[env(safe-area-inset-top)]">
-      <header className="sticky top-0 z-10 flex items-center justify-between bg-background/90 px-4 py-2 backdrop-blur">
-        <h1 className="text-[17px] font-semibold">Carteira</h1>
-        <nav className="flex items-center" aria-label="Ações">
-          <IconButton label={hidden ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={toggleHidden}>
-            {hidden ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
-          </IconButton>
-          <IconButton label="Atualizar saldos" onClick={() => refresh()} disabled={refreshing}>
-            <RefreshCw className={`size-5 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
-          </IconButton>
-          <IconButton label="Bloquear" onClick={onLock}>
-            <Lock className="size-5" />
-          </IconButton>
-        </nav>
-      </header>
-
-      <main className="flex flex-1 flex-col gap-6 px-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
-        {needsBackup && (
-          <p role="status" className="rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm">
-            {data.settings.lastBackupAt
-              ? `Seu último backup foi há ${Math.floor(backupAge)} dias.`
-              : 'Você ainda não fez backup neste aparelho.'}{' '}
-            Role até "Dados" e baixe um backup cifrado.
-          </p>
-        )}
-
-        <Summary total={total} hidden={hidden} />
-
-        <div className="-mt-4 flex min-h-11 items-center justify-between gap-4">
-          <p className="text-xs text-muted" aria-live="polite">
-            {refreshing
-              ? progress
+    // Casca fixa: cabeçalho e barra de abas fora da rolagem, cada um com a
+    // sua área segura. O conteúdo não passa mais sob a Dynamic Island, e o
+    // cabeçalho não depende de sticky dentro de flex, que falhava no Safari.
+    <div className="flex h-dvh flex-col">
+      <header className="shrink-0 bg-background/90 pt-[env(safe-area-inset-top)] backdrop-blur">
+        <div className="mx-auto flex w-full max-w-xl items-center justify-between px-4 py-2">
+          <h1 className="text-[17px] font-semibold">{TABS.find((t) => t.id === tab)?.label}</h1>
+          <nav className="flex items-center" aria-label="Ações">
+            <IconButton label={hidden ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={toggleHidden}>
+              {hidden ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+            </IconButton>
+            <IconButton label="Atualizar saldos" onClick={() => refresh()} disabled={refreshing}>
+              <RefreshCw className={`size-5 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
+            </IconButton>
+          </nav>
+        </div>
+        {refreshing && (
+          // Progresso na casca, visível em qualquer aba, com o cancelar junto.
+          <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-4 pb-1">
+            <p className="text-xs text-muted" aria-live="polite">
+              {progress
                 ? `Atualizando ${progress.current} de ${progress.total}: ${progress.label}${progress.scanned ? ` (${progress.scanned} endereços)` : ''}…`
-                : 'Atualizando…'
-              : `Preços atualizados ${relativeTime(data.prices?.updatedAt)}`}
-          </p>
-          {refreshing && (
+                : 'Atualizando…'}
+            </p>
             <button
               type="button"
               onClick={() => abort.current?.abort()}
@@ -177,54 +187,132 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
             >
               Cancelar
             </button>
-          )}
-        </div>
-
-        {errors.length > 0 && (
-          <ul role="alert" className="flex flex-col gap-1 rounded-xl border border-loss/30 bg-loss/10 p-3 text-sm text-loss">
-            {errors.map((e) => (
-              <li key={e}>{e}</li>
-            ))}
-          </ul>
-        )}
-
-        <Chart points={series} hidden={hidden} />
-
-        <Breakdown vals={vals} hidden={hidden} onToggle={toggleEquivalent} />
-
-        <section className="flex flex-col gap-3" aria-labelledby="assets-title">
-          <div className="flex items-center justify-between">
-            <h2 id="assets-title" className="section-title">
-              Ativos
-            </h2>
-            <button
-              type="button"
-              onClick={() => setEditing('new')}
-              className="flex h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-primary"
-            >
-              <Plus className="size-4" aria-hidden />
-              Adicionar
-            </button>
           </div>
-          <AssetList vals={vals} totalBrl={total.brl} hasPrices={!!data.prices} hidden={hidden} onSelect={setEditing} />
-        </section>
+        )}
+      </header>
 
-        <Goals btcSats={btcSats} goal={data.settings.goalSats} snapshots={data.snapshots} hidden={hidden} onGoal={setGoal} />
+      <main
+        ref={scrollRef}
+        onScroll={(e) => {
+          scrollTops.current[view] = e.currentTarget.scrollTop
+        }}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
+        <div
+          role="tabpanel"
+          id={`painel-${tab}`}
+          aria-labelledby={`tab-${tab}`}
+          className="mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pb-8"
+        >
+          {tab === 'carteira' && (
+            <>
+              {needsBackup && (
+                <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm">
+                  <p>
+                    {data.settings.lastBackupAt
+                      ? `Seu último backup foi há ${Math.floor(backupAge)} dias.`
+                      : 'Você ainda não fez backup neste aparelho.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrivacy(false)
+                      setTab('ajustes')
+                    }}
+                    className="h-11 shrink-0 rounded-xl px-2 font-medium text-primary"
+                  >
+                    Ajustes
+                  </button>
+                </div>
+              )}
 
-        <RefreshSetting
-          manualOnly={!!data.settings.manualRefreshOnly}
-          refreshing={refreshing}
-          onManualOnly={(m) => onChange({ ...data, settings: { ...data.settings, manualRefreshOnly: m } })}
-          onFullScan={() => refresh(true)}
-        />
+              <Summary total={total} hidden={hidden} />
 
-        <LockSetting
-          value={data.settings.lockDelayMin ?? 0}
-          onChange={(m) => onChange({ ...data, settings: { ...data.settings, lockDelayMin: m } })}
-        />
+              {!refreshing && (
+                <p className="-mt-4 flex min-h-11 items-center text-xs text-muted">
+                  Preços atualizados {relativeTime(data.prices?.updatedAt)}
+                </p>
+              )}
 
-        <DataActions data={data} session={session} onReplace={onReplace} onChangePassword={onChangePassword} onBackup={markBackup} />
+              {errors.length > 0 && (
+                <ul role="alert" className="flex flex-col gap-1 rounded-xl border border-loss/30 bg-loss/10 p-3 text-sm text-loss">
+                  {errors.map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+              )}
+
+              <Chart points={series} hidden={hidden} />
+
+              <Breakdown vals={vals} hidden={hidden} onToggle={toggleEquivalent} />
+
+              <section className="flex flex-col gap-3" aria-labelledby="assets-title">
+                <div className="flex items-center justify-between">
+                  <h2 id="assets-title" className="section-title">
+                    Ativos
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setEditing('new')}
+                    className="flex h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-primary"
+                  >
+                    <Plus className="size-4" aria-hidden />
+                    Adicionar
+                  </button>
+                </div>
+                <AssetList vals={vals} totalBrl={total.brl} hasPrices={!!data.prices} hidden={hidden} onSelect={setEditing} />
+              </section>
+            </>
+          )}
+
+          {tab === 'acumulo' && (
+            <Goals btcSats={btcSats} goal={data.settings.goalSats} snapshots={data.snapshots} hidden={hidden} onGoal={setGoal} />
+          )}
+
+          {tab === 'ajustes' &&
+            (privacy ? (
+              <Privacy onBack={() => setPrivacy(false)} />
+            ) : (
+              <>
+                <RefreshSetting
+                  manualOnly={!!data.settings.manualRefreshOnly}
+                  refreshing={refreshing}
+                  onManualOnly={(m) => onChange({ ...data, settings: { ...data.settings, manualRefreshOnly: m } })}
+                  onFullScan={() => refresh(true)}
+                />
+
+                <LockSetting
+                  value={data.settings.lockDelayMin ?? 0}
+                  onChange={(m) => onChange({ ...data, settings: { ...data.settings, lockDelayMin: m } })}
+                />
+
+                <DataActions data={data} session={session} onReplace={onReplace} onChangePassword={onChangePassword} onBackup={markBackup} />
+
+                <div className="flex flex-col divide-y divide-border overflow-hidden rounded-xl bg-surface">
+                  <button
+                    type="button"
+                    onClick={() => setPrivacy(true)}
+                    className="flex h-12 items-center gap-3 px-4 text-left text-sm active:bg-surface-2"
+                  >
+                    <ShieldCheck className="size-4 text-muted" aria-hidden />
+                    <span className="flex-1">Privacidade</span>
+                    <ChevronRight className="size-4 text-muted" aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onLock}
+                    className="flex h-12 items-center gap-3 px-4 text-left text-sm active:bg-surface-2"
+                  >
+                    <Lock className="size-4 text-muted" aria-hidden />
+                    Bloquear agora
+                  </button>
+                </div>
+              </>
+            ))}
+        </div>
       </main>
+
+      <TabBar tab={tab} onTab={selectTab} />
 
       {editing && (
         <AssetForm
@@ -253,7 +341,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     </div>
   )
 }
-
 function IconButton({
   label,
   onClick,
