@@ -341,6 +341,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         <AssetForm
           initial={editing === 'new' ? undefined : editing}
           assets={data.assets}
+          prices={data.prices}
           onSave={saveAsset}
           onDelete={deleteAsset}
           onClose={() => setEditing(null)}
