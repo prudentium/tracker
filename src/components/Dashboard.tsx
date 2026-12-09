@@ -11,6 +11,7 @@ import RefreshSetting from './RefreshSetting'
 import Chart from './Chart'
 import AssetList from './AssetList'
 import AssetForm from './AssetForm'
+import AssetDetail from './AssetDetail'
 import DataActions from './DataActions'
 import PnlSheet from './PnlSheet'
 import Privacy from './Privacy'
@@ -34,6 +35,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const [pnlId, setPnlId] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('carteira')
   const [privacy, setPrivacy] = useState(false)
+  const [detailId, setDetailId] = useState<string | null>(null)
   // Uma rolagem só na casca, com a posição de cada tela guardada: voltar a
   // uma aba encontra o lugar onde ela estava, como no iOS.
   const scrollRef = useRef<HTMLElement>(null)
@@ -42,7 +44,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   // topo de qualquer tela, transparente e nítido. A folga de 4px evita
   // ligar e desligar no elástico do fim da rolagem.
   const [scrolled, setScrolled] = useState(false)
-  const view = tab === 'ajustes' && privacy ? 'privacidade' : tab
+  // Detalhe tem rolagem própria; a da Carteira fica onde estava ao voltar.
+  const view = tab === 'carteira' && detailId ? `ativo-${detailId}` : tab === 'ajustes' && privacy ? 'privacidade' : tab
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollTops.current[view] ?? 0
     setScrolled((scrollRef.current?.scrollTop ?? 0) > 4)
@@ -52,6 +55,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     if (t === tab) {
       // Tocar na aba atual volta à raiz dela e ao topo, gesto do iOS.
       setPrivacy(false)
+      setDetailId(null)
       scrollTops.current[t] = 0
       scrollRef.current?.scrollTo({ top: 0 })
       setScrolled(false)
@@ -73,6 +77,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const vals = useMemo(() => data.assets.map((a) => valueAsset(a, data.prices, data.history)), [data.assets, data.prices, data.history])
   const total = useMemo(() => totals(vals), [vals])
   const series = useMemo(() => buildSeries(data), [data])
+  const detail = vals.find((v) => v.asset.id === detailId)
 
   /** Entra um ativo recém-atualizado sem desfazer edição feita no meio. */
   function mergeAsset(current: VaultData, fresh: Asset): VaultData {
@@ -143,6 +148,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   function deleteAsset(id: string) {
     onChange({ ...data, assets: data.assets.filter((a) => a.id !== id) })
     setEditing(null)
+    if (detailId === id) setDetailId(null)
   }
 
   const toggleEquivalent = (id: string) =>
@@ -169,8 +175,13 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         {/* Camada de vidro atrás do conteúdo do cabeçalho, nunca em volta
             dele: o filtro não toca título nem ícones. Atualizando também
             liga, porque o progresso abre por cima da tela. */}
-        <div aria-hidden className={`glass-bar absolute inset-0 ${scrolled || refreshing ? 'glass-bar-on' : ''}`} />
-        <div className="relative mx-auto flex h-12 w-full max-w-xl items-center justify-between px-4">
+        {/* Só existe quando ligada: antes a camada ficava sempre no DOM
+            (e ligava no topo na atualização automática ao abrir), com
+            transição só da cor. Título e ícones não têm filtro, transform
+            nem animação em lugar nenhum; esta era a única camada sobre a
+            área deles. Sem ela no topo, não há o que o Safari componha. */}
+        {(scrolled || refreshing) && <div aria-hidden className="glass-bar glass-bar-on absolute inset-0" />}
+        <div className="relative z-10 mx-auto flex h-12 w-full max-w-xl items-center justify-between px-4">
           <h1 className="text-[17px] font-semibold">{TABS.find((t) => t.id === tab)?.label}</h1>
           <nav className="flex items-center" aria-label="Ações">
             <IconButton label={hidden ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={toggleHidden}>
@@ -183,7 +194,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         </div>
         {refreshing && (
           // Progresso na casca, visível em qualquer aba, com o cancelar junto.
-          <div className="relative mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-4 pb-1">
+          <div className="relative z-10 mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-4 pb-1">
             <p className="text-xs text-muted" aria-live="polite">
               {progress
                 ? `Atualizando ${progress.current} de ${progress.total}: ${progress.label}${progress.scanned ? ` (${progress.scanned} endereços)` : ''}…`
@@ -214,7 +225,18 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
           aria-labelledby={`tab-${tab}`}
           className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 pb-32"
         >
-          {tab === 'carteira' && (
+          {tab === 'carteira' && detail && (
+            <AssetDetail
+              val={detail}
+              hasPrices={!!data.prices}
+              hidden={hidden}
+              onBack={() => setDetailId(null)}
+              onEdit={() => setEditing(detail.asset)}
+              onShowPnl={() => setPnlId(detail.asset.id)}
+            />
+          )}
+
+          {tab === 'carteira' && !detail && (
             <>
               {needsBackup && (
                 <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm">
@@ -263,12 +285,12 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                     type="button"
                     onClick={() => setEditing('new')}
                     aria-label="Adicionar ativo"
-                    className="glass grid size-11 shrink-0 place-items-center rounded-full text-primary motion-safe:transition-transform motion-safe:active:scale-95"
+                    className="glass glass-button grid size-11 shrink-0 place-items-center rounded-full text-primary motion-safe:transition-transform motion-safe:active:scale-95"
                   >
-                    <Plus className="size-5" strokeWidth={2.5} aria-hidden />
+                    <Plus className="size-6" strokeWidth={3} aria-hidden />
                   </button>
                 </div>
-                <AssetList vals={vals} hasPrices={!!data.prices} hidden={hidden} onSelect={setEditing} />
+                <AssetList vals={vals} hasPrices={!!data.prices} hidden={hidden} onSelect={(a) => setDetailId(a.id)} />
               </section>
             </>
           )}
@@ -329,10 +351,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
           onSave={saveAsset}
           onDelete={deleteAsset}
           onClose={() => setEditing(null)}
-          onShowPnl={(a) => {
-            setEditing(null)
-            setPnlId(a.id)
-          }}
         />
       )}
       {pnlId && data.assets.some((a) => a.id === pnlId) && (
