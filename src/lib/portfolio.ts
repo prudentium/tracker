@@ -294,13 +294,18 @@ export function findDuplicateSource(
 
 export interface ChartPoint {
   date: string
-  brl: number
-  estimated: boolean
+  /** Patrimônio registrado naquele dia, com os ativos daquele dia. */
+  recorded: number | null
+  /** Quantidades de hoje ao preço daquele dia; não é o patrimônio que houve. */
+  estimated: number | null
 }
 
 /**
- * Série dos últimos 90 dias. Dias com snapshot usam o valor registrado;
- * dias sem registro são estimados com as quantidades atuais × preço histórico.
+ * Últimos 90 dias, um ponto por dia, com registrado e estimado em séries
+ * separadas. Ligar as duas numa linha só fazia compra ou ativo adicionado
+ * virar vale ou degrau falso na costura. Dia sem dado é `null`, então o
+ * buraco ocupa o seu lugar no eixo em vez de ser comprimido. Preço histórico
+ * só é exigido do que a carteira tem: sem USDC, faltar USDC não abre buraco.
  */
 export function buildSeries(data: VaultData): ChartPoint[] {
   const snaps = new Map(data.snapshots.map((s) => [s.date, s.brl]))
@@ -316,22 +321,34 @@ export function buildSeries(data: VaultData): ChartPoint[] {
     else brlQty += a.quantity
   }
 
+  const estimate = (date: string): number | null => {
+    if (btcQty === 0 && usdcQty === 0 && brlQty === 0) return null
+    const b = btcHist.get(date)
+    const u = usdcHist.get(date)
+    if ((btcQty > 0 && b === undefined) || (usdcQty > 0 && u === undefined)) return null
+    return btcQty * (b ?? 0) + usdcQty * (u ?? 0) + brlQty
+  }
+
   const points: ChartPoint[] = []
   const now = new Date()
   for (let i = 89; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
-    const date = toLocalDate(d)
-    const snap = snaps.get(date)
-    if (snap !== undefined) {
-      points.push({ date, brl: snap, estimated: false })
-      continue
-    }
-    const b = btcHist.get(date)
-    const u = usdcHist.get(date)
-    if (b === undefined || u === undefined) continue
-    points.push({ date, brl: btcQty * b + usdcQty * u + brlQty, estimated: true })
+    const date = toLocalDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i))
+    points.push({ date, recorded: snaps.get(date) ?? null, estimated: estimate(date) })
   }
   return points
+}
+
+/**
+ * Faixa vertical com folga, para a linha não encostar nas bordas nem exagerar
+ * movimento pequeno. Série chata ganha folga proporcional ao próprio valor.
+ */
+export function chartDomain(points: ChartPoint[]): [number, number] {
+  const values = points.flatMap((p) => [p.recorded, p.estimated]).filter((v): v is number => v !== null)
+  if (values.length === 0) return [0, 1]
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const pad = max > min ? (max - min) * 0.08 : Math.max(Math.abs(max) * 0.05, 1)
+  return [Math.max(0, min - pad), max + pad]
 }
 
 export interface MonthGain {

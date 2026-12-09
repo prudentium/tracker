@@ -17,11 +17,15 @@ export default function Summary({ total, hidden }: Props) {
       <p className="tabular flex flex-wrap gap-x-3 text-sm text-muted">
         <span>{h(fmtUsd(total.usd))}</span>
       </p>
-      {total.cost > 0 && (
-        <p className={`tabular mt-1 text-sm ${tone}`}>
-          {h(signedBrl(total.pnl))} ({fmtPct(total.pnlPct)}) <span className="text-muted">{total.estimated ? 'estimado, ' : ''}{total.partial ? 'na parte com preço' : 'sobre o custo'}</span>
-        </p>
-      )}
+      {total.cost > 0 &&
+        (hidden ? (
+          // Percentual e cor também contam: oculto é só pontos, em cinza.
+          <p className="tabular mt-1 text-sm text-muted">{HIDDEN}</p>
+        ) : (
+          <p className={`tabular mt-1 text-sm ${tone}`}>
+            {signedBrl(total.pnl)} ({fmtPct(total.pnlPct)}) <span className="text-muted">{total.estimated ? 'estimado, ' : ''}{total.partial ? 'na parte com preço' : 'sobre o custo'}</span>
+          </p>
+        ))}
     </section>
   )
 }
