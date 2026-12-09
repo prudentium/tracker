@@ -1,6 +1,6 @@
 {
-  "name": "Carteira",
-  "short_name": "Carteira",
+  "name": "Vigia",
+  "short_name": "Vigia",
   "description": "Acompanhe BTC, USDC e outros ativos com dados criptografados apenas no seu aparelho.",
   "lang": "pt-BR",
   "start_url": "./",

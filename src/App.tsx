@@ -100,7 +100,7 @@ export default function App() {
   if (covered) {
     return (
       <div aria-hidden className="grid min-h-dvh place-items-center bg-background">
-        <p className="text-[17px] font-semibold">Carteira</p>
+        <p className="text-[17px] font-semibold">Vigia</p>
       </div>
     )
   }
