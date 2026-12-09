@@ -38,9 +38,14 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   // uma aba encontra o lugar onde ela estava, como no iOS.
   const scrollRef = useRef<HTMLElement>(null)
   const scrollTops = useRef<Record<string, number>>({})
+  // Vidro do cabeçalho só com conteúdo embaixo dele (ver .glass-bar): no
+  // topo de qualquer tela, transparente e nítido. A folga de 4px evita
+  // ligar e desligar no elástico do fim da rolagem.
+  const [scrolled, setScrolled] = useState(false)
   const view = tab === 'ajustes' && privacy ? 'privacidade' : tab
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollTops.current[view] ?? 0
+    setScrolled((scrollRef.current?.scrollTop ?? 0) > 4)
   }, [view])
 
   function selectTab(t: Tab) {
@@ -49,6 +54,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
       setPrivacy(false)
       scrollTops.current[t] = 0
       scrollRef.current?.scrollTo({ top: 0 })
+      setScrolled(false)
       return
     }
     setTab(t)
@@ -160,8 +166,12 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     // preta). Cabeçalho e pílula flutuam em vidro sobre a rolagem, com a
     // área segura de cada um; o conteúdo começa abaixo da Dynamic Island.
     <div className="app-shell relative flex flex-col overflow-hidden">
-      <header className="glass-bar absolute inset-x-0 top-0 z-20 pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex h-12 w-full max-w-xl items-center justify-between px-4">
+      <header className="absolute inset-x-0 top-0 z-20 pt-[env(safe-area-inset-top)]">
+        {/* Camada de vidro atrás do conteúdo do cabeçalho, nunca em volta
+            dele: o filtro não toca título nem ícones. Atualizando também
+            liga, porque o progresso abre por cima da tela. */}
+        <div aria-hidden className={`glass-bar absolute inset-0 ${scrolled || refreshing ? 'glass-bar-on' : ''}`} />
+        <div className="relative mx-auto flex h-12 w-full max-w-xl items-center justify-between px-4">
           <h1 className="text-[17px] font-semibold">{TABS.find((t) => t.id === tab)?.label}</h1>
           <nav className="flex items-center" aria-label="Ações">
             <IconButton label={hidden ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={toggleHidden}>
@@ -174,7 +184,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         </div>
         {refreshing && (
           // Progresso na casca, visível em qualquer aba, com o cancelar junto.
-          <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-4 pb-1">
+          <div className="relative mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-4 pb-1">
             <p className="text-xs text-muted" aria-live="polite">
               {progress
                 ? `Atualizando ${progress.current} de ${progress.total}: ${progress.label}${progress.scanned ? ` (${progress.scanned} endereços)` : ''}…`
@@ -195,6 +205,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         ref={scrollRef}
         onScroll={(e) => {
           scrollTops.current[view] = e.currentTarget.scrollTop
+          setScrolled(e.currentTarget.scrollTop > 4)
         }}
         className="min-h-0 flex-1 overflow-y-auto pt-[calc(env(safe-area-inset-top)+3rem)]"
       >
