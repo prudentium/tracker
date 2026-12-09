@@ -3,6 +3,28 @@ export type AssetKind = 'btc-onchain' | 'usdc-base' | 'lbtc' | 'lightning' | 'de
 
 export type ScriptType = 'auto' | 'pkh' | 'sh-wpkh' | 'wpkh' | 'tr'
 
+/** Uma cadeia de derivação já varrida: só índices, nunca endereços. */
+export interface BtcChainScan {
+  /** Prefixo da cadeia, ex.: [0] recebimento, [1] troco, [] sem cadeia. */
+  prefix: number[]
+  /** Índices que já tiveram movimento, em ordem. */
+  used: number[]
+  /** Maior índice usado, ou -1 se a cadeia nunca teve movimento. */
+  highestUsed: number
+}
+
+/**
+ * Cache da última varredura BTC, dentro do cofre cifrado. Amarrado à origem
+ * e ao tipo de endereço que o geraram: trocar um dos dois invalida o cache.
+ */
+export interface BtcScanCache {
+  source: string
+  script: Exclude<ScriptType, 'auto'>
+  chains: BtcChainScan[]
+  /** Quando foi a última varredura completa (intervalo de 20). */
+  fullScanAt: string
+}
+
 export interface Asset {
   id: string
   kind: AssetKind
@@ -21,6 +43,8 @@ export interface Asset {
   error?: string
   /** Quantidade de endereços consultados (xpub). */
   addressCount?: number
+  /** Índices conhecidos da varredura BTC (cache; inválido é descartado). */
+  scanCache?: BtcScanCache
 }
 
 export interface PricePair {
@@ -57,7 +81,14 @@ export interface VaultData {
   snapshots: Snapshot[]
   prices?: Prices
   history?: PriceHistory
-  settings: { hideBalances: boolean; goalSats?: number; lastBackupAt?: string; lockDelayMin?: number }
+  settings: {
+    hideBalances: boolean
+    goalSats?: number
+    lastBackupAt?: string
+    lockDelayMin?: number
+    /** Só atualiza ao tocar em atualizar; ausente = atualiza ao abrir. */
+    manualRefreshOnly?: boolean
+  }
 }
 
 export const emptyVault = (): VaultData => ({

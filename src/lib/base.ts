@@ -1,4 +1,5 @@
 /** Saldo de USDC na rede Base via eth_call (balanceOf) no RPC público. */
+import { withTimeout } from './net'
 
 const RPC = 'https://mainnet.base.org'
 const USDC_BASE = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
@@ -7,7 +8,7 @@ const DECIMALS = 6
 
 export const isEvmAddress = (a: string) => /^0x[0-9a-fA-F]{40}$/.test(a.trim())
 
-export async function fetchUsdcBalance(address: string): Promise<number> {
+export async function fetchUsdcBalance(address: string, signal?: AbortSignal): Promise<number> {
   const addr = address.trim()
   if (!isEvmAddress(addr)) throw new Error('Endereço EVM inválido')
   const data = BALANCE_OF + addr.slice(2).toLowerCase().padStart(64, '0')
@@ -20,7 +21,7 @@ export async function fetchUsdcBalance(address: string): Promise<number> {
       method: 'eth_call',
       params: [{ to: USDC_BASE, data }, 'latest'],
     }),
-    signal: AbortSignal.timeout(15_000),
+    signal: withTimeout(signal, 15_000),
   })
   if (!res.ok) throw new Error(`RPC Base respondeu ${res.status}`)
   const j = await res.json()

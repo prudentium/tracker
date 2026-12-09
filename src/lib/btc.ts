@@ -5,10 +5,16 @@
  */
 import { HDKey } from '@scure/bip32'
 import * as btc from '@scure/btc-signer'
-import type { ScriptType } from './types'
+import { isAbortError, sleep, throwIfAborted, withTimeout } from './net'
+import type { BtcChainScan, BtcScanCache, ScriptType } from './types'
 
 const ESPLORA = ['https://mempool.space/api', 'https://blockstream.info/api']
-const GAP_LIMIT = 20
+/** Intervalo da varredura completa: para depois de 20 endereços seguidos sem uso. */
+export const GAP_LIMIT = 20
+/** Na rápida, quantos endereços sem uso além do último conhecido são conferidos. */
+export const QUICK_AHEAD = 5
+/** Depois disso, a próxima atualização volta a varrer o intervalo completo. */
+export const FULL_SCAN_AFTER_MS = 7 * 86_400_000
 const CONCURRENCY = 2
 const BATCH_DELAY_MS = 350
 
@@ -104,29 +110,30 @@ interface AddrStats {
   used: boolean
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
 const MAX_ATTEMPTS = 6
 const REQUEST_TIMEOUT_MS = 8_000
 // Sticks to whichever Esplora server last answered so one slow host doesn't stall every request.
 let preferredServer = 0
 
-async function fetchAddress(addr: string, attempt = 0): Promise<AddrStats> {
+async function fetchAddress(addr: string, signal?: AbortSignal, attempt = 0): Promise<AddrStats> {
+  throwIfAborted(signal)
   const serverIndex = (preferredServer + attempt) % ESPLORA.length
   const api = ESPLORA[serverIndex]
   let res: Response
   try {
-    res = await fetch(`${api}/address/${addr}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    res = await fetch(`${api}/address/${addr}`, { signal: withTimeout(signal, REQUEST_TIMEOUT_MS) })
     if (res.ok) preferredServer = serverIndex
-  } catch {
+  } catch (e) {
+    // Cancelar não é falha de rede: não tenta de novo nem troca de servidor.
+    if (isAbortError(e) || signal?.aborted) throw new DOMException('Cancelado', 'AbortError')
     // Esplora servers return 429 without CORS headers, so the browser surfaces it as a network error.
     if (attempt + 1 >= MAX_ATTEMPTS) throw new Error('Servidores BTC indisponíveis ou limitando requisições. Tente de novo em instantes.')
-    await sleep(1000 * 2 ** Math.floor(attempt / ESPLORA.length))
-    return fetchAddress(addr, attempt + 1)
+    await sleep(1000 * 2 ** Math.floor(attempt / ESPLORA.length), signal)
+    return fetchAddress(addr, signal, attempt + 1)
   }
   if ((res.status === 429 || res.status >= 500) && attempt + 1 < MAX_ATTEMPTS) {
-    await sleep(1000 * 2 ** Math.floor(attempt / ESPLORA.length))
-    return fetchAddress(addr, attempt + 1)
+    await sleep(1000 * 2 ** Math.floor(attempt / ESPLORA.length), signal)
+    return fetchAddress(addr, signal, attempt + 1)
   }
   if (!res.ok) throw new Error(`Servidor BTC respondeu ${res.status}`)
   const j = await res.json()
@@ -136,41 +143,176 @@ async function fetchAddress(addr: string, attempt = 0): Promise<AddrStats> {
   return { balance: sats, used: c.tx_count + m.tx_count > 0 }
 }
 
-/** Percorre uma cadeia de derivação até encontrar GAP_LIMIT endereços sem uso. */
-async function scanChain(spec: XpubSpec, prefix: number[]) {
+/**
+ * Como varrer uma cadeia. `minIndex` é o maior índice já conhecido: a
+ * varredura nunca para antes dele, mesmo que haja um buraco grande no meio.
+ * `gap` é quantos endereços seguidos sem uso precisam aparecer para parar.
+ */
+export interface ChainScanPlan {
+  gap: number
+  minIndex: number
+}
+
+export function planChainScan(cached: BtcChainScan | undefined, full: boolean): ChainScanPlan {
+  return { gap: full ? GAP_LIMIT : QUICK_AHEAD, minIndex: cached?.highestUsed ?? -1 }
+}
+
+/**
+ * A varredura acabou? Só quando já passou do último índice conhecido mais o
+ * intervalo e os últimos endereços consultados estavam todos sem uso. Se
+ * aparecer movimento perto da borda, o intervalo anda junto.
+ */
+export function scanDone(plan: ChainScanPlan, scannedThrough: number, unusedStreak: number): boolean {
+  return scannedThrough >= plan.minIndex + plan.gap && unusedStreak >= plan.gap
+}
+
+/** Sem cache, com cache velho ou com data estranha, varre o intervalo completo. */
+export function needsFullScan(cache: BtcScanCache | undefined, now = Date.now()): boolean {
+  if (!cache) return true
+  const age = now - Date.parse(cache.fullScanAt)
+  return !Number.isFinite(age) || age < 0 || age >= FULL_SCAN_AFTER_MS
+}
+
+/** Tamanho do próximo lote, sem consultar além do fim mais cedo possível. */
+export function scanBatchSize(plan: ChainScanPlan, index: number, unusedStreak: number): number {
+  const earliestEnd = Math.max(plan.minIndex + plan.gap, index + plan.gap - unusedStreak - 1)
+  return Math.max(1, Math.min(CONCURRENCY, earliestEnd - index + 1))
+}
+
+const samePrefix = (a: number[], b: number[]) => a.length === b.length && a.every((n, i) => n === b[i])
+
+/**
+ * O cache só vale para a origem, o tipo de endereço e as cadeias que o
+ * geraram. Qualquer diferença devolve undefined e a varredura é completa.
+ */
+export function usableScanCache(
+  cache: BtcScanCache | undefined,
+  source: string,
+  script: Exclude<ScriptType, 'auto'>,
+  chains: number[][],
+): BtcScanCache | undefined {
+  if (!cache || cache.source !== source.trim() || cache.script !== script) return undefined
+  if (cache.chains.length !== chains.length) return undefined
+  return cache.chains.every((c, i) => samePrefix(c.prefix, chains[i])) ? cache : undefined
+}
+
+/**
+ * Percorre uma cadeia desde o índice 0. Consultar também os índices pulados
+ * abaixo do último usado é de propósito: um endereço entregue e esquecido
+ * pode receber depois, e é exatamente esse saldo que um atalho perderia.
+ * A economia vem da borda: 5 endereços sem uso na rápida, 20 na completa.
+ */
+async function scanChain(
+  spec: XpubSpec,
+  prefix: number[],
+  plan: ChainScanPlan,
+  signal?: AbortSignal,
+  onScanned?: (scanned: number) => void,
+) {
   let sats = 0
   let scanned = 0
   let unusedStreak = 0
   let index = 0
-  while (unusedStreak < GAP_LIMIT) {
-    const batch = Array.from({ length: CONCURRENCY }, (_, k) => addressAt(spec, [...prefix, index + k]))
-    const results = await Promise.all(batch.map((a) => fetchAddress(a)))
-    for (const r of results) {
+  const used: number[] = []
+  while (!scanDone(plan, index - 1, unusedStreak)) {
+    throwIfAborted(signal)
+    const indices = Array.from({ length: scanBatchSize(plan, index, unusedStreak) }, (_, k) => index + k)
+    const results = await Promise.all(
+      indices.map((i) => fetchAddress(addressAt(spec, [...prefix, i]), signal)),
+    )
+    for (const [k, r] of results.entries()) {
       sats += r.balance
+      if (r.used) used.push(indices[k])
       unusedStreak = r.used ? 0 : unusedStreak + 1
     }
-    scanned += batch.length
-    index += CONCURRENCY
-    if (unusedStreak < GAP_LIMIT) await sleep(BATCH_DELAY_MS)
+    scanned += indices.length
+    index += indices.length
+    onScanned?.(scanned)
+    if (!scanDone(plan, index - 1, unusedStreak)) await sleep(BATCH_DELAY_MS, signal)
   }
-  return { sats, scanned }
+  const chain: BtcChainScan = { prefix, used, highestUsed: used.at(-1) ?? -1 }
+  return { sats, scanned, chain }
 }
 
-/** Retorna o saldo total em BTC e quantos endereços foram consultados. */
-export async function fetchBtcBalance(input: string, scriptType?: ScriptType) {
+export interface BtcFetchOptions {
+  cache?: BtcScanCache
+  forceFullScan?: boolean
+  signal?: AbortSignal
+  /** Endereços consultados até aqui, para a tela mostrar progresso. */
+  onProgress?: (scanned: number) => void
+  now?: number
+}
+
+/**
+ * Saldo total em BTC, quantos endereços foram consultados e o cache novo.
+ *
+ * Rápida (com cache recente): todos os índices até o último usado conhecido,
+ * pulados incluídos, mais 5 sem uso além dele. O que ela pode atrasar é só
+ * saldo que chegue a mais de 5 endereços além do último usado, com 5 vazios
+ * no meio; a varredura completa semanal, ou a forçada na tela, pega isso
+ * até o intervalo de 20 de sempre. Carteira nenhuma entrega endereços assim
+ * no uso normal, e o limite fica dito na tela.
+ */
+export async function fetchBtcBalance(input: string, scriptType?: ScriptType, options: BtcFetchOptions = {}) {
   const spec = parseBtcSource(input, scriptType)
   if (spec.type === 'address') {
-    const r = await fetchAddress(spec.address)
-    return { btc: r.balance / 1e8, addressCount: 1 }
+    const r = await fetchAddress(spec.address, options.signal)
+    options.onProgress?.(1)
+    return { btc: r.balance / 1e8, addressCount: 1, scanCache: undefined }
   }
+  const now = options.now ?? Date.now()
+  const cached = usableScanCache(options.cache, input, spec.script, spec.chains)
+  const full = !!options.forceFullScan || needsFullScan(cached, now)
   let sats = 0
   let count = 0
-  for (const chain of spec.chains) {
-    const r = await scanChain(spec, chain)
+  const chains: BtcChainScan[] = []
+  for (const [i, chain] of spec.chains.entries()) {
+    const before = count
+    const r = await scanChain(spec, chain, planChainScan(cached?.chains[i], full), options.signal, (n) =>
+      options.onProgress?.(before + n),
+    )
     sats += r.sats
     count += r.scanned
+    chains.push(r.chain)
   }
-  return { btc: sats / 1e8, addressCount: count }
+  const scanCache: BtcScanCache = {
+    source: input.trim(),
+    script: spec.script,
+    chains,
+    fullScanAt: full || !cached ? new Date(now).toISOString() : cached.fullScanAt,
+  }
+  return { btc: sats / 1e8, addressCount: count, scanCache }
+}
+
+/**
+ * Este endereço sai desta xpub/descriptor? Deriva localmente, sem rede, até
+ * o último índice conhecido mais o intervalo completo (ou os primeiros 20,
+ * sem cache), com teto para não travar a tela numa carteira enorme.
+ */
+export function addressInSource(
+  address: string,
+  input: string,
+  scriptType?: ScriptType,
+  cache?: BtcScanCache,
+): boolean {
+  let spec: BtcSource
+  try {
+    // Só endereço único pode estar dentro; xpub contra xpub já foi comparada.
+    if (parseBtcSource(address).type !== 'address') return false
+    spec = parseBtcSource(input, scriptType)
+  } catch {
+    return false
+  }
+  if (spec.type !== 'xpub') return false
+  const wanted = address.trim().toLowerCase()
+  const cached = usableScanCache(cache, input, spec.script, spec.chains)
+  for (const [i, prefix] of spec.chains.entries()) {
+    const last = Math.min((cached?.chains[i].highestUsed ?? -1) + GAP_LIMIT, 1000)
+    for (let index = 0; index <= last; index++) {
+      if (addressAt(spec, [...prefix, index]).toLowerCase() === wanted) return true
+    }
+  }
+  return false
 }
 
 /** Primeiro endereço derivado (útil para o usuário conferir a xpub). */

@@ -1,11 +1,12 @@
 import type { PriceHistory, Prices } from './types'
 import { toLocalDate } from './format'
+import { withTimeout } from './net'
 
 const CG = 'https://api.coingecko.com/api/v3'
 
-export async function fetchPrices(): Promise<Prices> {
+export async function fetchPrices(signal?: AbortSignal): Promise<Prices> {
   const res = await fetch(`${CG}/simple/price?ids=bitcoin,usd-coin&vs_currencies=brl,usd`, {
-    signal: AbortSignal.timeout(15_000),
+    signal: withTimeout(signal, 15_000),
   })
   if (!res.ok) throw new Error(`CoinGecko respondeu ${res.status}`)
   const j = await res.json()
@@ -17,9 +18,9 @@ export async function fetchPrices(): Promise<Prices> {
   }
 }
 
-async function dailyBrl(id: string): Promise<[string, number][]> {
+async function dailyBrl(id: string, signal?: AbortSignal): Promise<[string, number][]> {
   const res = await fetch(`${CG}/coins/${id}/market_chart?vs_currency=brl&days=90&interval=daily`, {
-    signal: AbortSignal.timeout(15_000),
+    signal: withTimeout(signal, 15_000),
   })
   if (!res.ok) throw new Error(`CoinGecko respondeu ${res.status}`)
   const j = (await res.json()) as { prices: [number, number][] }
@@ -29,7 +30,7 @@ async function dailyBrl(id: string): Promise<[string, number][]> {
 }
 
 /** Histórico de 90 dias (BRL) para estimar o patrimônio nos dias sem registro. */
-export async function fetchHistory(): Promise<PriceHistory> {
-  const [btcBrl, usdcBrl] = await Promise.all([dailyBrl('bitcoin'), dailyBrl('usd-coin')])
+export async function fetchHistory(signal?: AbortSignal): Promise<PriceHistory> {
+  const [btcBrl, usdcBrl] = await Promise.all([dailyBrl('bitcoin', signal), dailyBrl('usd-coin', signal)])
   return { fetchedAt: new Date().toISOString(), btcBrl, usdcBrl }
 }

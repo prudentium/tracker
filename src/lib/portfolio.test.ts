@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { breakdown, buildSeries, monthlyGains, totals, unitPrice, valueAsset } from './portfolio'
+import {
+  breakdown,
+  buildSeries,
+  findDuplicateSource,
+  monthlyGains,
+  normalizeSource,
+  refreshAll,
+  totals,
+  unitPrice,
+  valueAsset,
+} from './portfolio'
 import type { Asset, Prices, VaultData } from './types'
 
 const prices: Prices = {
@@ -149,5 +159,71 @@ describe('portfolio: série e ganhos', () => {
       { month: '2026-10', sats: 500 },
       { month: '2026-11', sats: -100 },
     ])
+  })
+})
+
+describe('portfolio: origens duplicadas e cancelamento', () => {
+  // Vetor público do BIP84, nunca chave de ninguém.
+  const ZPUB =
+    'zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs'
+  const first = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'
+
+  it('normaliza espaços, caso do 0x/bech32 e checksum', () => {
+    expect(normalizeSource('usdc-base', ' 0xAbC ')).toBe('0xabc')
+    expect(normalizeSource('btc-onchain', ` ${first.toUpperCase()} `)).toBe(first)
+    expect(normalizeSource('btc-onchain', `wpkh(${ZPUB}/*)#abcd1234`)).toBe(`wpkh(${ZPUB}/*)`)
+    // Base58 tem caso: xpub não pode ser rebaixada.
+    expect(normalizeSource('btc-onchain', ZPUB)).toBe(ZPUB)
+  })
+
+  it('mesma origem conta duas vezes; outro tipo de endereço, não', () => {
+    const assets = [asset({ id: '1', label: 'fria', source: ZPUB, scriptType: 'auto' })]
+    expect(findDuplicateSource(assets, { id: '2', kind: 'btc-onchain', source: ` ${ZPUB} ` })?.inside).toBe(false)
+    // Automático numa zpub já é wpkh: escolher wpkh na mão continua igual.
+    expect(
+      findDuplicateSource(assets, { id: '2', kind: 'btc-onchain', source: ZPUB, scriptType: 'wpkh' }),
+    ).toBeDefined()
+    expect(
+      findDuplicateSource(assets, { id: '2', kind: 'btc-onchain', source: ZPUB, scriptType: 'tr' }),
+    ).toBeUndefined()
+    // Editar o próprio ativo não é duplicata.
+    expect(findDuplicateSource(assets, { id: '1', kind: 'btc-onchain', source: ZPUB })).toBeUndefined()
+  })
+
+  it('endereço dentro de xpub já cadastrada é avisado, nos dois sentidos', () => {
+    const xpub = [asset({ id: '1', label: 'fria', source: ZPUB })]
+    expect(findDuplicateSource(xpub, { id: '2', kind: 'btc-onchain', source: first })?.inside).toBe(true)
+    const single = [asset({ id: '1', label: 'solto', source: first })]
+    expect(findDuplicateSource(single, { id: '2', kind: 'btc-onchain', source: ZPUB })?.inside).toBe(true)
+    const usdc = [asset({ id: '1', kind: 'usdc-base', source: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' })]
+    expect(
+      findDuplicateSource(usdc, {
+        id: '2',
+        kind: 'usdc-base',
+        source: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',
+      }),
+    ).toBeDefined()
+  })
+
+  it('cancelar não marca erro, não registra snapshot e mantém saldos', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new DOMException('Cancelado', 'AbortError'))),
+    )
+    const data: VaultData = {
+      version: 1,
+      assets: [asset({ id: '1', source: ZPUB, quantity: 0.5 })],
+      snapshots: [{ date: '2026-12-08', brl: 1, usd: 1, sats: 1 }],
+      settings: { hideBalances: false },
+    }
+    const c = new AbortController()
+    c.abort()
+    const r = await refreshAll(data, { signal: c.signal })
+    expect(r.cancelled).toBe(true)
+    expect(r.errors).toEqual([])
+    expect(r.data.snapshots).toEqual(data.snapshots)
+    expect(r.data.assets[0].quantity).toBe(0.5)
+    expect(r.data.assets[0].error).toBeUndefined()
+    vi.unstubAllGlobals()
   })
 })

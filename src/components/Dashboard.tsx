@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, EyeOff, Lock, Plus, RefreshCw } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
 import { relativeTime } from '../lib/format'
-import { breakdown, buildSeries, refreshAll, totals, valueAsset } from '../lib/portfolio'
+import { breakdown, buildSeries, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
 import Goals from './Goals'
 import LockSetting from './LockSetting'
+import RefreshSetting from './RefreshSetting'
 import Chart from './Chart'
 import AssetList from './AssetList'
 import AssetForm from './AssetForm'
@@ -24,6 +25,8 @@ interface Props {
 
 export default function Dashboard({ data, session, onChange, onReplace, onChangePassword, onLock }: Props) {
   const [refreshing, setRefreshing] = useState(false)
+  const [progress, setProgress] = useState<RefreshProgress | null>(null)
+  const abort = useRef<AbortController | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [editing, setEditing] = useState<Asset | 'new' | null>(null)
   const dataRef = useRef(data)
@@ -41,36 +44,63 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const total = useMemo(() => totals(vals), [vals])
   const series = useMemo(() => buildSeries(data), [data])
 
-  async function refresh() {
-    if (refreshing) return
-    setRefreshing(true)
-    setErrors([])
-    const r = await refreshAll(dataRef.current)
-    if (!alive.current) return
-    // Mescla com o estado atual (o usuário pode ter editado durante a atualização).
-    const current = dataRef.current
-    const byId = new Map(r.data.assets.map((a) => [a.id, a]))
-    onChange({
+  /** Entra um ativo recém-atualizado sem desfazer edição feita no meio. */
+  function mergeAsset(current: VaultData, fresh: Asset): VaultData {
+    if (!fresh.source) return current
+    return {
       ...current,
-      prices: r.data.prices,
-      history: r.data.history,
-      snapshots: r.data.snapshots,
-      assets: current.assets.map((a) => {
-        const fresh = byId.get(a.id)
-        return fresh && fresh.source === a.source && fresh.scriptType === a.scriptType
-          ? { ...a, quantity: fresh.quantity, updatedAt: fresh.updatedAt, error: fresh.error, addressCount: fresh.addressCount }
-          : a
-      }),
-    })
-    setErrors(r.errors)
-    setRefreshing(false)
+      assets: current.assets.map((a) =>
+        a.id === fresh.id && fresh.source === a.source && fresh.scriptType === a.scriptType
+          ? {
+              ...a,
+              quantity: fresh.quantity,
+              updatedAt: fresh.updatedAt,
+              error: fresh.error,
+              addressCount: fresh.addressCount,
+              scanCache: fresh.scanCache,
+            }
+          : a,
+      ),
+    }
+  }
+
+  async function refresh(forceFullScan = false) {
+    if (refreshing) return
+    const controller = new AbortController()
+    abort.current = controller
+    setRefreshing(true)
+    setProgress(null)
+    setErrors([])
+    try {
+      const r = await refreshAll(dataRef.current, {
+        signal: controller.signal,
+        forceFullScan,
+        onProgress: (p) => alive.current && setProgress(p),
+        // Preços e cada ativo pintam assim que chegam, sem esperar o resto.
+        onPrices: (prices) => alive.current && onChange({ ...dataRef.current, prices }),
+        onAsset: (fresh) => alive.current && onChange(mergeAsset(dataRef.current, fresh)),
+      })
+      if (!alive.current) return
+      // Mescla com o estado atual (o usuário pode ter editado durante a atualização).
+      // Cancelado não traz snapshot novo: r.data já vem sem registrar o dia.
+      let merged: VaultData = { ...dataRef.current, prices: r.data.prices, history: r.data.history, snapshots: r.data.snapshots }
+      for (const fresh of r.data.assets) merged = mergeAsset(merged, fresh)
+      onChange(merged)
+      setErrors(r.errors)
+    } finally {
+      if (alive.current) {
+        setRefreshing(false)
+        setProgress(null)
+      }
+      abort.current = null
+    }
   }
 
   // Atualiza ao abrir o app se os preços estiverem desatualizados (> 10 min).
   // biome-ignore lint/correctness/useExhaustiveDependencies: só na abertura, de propósito
   useEffect(() => {
     const age = data.prices ? Date.now() - new Date(data.prices.updatedAt).getTime() : Infinity
-    if (age > 10 * 60_000) refresh()
+    if (!data.settings.manualRefreshOnly && age > 10 * 60_000) refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -107,7 +137,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
           <IconButton label={hidden ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={toggleHidden}>
             {hidden ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
           </IconButton>
-          <IconButton label="Atualizar saldos" onClick={refresh} disabled={refreshing}>
+          <IconButton label="Atualizar saldos" onClick={() => refresh()} disabled={refreshing}>
             <RefreshCw className={`size-5 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
           </IconButton>
           <IconButton label="Bloquear" onClick={onLock}>
@@ -128,9 +158,24 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
 
         <Summary total={total} hidden={hidden} />
 
-        <p className="-mt-4 text-xs text-muted" aria-live="polite">
-          {refreshing ? 'Atualizando…' : `Preços atualizados ${relativeTime(data.prices?.updatedAt)}`}
-        </p>
+        <div className="-mt-4 flex min-h-11 items-center justify-between gap-4">
+          <p className="text-xs text-muted" aria-live="polite">
+            {refreshing
+              ? progress
+                ? `Atualizando ${progress.current} de ${progress.total}: ${progress.label}${progress.scanned ? ` (${progress.scanned} endereços)` : ''}…`
+                : 'Atualizando…'
+              : `Preços atualizados ${relativeTime(data.prices?.updatedAt)}`}
+          </p>
+          {refreshing && (
+            <button
+              type="button"
+              onClick={() => abort.current?.abort()}
+              className="h-11 shrink-0 rounded-xl px-3 text-sm font-medium text-primary"
+            >
+              Cancelar
+            </button>
+          )}
+        </div>
 
         {errors.length > 0 && (
           <ul role="alert" className="flex flex-col gap-1 rounded-xl border border-loss/30 bg-loss/10 p-3 text-sm text-loss">
@@ -163,6 +208,13 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
 
         <Goals btcSats={btcSats} goal={data.settings.goalSats} snapshots={data.snapshots} hidden={hidden} onGoal={setGoal} />
 
+        <RefreshSetting
+          manualOnly={!!data.settings.manualRefreshOnly}
+          refreshing={refreshing}
+          onManualOnly={(m) => onChange({ ...data, settings: { ...data.settings, manualRefreshOnly: m } })}
+          onFullScan={() => refresh(true)}
+        />
+
         <LockSetting
           value={data.settings.lockDelayMin ?? 0}
           onChange={(m) => onChange({ ...data, settings: { ...data.settings, lockDelayMin: m } })}
@@ -174,6 +226,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
       {editing && (
         <AssetForm
           initial={editing === 'new' ? undefined : editing}
+          assets={data.assets}
           onSave={saveAsset}
           onDelete={deleteAsset}
           onClose={() => setEditing(null)}
