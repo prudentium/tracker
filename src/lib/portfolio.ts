@@ -118,6 +118,7 @@ async function refreshAsset(a: Asset, options: RefreshOptions, onScanned: (n: nu
     if (a.kind === 'btc-onchain') {
       const r = await fetchBtcBalance(a.source, a.scriptType, {
         cache: a.scanCache,
+        history: a.txHistory,
         forceFullScan: options.forceFullScan,
         signal: options.signal,
         onProgress: onScanned,
@@ -127,6 +128,7 @@ async function refreshAsset(a: Asset, options: RefreshOptions, onScanned: (n: nu
         quantity: r.btc,
         addressCount: r.addressCount,
         scanCache: r.scanCache,
+        txHistory: r.txHistory,
         updatedAt: new Date().toISOString(),
         error: undefined,
       }

@@ -58,6 +58,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
               error: fresh.error,
               addressCount: fresh.addressCount,
               scanCache: fresh.scanCache,
+              txHistory: fresh.txHistory,
             }
           : a,
       ),

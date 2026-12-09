@@ -93,6 +93,7 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
       updatedAt: info.auto && unchanged ? initial?.updatedAt : undefined,
       addressCount: info.auto && unchanged ? initial?.addressCount : undefined,
       scanCache: info.auto && unchanged ? initial?.scanCache : undefined,
+      txHistory: info.auto && unchanged ? initial?.txHistory : undefined,
     })
   }
 

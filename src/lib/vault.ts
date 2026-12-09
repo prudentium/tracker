@@ -2,7 +2,7 @@
  * Persistência do cofre: somente o blob cifrado é gravado no localStorage.
  */
 import { MIN_PASSWORD_LENGTH, PBKDF2_ITERATIONS, createSession, decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
-import { emptyVault, type Asset, type BtcScanCache, type PriceHistory, type Prices, type Snapshot, type VaultData } from './types'
+import { emptyVault, type Asset, type BtcHistoryCache, type BtcScanCache, type PriceHistory, type Prices, type Snapshot, type VaultData } from './types'
 
 const STORAGE_KEY = 'carteira.vault.v1'
 
@@ -130,6 +130,44 @@ function validScanCache(x: unknown): BtcScanCache | undefined {
   return { source: x.source, script: x.script as BtcScanCache['script'], chains, fullScanAt }
 }
 
+
+/**
+ * Histórico também é cache: torto, é descartado e refeito. Só txid,
+ * valores em sats e índices entram, com tetos e sem endereço nenhum.
+ */
+function validTxHistory(x: unknown): BtcHistoryCache | undefined {
+  if (!isRecord(x) || !str(x.source, 2000) || !x.source) return undefined
+  if (x.script !== undefined && (!SCRIPTS.includes(x.script as string) || x.script === 'auto')) return undefined
+  if (!Array.isArray(x.counts) || x.counts.length > 20_000) return undefined
+  if (!Array.isArray(x.events) || x.events.length > 20_000) return undefined
+  const int = (n: unknown, max: number): n is number => Number.isInteger(n) && num(n, max)
+  const ref = (r: unknown): r is string => typeof r === 'string' && /^(endereco|\d*\/\d+)$/.test(r)
+  const counts: BtcHistoryCache['counts'] = []
+  for (const c of x.counts) {
+    if (!isRecord(c) || !ref(c.ref) || !int(c.chain, 1e6) || !int(c.mempool, 1e6)) return undefined
+    counts.push({ ref: c.ref, chain: c.chain, mempool: c.mempool })
+  }
+  if (new Set(counts.map((c) => c.ref)).size !== counts.length) return undefined
+  const events: BtcHistoryCache['events'] = []
+  for (const e of x.events) {
+    if (!isRecord(e) || typeof e.txid !== 'string' || !/^[0-9a-f]{64}$/.test(e.txid)) return undefined
+    if (!['receive', 'send', 'self', 'mixed'].includes(e.kind as string)) return undefined
+    if (!int(e.inSats, 2.1e15) || !int(e.outSats, 2.1e15) || !int(e.feeSats, 2.1e15)) return undefined
+    if (e.netSats !== e.inSats - e.outSats || typeof e.confirmed !== 'boolean') return undefined
+    if (e.blockHeight !== undefined && !int(e.blockHeight, 1e8)) return undefined
+    if (e.time !== undefined && !int(e.time, 1e11)) return undefined
+    if (!Array.isArray(e.refs) || !e.refs.length || e.refs.length > 1000 || !e.refs.every(ref)) return undefined
+    events.push({
+      txid: e.txid, kind: e.kind as BtcHistoryCache['events'][number]['kind'],
+      netSats: e.netSats, inSats: e.inSats, outSats: e.outSats, feeSats: e.feeSats,
+      confirmed: e.confirmed, blockHeight: e.blockHeight as number | undefined,
+      time: e.time as number | undefined, refs: e.refs as string[],
+    })
+  }
+  if (new Set(events.map((e) => e.txid)).size !== events.length) return undefined
+  return { source: x.source, script: x.script as BtcHistoryCache['script'], counts, events }
+}
+
 function validAsset(x: unknown): Asset {
   if (!isRecord(x)) return invalid()
   if (!str(x.id, 200) || !x.id || !KINDS.includes(x.kind as string) || !str(x.label, 500)) return invalid()
@@ -152,6 +190,7 @@ function validAsset(x: unknown): Asset {
     error: x.error as string | undefined,
     addressCount: x.addressCount as number | undefined,
     scanCache: x.kind === 'btc-onchain' ? validScanCache(x.scanCache) : undefined,
+    txHistory: x.kind === 'btc-onchain' ? validTxHistory(x.txHistory) : undefined,
   }
 }
 

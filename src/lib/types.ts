@@ -25,6 +25,35 @@ export interface BtcScanCache {
   fullScanAt: string
 }
 
+/**
+ * Um movimento BTC da carteira inteira (não de um endereço). `txid` é a
+ * identidade estável: é nele que a correção manual de preço vai se amarrar.
+ * Endereços não são gravados; `refs` são só índices ("0/9", "endereco").
+ */
+export interface BtcTxEvent {
+  txid: string
+  kind: 'receive' | 'send' | 'self' | 'mixed'
+  /** Saídas para a carteira menos entradas da carteira, em sats. */
+  netSats: number
+  inSats: number
+  outSats: number
+  feeSats: number
+  confirmed: boolean
+  blockHeight?: number
+  /** Hora do bloco, em segundos; ausente sem confirmação. */
+  time?: number
+  refs: string[]
+}
+
+/** Histórico BTC em cache, dentro do cofre. Amarrado à origem e ao tipo. */
+export interface BtcHistoryCache {
+  source: string
+  script?: Exclude<ScriptType, 'auto'>
+  /** Contagem por índice, para pular endereço que não mudou. */
+  counts: { ref: string; chain: number; mempool: number }[]
+  events: BtcTxEvent[]
+}
+
 export interface Asset {
   id: string
   kind: AssetKind
@@ -45,6 +74,8 @@ export interface Asset {
   addressCount?: number
   /** Índices conhecidos da varredura BTC (cache; inválido é descartado). */
   scanCache?: BtcScanCache
+  /** Movimentos BTC em cache (inválido é descartado e refeito). */
+  txHistory?: BtcHistoryCache
 }
 
 export interface PricePair {
