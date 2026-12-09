@@ -1,8 +1,8 @@
 /**
  * Persistência do cofre: somente o blob cifrado é gravado no localStorage.
  */
-import { PBKDF2_ITERATIONS, createSession, decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
-import { emptyVault, type VaultData } from './types'
+import { MIN_PASSWORD_LENGTH, PBKDF2_ITERATIONS, createSession, decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
+import { emptyVault, type Asset, type PriceHistory, type Prices, type Snapshot, type VaultData } from './types'
 
 const STORAGE_KEY = 'carteira.vault.v1'
 
@@ -53,6 +53,25 @@ export async function upgradeVault(password: string, session: CryptoSession, dat
   }
 }
 
+/**
+ * Troca a senha: confere a senha atual abrindo o cofre gravado, recifra os
+ * dados mais recentes com salt novo e só grava depois de confirmar que o
+ * blob novo abre com a senha nova. Qualquer falha mantém o cofre antigo.
+ * Quem chama deve serializar com a fila de gravação (ver App).
+ */
+export async function changeVaultPassword(currentPassword: string, newPassword: string, data: VaultData): Promise<CryptoSession> {
+  if (newPassword.length < MIN_PASSWORD_LENGTH) throw new Error(`Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`)
+  const stored = readStoredBlob()
+  if (!stored) throw new Error('Cofre não encontrado neste aparelho. Nada foi alterado.')
+  // Senha atual errada lança aqui, antes de qualquer gravação.
+  await unlockBlob(currentPassword, stored)
+  const next = await createSession(newPassword)
+  const blob = await encryptJson(next, data)
+  await unlockBlob(newPassword, blob)
+  writeBlob(blob)
+  return next
+}
+
 export function writeBlob(blob: EncryptedBlob) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(blob))
 }
@@ -61,18 +80,133 @@ export function wipeVault() {
   localStorage.removeItem(STORAGE_KEY)
 }
 
-/** Completa campos ausentes. Formato irreconhecível gera erro em vez de virar cofre vazio. */
-function normalize(v: Partial<VaultData>): VaultData {
-  if (!v || !Array.isArray(v.assets) || (v.version !== undefined && v.version !== 1)) {
+const invalid = (): never => {
+  throw new Error('Backup com dados inválidos. Nada foi alterado.')
+}
+
+const isRecord = (x: unknown): x is Record<string, unknown> =>
+  !!x && typeof x === 'object' && !Array.isArray(x)
+
+const num = (x: unknown, max: number): x is number =>
+  typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= max
+
+const str = (x: unknown, max: number): x is string => typeof x === 'string' && x.length <= max
+
+/** Data/hora ISO como o app grava; campo opcional inválido é descartado. */
+const timestamp = (x: unknown): string | undefined =>
+  str(x, 64) && Number.isFinite(Date.parse(x)) ? x : undefined
+
+/** YYYY-MM-DD de verdade (rejeita 2026-02-31). */
+function isDay(x: unknown): x is string {
+  if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x)) return false
+  const d = new Date(`${x}T00:00:00Z`)
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === x
+}
+
+const KINDS = ['btc-onchain', 'usdc-base', 'lbtc', 'lightning', 'depix']
+const SCRIPTS = ['auto', 'pkh', 'sh-wpkh', 'wpkh', 'tr']
+
+function validAsset(x: unknown): Asset {
+  if (!isRecord(x)) return invalid()
+  if (!str(x.id, 200) || !x.id || !KINDS.includes(x.kind as string) || !str(x.label, 500)) return invalid()
+  if (!num(x.quantity, 1e15) || !num(x.avgPriceBrl, 1e12)) return invalid()
+  if (x.source !== undefined && !str(x.source, 2000)) return invalid()
+  if (x.scriptType !== undefined && !SCRIPTS.includes(x.scriptType as string)) return invalid()
+  if (x.inEquivalent !== undefined && typeof x.inEquivalent !== 'boolean') return invalid()
+  if (x.error !== undefined && !str(x.error, 2000)) return invalid()
+  if (x.addressCount !== undefined && (!Number.isInteger(x.addressCount) || !num(x.addressCount, 1e6))) return invalid()
+  return {
+    id: x.id,
+    kind: x.kind as Asset['kind'],
+    label: x.label,
+    source: x.source as string | undefined,
+    scriptType: x.scriptType as Asset['scriptType'],
+    quantity: x.quantity,
+    avgPriceBrl: x.avgPriceBrl,
+    inEquivalent: x.inEquivalent as boolean | undefined,
+    updatedAt: timestamp(x.updatedAt),
+    error: x.error as string | undefined,
+    addressCount: x.addressCount as number | undefined,
+  }
+}
+
+function validSnapshot(x: unknown): Snapshot {
+  if (!isRecord(x) || !isDay(x.date)) return invalid()
+  if (!num(x.brl, 1e15) || !num(x.usd, 1e15) || !num(x.sats, 1e18)) return invalid()
+  if (x.btcSats !== undefined && !num(x.btcSats, 1e18)) return invalid()
+  return { date: x.date, brl: x.brl, usd: x.usd, sats: x.sats, btcSats: x.btcSats as number | undefined }
+}
+
+/**
+ * Preços e histórico são cache de rede, não o cofre: se vierem tortos
+ * (ex.: uma resposta antiga da CoinGecko sem USD), são descartados e
+ * buscados de novo, em vez de trancar o usuário fora dos próprios dados.
+ */
+function validPrices(x: unknown): Prices | undefined {
+  if (!isRecord(x)) return undefined
+  const pair = (p: unknown) =>
+    isRecord(p) && num(p.brl, 1e12) && p.brl > 0 && num(p.usd, 1e12) && p.usd > 0
+      ? { brl: p.brl, usd: p.usd }
+      : undefined
+  const btc = pair(x.btc)
+  const usdc = pair(x.usdc)
+  const updatedAt = timestamp(x.updatedAt)
+  return btc && usdc && updatedAt ? { btc, usdc, updatedAt } : undefined
+}
+
+function validHistory(x: unknown): PriceHistory | undefined {
+  if (!isRecord(x)) return undefined
+  const series = (a: unknown): [string, number][] | undefined => {
+    if (!Array.isArray(a) || a.length > 1000) return undefined
+    const out: [string, number][] = []
+    for (const p of a) {
+      if (!Array.isArray(p) || p.length !== 2 || !isDay(p[0]) || !num(p[1], 1e12) || p[1] <= 0) return undefined
+      out.push([p[0], p[1]])
+    }
+    return out
+  }
+  const btcBrl = series(x.btcBrl)
+  const usdcBrl = series(x.usdcBrl)
+  const fetchedAt = timestamp(x.fetchedAt)
+  return btcBrl && usdcBrl && fetchedAt ? { fetchedAt, btcBrl, usdcBrl } : undefined
+}
+
+/**
+ * Completa campos ausentes e valida o que veio do disco ou de um backup.
+ * Cofres antigos (sem meta, sem atraso, sem btcSats) continuam abrindo;
+ * campos desconhecidos são descartados, não carregados adiante. Dado
+ * central inválido gera erro em vez de virar cofre vazio ou quebrar a tela.
+ */
+export function normalize(v: unknown): VaultData {
+  if (!isRecord(v) || !Array.isArray(v.assets) || (v.version !== undefined && v.version !== 1)) {
     throw new Error('Formato de dados não reconhecido. Nada foi alterado.')
   }
+  if (v.assets.length > 1000) return invalid()
+  const assets = v.assets.map(validAsset)
+  if (new Set(assets.map((a) => a.id)).size !== assets.length) return invalid()
+
+  if (v.snapshots !== undefined && (!Array.isArray(v.snapshots) || v.snapshots.length > 10_000)) return invalid()
+  const snapshots = (v.snapshots ?? []).map(validSnapshot)
+
+  if (v.settings !== undefined && !isRecord(v.settings)) return invalid()
+  const s = (v.settings ?? {}) as Record<string, unknown>
+  if (s.hideBalances !== undefined && typeof s.hideBalances !== 'boolean') return invalid()
+  if (s.goalSats !== undefined && (!num(s.goalSats, 1e18) || s.goalSats <= 0)) return invalid()
+  // Só os atrasos que a tela oferece; um backup não deixa o cofre aberto por horas.
+  if (s.lockDelayMin !== undefined && ![0, 1, 5, 15].includes(s.lockDelayMin as number)) return invalid()
+
   const base = emptyVault()
   return {
-    ...base,
-    ...v,
     version: 1,
-    assets: v.assets,
-    snapshots: Array.isArray(v.snapshots) ? v.snapshots : [],
-    settings: { ...base.settings, ...(v.settings ?? {}) },
+    assets,
+    snapshots,
+    prices: validPrices(v.prices),
+    history: validHistory(v.history),
+    settings: {
+      hideBalances: (s.hideBalances as boolean | undefined) ?? base.settings.hideBalances,
+      goalSats: s.goalSats as number | undefined,
+      lastBackupAt: timestamp(s.lastBackupAt),
+      lockDelayMin: s.lockDelayMin as number | undefined,
+    },
   }
 }

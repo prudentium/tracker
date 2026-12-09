@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createSession, decryptJson, encryptJson, isEncryptedBlob, PBKDF2_ITERATIONS } from './crypto'
+import { createSession, decryptJson, encryptJson, isEncryptedBlob, MAX_PBKDF2_ITERATIONS, PBKDF2_ITERATIONS } from './crypto'
 
 describe('crypto', () => {
   it('faz ida e volta e rejeita senha errada', async () => {
@@ -44,4 +44,15 @@ describe('crypto', () => {
       isEncryptedBlob({ app: 'carteira', v: 1, salt: 'a', iv: 'b', data: 'c', iterations: 1000 }),
     ).toBe(false)
   })
+  it('isEncryptedBlob tem teto de iterações e tamanhos exatos', async () => {
+    const blob = await encryptJson(await createSession('senha de teste longa'), { n: 1 })
+    expect(isEncryptedBlob({ ...blob, iterations: 100_000 })).toBe(true)
+    expect(isEncryptedBlob({ ...blob, iterations: MAX_PBKDF2_ITERATIONS })).toBe(true)
+    expect(isEncryptedBlob({ ...blob, iterations: MAX_PBKDF2_ITERATIONS + 1 })).toBe(false)
+    expect(isEncryptedBlob({ ...blob, iterations: 1e12 })).toBe(false)
+    expect(isEncryptedBlob({ ...blob, salt: blob.iv })).toBe(false)
+    expect(isEncryptedBlob({ ...blob, iv: blob.salt })).toBe(false)
+    expect(isEncryptedBlob({ ...blob, data: 'não é base64!' })).toBe(false)
+    expect(isEncryptedBlob({ ...blob, kdf: 'outro' })).toBe(false)
+  }, 30_000)
 })

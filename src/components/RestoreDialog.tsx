@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { isEncryptedBlob, type CryptoSession, type EncryptedBlob } from '../lib/crypto'
 import type { VaultData } from '../lib/types'
-import { unlockBlob, writeBlob } from '../lib/vault'
+import { unlockBlob, upgradeVault, writeBlob } from '../lib/vault'
 import Modal from './Modal'
 
 interface Props {
@@ -44,7 +44,9 @@ export default function RestoreDialog({ onClose, onRestored }: Props) {
         return
       }
       writeBlob(blob)
-      onRestored(session, data)
+      // Backup antigo, com menos iterações, é recifrado já na restauração
+      // (upgradeVault só grava depois de confirmar que o novo abre).
+      onRestored(await upgradeVault(password, session, data), data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao restaurar.')
       setBusy(false)

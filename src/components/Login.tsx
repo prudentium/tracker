@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Lock, Upload } from 'lucide-react'
-import { createSession, type CryptoSession } from '../lib/crypto'
+import { MIN_PASSWORD_LENGTH, createSession, type CryptoSession } from '../lib/crypto'
 import { emptyVault, type VaultData } from '../lib/types'
 import { downloadFile, stamp } from '../lib/export'
 import { readRaw, readStoredBlob, saveVault, unlockBlob, upgradeVault, vaultState, wipeVault } from '../lib/vault'
@@ -9,8 +9,6 @@ import RestoreDialog from './RestoreDialog'
 interface Props {
   onUnlock: (s: CryptoSession, d: VaultData) => void
 }
-
-const MIN_LENGTH = 12
 
 export default function Login({ onUnlock }: Props) {
   const [state, setState] = useState(vaultState)
@@ -26,7 +24,7 @@ export default function Login({ onUnlock }: Props) {
     e.preventDefault()
     setError('')
     if (!exists) {
-      if (password.length < MIN_LENGTH) return setError(`Use pelo menos ${MIN_LENGTH} caracteres.`)
+      if (password.length < MIN_PASSWORD_LENGTH) return setError(`Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`)
       if (password !== confirm) return setError('As senhas não coincidem.')
     }
     setBusy(true)
