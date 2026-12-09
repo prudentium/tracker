@@ -41,7 +41,7 @@ export function buildCsv(data: VaultData): string {
   lines.push('', 'Data;Patrimônio (BRL);Patrimônio (USD);Sats')
   for (const s of data.snapshots) lines.push([s.date, num(s.brl), num(s.usd), s.sats].join(';'))
 
-  return '\uFEFF' + lines.join('\r\n')
+  return `\uFEFF${lines.join('\r\n')}`
 }
 
 export function downloadFile(name: string, content: string, type: string) {

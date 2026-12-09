@@ -87,17 +87,16 @@ export function parseBtcSource(input: string, scriptType?: ScriptType): BtcSourc
 function addressAt(spec: XpubSpec, path: number[]): string {
   let node = spec.key
   for (const i of path) node = node.deriveChild(i)
-  const pub = node.publicKey!
-  switch (spec.script) {
-    case 'pkh':
-      return btc.p2pkh(pub).address!
-    case 'sh-wpkh':
-      return btc.p2sh(btc.p2wpkh(pub)).address!
-    case 'wpkh':
-      return btc.p2wpkh(pub).address!
-    case 'tr':
-      return btc.p2tr(pub.slice(1)).address!
-  }
+  const pub = node.publicKey
+  if (!pub) throw new Error('Chave pública inválida')
+  const address = {
+    pkh: () => btc.p2pkh(pub).address,
+    'sh-wpkh': () => btc.p2sh(btc.p2wpkh(pub)).address,
+    wpkh: () => btc.p2wpkh(pub).address,
+    tr: () => btc.p2tr(pub.slice(1)).address,
+  }[spec.script]()
+  if (!address) throw new Error('Não foi possível derivar o endereço')
+  return address
 }
 
 interface AddrStats {

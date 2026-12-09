@@ -22,11 +22,31 @@ export function toLocalDate(d: Date) {
   return `${y}-${m}-${day}`
 }
 
-/** Converte texto digitado em pt-BR ("1.234,56") ou en ("1234.56") para número. */
+/**
+ * Converte texto digitado em pt-BR ("1.234,56") ou en ("1,234.56") para número.
+ * Com os dois separadores, o último é o decimal. Um separador só é decimal,
+ * para "0.001" continuar sendo 0,001 BTC; pontos repetidos são milhar.
+ */
 export function parseNumber(input: string): number {
   const s = input.trim().replace(/\s/g, '')
-  if (!s) return NaN
-  if (s.includes(',')) return Number(s.replace(/\./g, '').replace(',', '.'))
+  if (!/^[+-]?\d[\d.,]*$/.test(s)) return NaN
+  const lastDot = s.lastIndexOf('.')
+  const lastComma = s.lastIndexOf(',')
+  if (lastDot >= 0 && lastComma >= 0) {
+    const decimal = lastDot > lastComma ? '.' : ','
+    const thousands = decimal === '.' ? ',' : '.'
+    const normalized = s.split(thousands).join('')
+    if (normalized.indexOf(decimal) !== normalized.lastIndexOf(decimal)) return NaN
+    return Number(normalized.replace(decimal, '.'))
+  }
+  if (lastComma >= 0) {
+    if (s.indexOf(',') !== lastComma) return NaN
+    return Number(s.replace(',', '.'))
+  }
+  if (lastDot >= 0 && s.indexOf('.') !== lastDot) {
+    // "1.234.567": só aceita grupos de milhar bem formados.
+    return /^[+-]?\d{1,3}(\.\d{3})+$/.test(s) ? Number(s.replace(/\./g, '')) : NaN
+  }
   return Number(s)
 }
 
