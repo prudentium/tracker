@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
-import { HIDDEN, fmtBrl, fmtPct, fmtQty, fmtSats, fmtUsd, relativeTime, signedBrl } from '../lib/format'
+import { HIDDEN, fmtBrl, fmtPct, fmtQty, fmtSats, fmtUsd, relativeTime, signedUsd } from '../lib/format'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { BtcTxEvent } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -47,7 +47,7 @@ export default function AssetDetail({ val, hasPrices, hidden, onBack, onEdit, on
   const h = (s: string) => (hidden ? HIDDEN : s)
   const events = asset.txHistory?.events ?? []
   const shown = recentEvents(events)
-  const tone = val.pnlBrl > 0 ? 'text-gain' : val.pnlBrl < 0 ? 'text-loss' : 'text-muted'
+  const tone = val.pnlUsd > 0 ? 'text-gain' : val.pnlUsd < 0 ? 'text-loss' : 'text-muted'
   const quantity = info.btcBased
     ? `${fmtSats(asset.quantity * 1e8)} · ${fmtQty(asset.quantity)} BTC`
     : `${fmtQty(asset.quantity, asset.kind === 'depix' ? 2 : 6)} ${info.unit}`
@@ -85,11 +85,10 @@ export default function AssetDetail({ val, hasPrices, hidden, onBack, onEdit, on
         </div>
         <div className="flex flex-col gap-1">
           <p className="tabular text-[34px] leading-tight font-semibold tracking-tight">
-            {hidden ? HIDDEN : hasPrices ? fmtBrl(val.valueBrl) : 'Sem preço ainda'}
+            {hidden ? HIDDEN : hasPrices ? fmtUsd(val.valueUsd) : 'Sem preço ainda'}
           </p>
           <p className="tabular text-[15px] text-muted">
             {h(quantity)}
-            {!hidden && hasPrices && ` · ${fmtUsd(val.valueUsd)}`}
           </p>
         </div>
         {asset.error && (
@@ -108,15 +107,15 @@ export default function AssetDetail({ val, hasPrices, hidden, onBack, onEdit, on
             <p className="tabular text-[17px]">{HIDDEN}</p>
           ) : !hasPrices ? (
             <p className="text-sm text-muted">Atualize para buscar os preços.</p>
-          ) : val.costBrl > 0 ? (
+          ) : val.costUsd > 0 ? (
             <>
               <p className={`tabular text-[20px] font-semibold ${tone}`}>
-                {signedBrl(val.pnlBrl)} · {fmtPct(val.pnlPct)}
+                {signedUsd(val.pnlUsd)} · {fmtPct(val.pnlPct)}
                 {val.pnlEstimated && <span className="text-sm font-normal opacity-70"> estimado</span>}
               </p>
               <p className="tabular text-sm text-muted">
-                Custo {fmtBrl(val.costBrl)} · médio {fmtBrl(val.avgPriceBrl)} por {info.unit}
-                {asset.avgPriceBrl > 0 && ' (informado por você)'}
+                Custo {fmtUsd(val.costUsd)} · médio {fmtUsd(val.avgPriceUsd)} por {info.unit}
+                {(asset.avgPriceUsd ?? 0) > 0 && ' (informado por você)'}
               </p>
               {val.unpricedSats > 0 && (
                 <p className="tabular text-sm text-muted">{fmtSats(val.unpricedSats)} sem preço, fora do L/P.</p>
@@ -126,9 +125,11 @@ export default function AssetDetail({ val, hasPrices, hidden, onBack, onEdit, on
             <p className="tabular text-sm text-muted">{fmtSats(val.unpricedSats)} sem preço, fora do L/P.</p>
           ) : (
             <p className="text-sm text-muted">
-              {asset.kind === 'btc-onchain'
-                ? 'Ainda sem entradas com preço. Atualize os saldos.'
-                : 'Sem custo conhecido. O preço médio fica em Editar.'}
+              {asset.avgPriceBrl > 0
+                ? `Preço médio antigo de ${fmtBrl(asset.avgPriceBrl)}, sem data. Informe o preço em dólar em Editar para o L/P voltar.`
+                : asset.kind === 'btc-onchain'
+                  ? 'Ainda sem entradas com preço. Atualize os saldos.'
+                  : 'Sem custo conhecido. O preço médio fica em Editar.'}
             </p>
           )}
           {asset.kind === 'btc-onchain' && (

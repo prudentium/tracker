@@ -2,7 +2,7 @@ const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' 
 const usd = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD' })
 const int = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 })
 const pct = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 2, signDisplay: 'exceptZero' })
-const brlWhole = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+const usdWhole = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const pctShort = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' })
 const qtyFormatters = new Map<number, Intl.NumberFormat>()
 
@@ -21,11 +21,11 @@ export const fmtQty = (v: number, max = 8) => {
   return f.format(v)
 }
 
-export const signedBrl = (v: number) => (v > 0 ? '+' : '') + brl.format(v)
+export const signedUsd = (v: number) => (v > 0 ? '+' : '') + usd.format(v)
 
 /** L/P de linha de lista: sem centavos e percentual com uma casa. O total
  * no topo continua com centavos; na linha, centavo só roubava o nome. */
-export const signedBrlShort = (v: number) => (v > 0 ? '+' : '') + brlWhole.format(v)
+export const signedUsdShort = (v: number) => (v > 0 ? '+' : '') + usdWhole.format(v)
 export const fmtPctShort = (v: number) => (Number.isFinite(v) ? pctShort.format(v) : '—')
 
 /** Data local no formato YYYY-MM-DD. */

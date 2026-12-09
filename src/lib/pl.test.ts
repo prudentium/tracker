@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { btcCostBasis, priceOn } from './pl'
+import { btcCostBasis, migrateTxPrices, priceOn } from './pl'
 import { totals, valueAsset } from './portfolio'
 import type { Asset, BtcTxEvent, Prices } from './types'
 import { normalize } from './vault'
@@ -55,7 +55,7 @@ describe('pl: custo médio', () => {
     ])
     const b = btcCostBasis(a, series)
     // Custo 350 mil por 1 BTC; sair metade leva metade; a taxa não leva custo.
-    expect(b?.costBrl).toBe(175_000)
+    expect(b?.costUsd).toBe(175_000)
     expect(b?.pricedSats).toBe(49_900_000)
     expect(b?.estimated).toBe(true)
   })
@@ -65,13 +65,13 @@ describe('pl: custo médio', () => {
     const recent = ev(2, 'receive', 10_000_000, '2026-01-10')
     const b = btcCostBasis(asset([old, recent]), series)
     expect(b?.unpricedSats).toBe(10_000_000)
-    expect(b?.costBrl).toBe(30_000)
+    expect(b?.costUsd).toBe(30_000)
     const fixed = btcCostBasis(
-      asset([old, recent], { txPrices: [{ txid: txid(1), brl: 200_000 }, { txid: txid(2), brl: 280_000 }] }),
+      asset([old, recent], { txPrices: [{ txid: txid(1), usd: 200_000 }, { txid: txid(2), usd: 280_000 }] }),
       series,
     )
     expect(fixed?.unpricedSats).toBe(0)
-    expect(fixed?.costBrl).toBe(48_000)
+    expect(fixed?.costUsd).toBe(48_000)
     expect(fixed?.estimated).toBe(false)
     expect(fixed?.receives.every((r) => r.corrected)).toBe(true)
   })
@@ -86,7 +86,7 @@ describe('pl: custo médio', () => {
       series,
     )
     expect(b?.pricedSats).toBe(10_000_000)
-    expect(b?.costBrl).toBe(30_000)
+    expect(b?.costUsd).toBe(30_000)
     expect(b?.receives).toHaveLength(1)
   })
 
@@ -94,7 +94,7 @@ describe('pl: custo médio', () => {
     const b = btcCostBasis(asset([ev(1, 'receive', 1000), ev(2, 'send', -5000, '2026-02-01')]), series)
     expect(b?.incomplete).toBe(true)
     expect(b?.pricedSats).toBe(0)
-    expect(b?.costBrl).toBe(0)
+    expect(b?.costUsd).toBe(0)
   })
 
   it('sem histórico não há custo inventado', () => {
@@ -103,14 +103,14 @@ describe('pl: custo médio', () => {
 })
 
 describe('pl: na carteira', () => {
-  const prices: Prices = { btc: { brl: 500_000, usd: 100_000 }, usdc: { brl: 5, usd: 1 }, updatedAt: '2026-12-09T12:00:00.000Z' }
-  const history = { fetchedAt: prices.updatedAt, btcBrl: series, usdcBrl: [] as [string, number][] }
+  const prices: Prices = { btc: { brl: 2_500_000, usd: 500_000 }, usdc: { brl: 5, usd: 1 }, updatedAt: '2026-12-09T12:00:00.000Z' }
+  const history = { fetchedAt: prices.updatedAt, btcBrl: [] as [string, number][], btcUsd: series, usdcBrl: [] as [string, number][] }
   const a = asset([ev(1, 'receive', 10_000_000, '2024-01-10'), ev(2, 'receive', 10_000_000, '2026-01-10')], { quantity: 0.2 })
 
   it('L/P só dos sats com preço, estimado e parcial', () => {
     const v = valueAsset(a, prices, history)
-    expect(v.costBrl).toBe(30_000)
-    expect(v.pnlBrl).toBe(20_000)
+    expect(v.costUsd).toBe(30_000)
+    expect(v.pnlUsd).toBe(20_000)
     expect(v.pnlEstimated).toBe(true)
     expect(v.unpricedSats).toBe(10_000_000)
     const t = totals([v])
@@ -119,8 +119,8 @@ describe('pl: na carteira', () => {
   })
 
   it('preço médio informado vence o histórico', () => {
-    const v = valueAsset({ ...a, avgPriceBrl: 250_000 }, prices, history)
-    expect(v.costBrl).toBe(50_000)
+    const v = valueAsset({ ...a, avgPriceUsd: 250_000 }, prices, history)
+    expect(v.costUsd).toBe(50_000)
     expect(v.pnlEstimated).toBe(false)
     expect(v.unpricedSats).toBe(0)
   })
@@ -133,5 +133,19 @@ describe('pl: na carteira', () => {
       settings: { hideBalances: false },
     })
     expect(data.assets[0].txPrices).toEqual([{ txid: txid(2), brl: 280_000 }])
+  })
+
+  it('legado em real: preço médio pausa, correção com câmbio converte e sem câmbio não inventa', () => {
+    // Preço médio sem data não converte nem deixa o automático assumir.
+    expect(valueAsset({ ...a, avgPriceBrl: 250_000 }, prices, history).costUsd).toBe(0)
+    const fx: [string, number][] = [['2026-01-10', 5]]
+    const old = asset([ev(2, 'receive', 10_000_000, '2026-01-10')], {
+      txPrices: [{ txid: txid(2), brl: 1_400_000 }],
+    })
+    expect(btcCostBasis(old, series, fx)?.costUsd).toBe(28_000)
+    expect(btcCostBasis(old, series, [])?.unpricedSats).toBe(10_000_000)
+    // Migração grava o dólar ao lado, nunca apaga o real.
+    expect(migrateTxPrices(old, fx).txPrices).toEqual([{ txid: txid(2), brl: 1_400_000, usd: 280_000 }])
+    expect(migrateTxPrices(old, []).txPrices).toEqual(old.txPrices)
   })
 })

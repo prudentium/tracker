@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Check, ChevronRight } from 'lucide-react'
-import { HIDDEN, fmtBrl, fmtSats, fmtUsd } from '../lib/format'
+import { HIDDEN, fmtSats, fmtUsd } from '../lib/format'
 import { breakdown, type AssetValuation } from '../lib/portfolio'
 import AssetIcon from './AssetIcon'
 import Modal from './Modal'
@@ -34,8 +34,8 @@ export default function Breakdown({ vals, hidden, onToggle }: Props) {
   if (vals.length === 0) return null
   const b = breakdown(vals)
   const h = (s: string) => (hidden ? HIDDEN : s)
-  const total = b.btc.brl + b.fiat.brl
-  const btcShare = total > 0 ? (b.btc.brl / total) * 100 : 0
+  const total = b.btc.usd + b.fiat.usd
+  const btcShare = total > 0 ? (b.btc.usd / total) * 100 : 0
 
   return (
     <section aria-label="Alocação" className="overflow-hidden rounded-2xl bg-surface">
@@ -49,8 +49,8 @@ export default function Breakdown({ vals, hidden, onToggle }: Props) {
         )}
       </div>
       <div className="grid grid-cols-2 divide-x divide-border">
-        <Stat title="Bitcoin" dot="bg-primary" value={h(fmtSats(b.btc.sats))} sub={h(fmtBrl(b.btc.brl))} />
-        <Stat title="Dólar e real" dot="bg-[#2775ca]" value={h(fmtUsd(b.fiat.usd))} sub={h(fmtBrl(b.fiat.brl))} />
+        <Stat title="Bitcoin" dot="bg-primary" value={h(fmtSats(b.btc.sats))} sub={h(fmtUsd(b.btc.usd))} />
+        <Stat title="Dólar e real" dot="bg-[#2775ca]" value={h(fmtUsd(b.fiat.usd))} sub={"\u00a0"} />
       </div>
       <button
         type="button"

@@ -1,5 +1,5 @@
 import { AlertCircle } from 'lucide-react'
-import { HIDDEN, fmtBrl, fmtPctShort, fmtQty, fmtSats, relativeTime, signedBrlShort } from '../lib/format'
+import { HIDDEN, fmtPctShort, fmtQty, fmtSats, fmtUsd, relativeTime, signedUsdShort } from '../lib/format'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { Asset } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -39,7 +39,7 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
     <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl bg-surface">
       {vals.map((v) => {
         const info = KIND_INFO[v.asset.kind]
-        const tone = v.pnlBrl > 0 ? 'text-gain' : v.pnlBrl < 0 ? 'text-loss' : 'text-muted'
+        const tone = v.pnlUsd > 0 ? 'text-gain' : v.pnlUsd < 0 ? 'text-loss' : 'text-muted'
         const qty = info.btcBased ? fmtSats(v.asset.quantity * 1e8) : `${fmtQty(v.asset.quantity, 2)} ${info.unit}`
         const stale =
           info.auto && (!v.asset.updatedAt || Date.now() - new Date(v.asset.updatedAt).getTime() > 3_600_000)
@@ -57,7 +57,7 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
                 <span className="truncate">{v.asset.label}</span>
                 {v.asset.error && <AlertCircle className="size-4 shrink-0 text-loss" aria-label="Erro ao atualizar" />}
               </span>
-              <span className="tabular text-[17px] font-medium whitespace-nowrap">{h(fmtBrl(v.valueBrl))}</span>
+              <span className="tabular text-[17px] font-medium whitespace-nowrap">{h(fmtUsd(v.valueUsd))}</span>
               <span className="col-span-2 flex min-w-0 items-baseline justify-between gap-3">
                 <span className="tabular truncate text-[13px] text-muted">
                   {h(qty)}
@@ -65,13 +65,13 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
                 </span>
                 {/* Oculto: nem percentual nem a cor do sinal. Sem preços, L/P
                     leria como perda de 100%. */}
-                {!hidden && hasPrices && v.costBrl > 0 && (
+                {!hidden && hasPrices && v.costUsd > 0 && (
                   <span className={`tabular shrink-0 text-xs whitespace-nowrap ${tone}`}>
-                    {signedBrlShort(v.pnlBrl)} · {fmtPctShort(v.pnlPct)}
+                    {signedUsdShort(v.pnlUsd)} · {fmtPctShort(v.pnlPct)}
                     {(v.pnlEstimated || v.unpricedSats > 0) && <span className="opacity-70"> est.</span>}
                   </span>
                 )}
-                {!hidden && hasPrices && v.costBrl === 0 && v.unpricedSats > 0 && (
+                {!hidden && hasPrices && v.costUsd === 0 && v.unpricedSats > 0 && (
                   <span className="shrink-0 text-xs text-muted">sem preço</span>
                 )}
               </span>

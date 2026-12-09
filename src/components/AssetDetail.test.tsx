@@ -33,10 +33,10 @@ const val: AssetValuation = {
   valueBrl: 1000,
   valueUsd: 200,
   sats: 1_000_000,
-  costBrl: 800,
-  pnlBrl: 200,
+  costUsd: 800,
+  pnlUsd: 200,
   pnlPct: 0.25,
-  avgPriceBrl: 80_000,
+  avgPriceUsd: 80_000,
   pnlEstimated: true,
   unpricedSats: 500,
 }
@@ -67,8 +67,8 @@ describe('AssetDetail', () => {
     const manual: AssetValuation = {
       ...val,
       asset: { id: 'm', kind: 'lightning', label: 'Bolso', quantity: 0.001, avgPriceBrl: 0 },
-      costBrl: 0,
-      pnlBrl: 0,
+      costUsd: 0,
+      pnlUsd: 0,
       pnlPct: NaN,
       unpricedSats: 0,
     }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { HIDDEN, fmtBrl, fmtPct, fmtSats, fmtUsd, relativeTime, signedBrl } from '../lib/format'
+import { HIDDEN, fmtPct, fmtSats, fmtUsd, relativeTime, signedUsd } from '../lib/format'
 import type { totals } from '../lib/portfolio'
 import Segmented from './Segmented'
 
@@ -12,12 +12,12 @@ interface Props {
 }
 
 /**
- * O número da home, e só ele: lente reais/sats, dólar quieto e L/P numa
+ * O número da home, e só ele: lente dólar/sats e L/P numa
  * pílula curta. A ressalva inteira mora no detalhe do L/P; aqui fica
  * "est.", com o nome acessível dizendo o resto.
  */
 export default function Summary({ total, equivalentSats, pricesAt, hidden }: Props) {
-  const [lens, setLens] = useState<'brl' | 'sats'>('brl')
+  const [lens, setLens] = useState<'usd' | 'sats'>('usd')
   const h = (s: string) => (hidden ? HIDDEN : s)
   const tone =
     total.pnl > 0 ? 'bg-gain/12 text-gain' : total.pnl < 0 ? 'bg-loss/12 text-loss' : 'bg-surface text-muted'
@@ -29,7 +29,7 @@ export default function Summary({ total, equivalentSats, pricesAt, hidden }: Pro
         <p className="text-sm text-muted">
           Patrimônio <span className="text-xs">· {relativeTime(pricesAt)}</span>
         </p>
-        <Segmented value={lens} onChange={setLens} label="Moeda do total" options={[['brl', 'R$'], ['sats', 'sats']]} />
+        <Segmented value={lens} onChange={setLens} label="Moeda do total" options={[['usd', 'US$'], ['sats', 'sats']]} />
       </div>
       {/* SF do sistema, sem webfont: a elegância é escala e peso. 600, não
           700 (negrito grande floresce sobre preto), tracking apertado, e a
@@ -37,10 +37,10 @@ export default function Summary({ total, equivalentSats, pricesAt, hidden }: Pro
       <p className="tabular text-[clamp(2.25rem,11vw,2.75rem)] leading-[1.05] font-semibold tracking-[-0.02em]">
         {hidden ? (
           HIDDEN
-        ) : lens === 'brl' ? (
+        ) : lens === 'usd' ? (
           <>
-            <span className="text-[0.58em] font-medium text-muted">R$ </span>
-            {fmtBrl(total.brl).replace(/^R\$\s*/, '')}
+            <span className="text-[0.58em] font-medium text-muted">US$ </span>
+            {fmtUsd(total.usd).replace(/^US\$\s*/, '')}
           </>
         ) : (
           <>
@@ -50,7 +50,7 @@ export default function Summary({ total, equivalentSats, pricesAt, hidden }: Pro
         )}
       </p>
       <div className="tabular flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-        <span className="text-muted">{h(lens === 'brl' ? fmtUsd(total.usd) : fmtBrl(total.brl))}</span>
+        {lens === 'sats' && <span className="text-muted">{h(fmtUsd(total.usd))}</span>}
         {total.cost > 0 &&
           (hidden ? (
             <span className="text-muted">{HIDDEN}</span>
@@ -59,7 +59,7 @@ export default function Summary({ total, equivalentSats, pricesAt, hidden }: Pro
               className={`rounded-full px-2.5 py-0.5 text-[13px] font-medium ${tone}`}
               title={caveat || undefined}
             >
-              {signedBrl(total.pnl)} · {fmtPct(total.pnlPct)}
+              {signedUsd(total.pnl)} · {fmtPct(total.pnlPct)}
               {caveat && <span className="opacity-70"> est.<span className="sr-only"> ({caveat})</span></span>}
             </span>
           ))}

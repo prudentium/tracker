@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { fmtBrl, fmtSats } from '../lib/format'
+import { fmtUsd, fmtSats } from '../lib/format'
 import { chartDomain, type ChartPoint } from '../lib/portfolio'
 import { btcSatsTimeline, timelineRange } from '../lib/timeline'
 import type { Asset } from '../lib/types'
@@ -52,8 +52,8 @@ export default function Chart({ points, assets, hidden }: Props) {
 
   const geralText = (p: ChartPoint) => {
     const parts = [
-      p.recorded !== null ? `Registrado ${fmtBrl(p.recorded)}` : undefined,
-      p.estimated !== null ? `Estimado ${fmtBrl(p.estimated)}` : undefined,
+      p.recorded !== null ? `Registrado ${fmtUsd(p.recorded)}` : undefined,
+      p.estimated !== null ? `Estimado ${fmtUsd(p.estimated)}` : undefined,
     ].filter(Boolean)
     return parts.length ? parts.join(' · ') : 'Sem dado neste dia'
   }

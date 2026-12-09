@@ -1,6 +1,6 @@
 /**
  * L/P híbrido do BTC on-chain: quantidades e datas vêm da cadeia, o preço de
- * cada entrada é o BTC/BRL do dia (estimativa) ou a correção manual do preço
+ * cada entrada é o BTC/USD do dia (estimativa) ou a correção manual do preço
  * pago. Nada aqui vai para a rede: a série de preços é ampla e o casamento
  * de datas acontece no aparelho, então nenhum servidor fica sabendo em que
  * dias as moedas chegaram.
@@ -20,8 +20,8 @@ export interface PricedReceive {
   event: BtcTxEvent
   /** YYYY-MM-DD local do bloco. */
   date: string
-  /** Preço usado por BTC, em BRL; ausente = sem preço. */
-  priceBrl?: number
+  /** Preço usado por BTC, em USD; ausente = sem preço. */
+  priceUsd?: number
   /** Veio da correção manual, não da série do dia. */
   corrected: boolean
 }
@@ -29,7 +29,7 @@ export interface PricedReceive {
 export interface CostBasis {
   pricedSats: number
   unpricedSats: number
-  costBrl: number
+  costUsd: number
   receives: PricedReceive[]
   /** Alguma entrada com preço ainda usa a estimativa do dia. */
   estimated: boolean
@@ -57,17 +57,17 @@ export const isInflow = (e: BtcTxEvent) => (e.kind === 'receive' || e.kind === '
  * Custo do ativo a partir do histórico em cache, ou nada sem histórico
  * confirmado. Sem confirmação fica fora: pode sumir ou trocar de txid.
  */
-export function btcCostBasis(asset: Asset, btcBrl: [string, number][] = []): CostBasis | undefined {
+export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdcBrl: [string, number][] = []): CostBasis | undefined {
   const events = (asset.txHistory?.events ?? [])
     .filter((e) => e.confirmed && e.time !== undefined)
     .sort((a, b) => (a.time ?? 0) - (b.time ?? 0) || (a.blockHeight ?? 0) - (b.blockHeight ?? 0) || a.txid.localeCompare(b.txid))
   if (!events.length) return undefined
 
-  const corrections = new Map((asset.txPrices ?? []).map((c) => [c.txid, c.brl]))
+  const corrections = new Map((asset.txPrices ?? []).map((c) => [c.txid, c]))
   const receives: PricedReceive[] = []
   let pricedSats = 0
   let unpricedSats = 0
-  let costBrl = 0
+  let costUsd = 0
   let incomplete = false
 
   /** Tira sats das duas pilhas na proporção; `keepCost` é a taxa própria. */
@@ -77,12 +77,12 @@ export function btcCostBasis(asset: Asset, btcBrl: [string, number][] = []): Cos
     const removed = Math.min(Math.max(sats, 0), total)
     if (!total || !removed) return
     const pricedRemoved = (removed * pricedSats) / total
-    if (!keepCost && pricedSats > 0) costBrl *= (pricedSats - pricedRemoved) / pricedSats
+    if (!keepCost && pricedSats > 0) costUsd *= (pricedSats - pricedRemoved) / pricedSats
     pricedSats -= pricedRemoved
     unpricedSats -= removed - pricedRemoved
     if (pricedSats < 1e-6) {
       pricedSats = 0
-      if (!keepCost) costBrl = 0
+      if (!keepCost) costUsd = 0
     }
     if (unpricedSats < 1e-6) unpricedSats = 0
   }
@@ -90,12 +90,17 @@ export function btcCostBasis(asset: Asset, btcBrl: [string, number][] = []): Cos
   for (const event of events) {
     if (isInflow(event)) {
       const date = toLocalDate(new Date((event.time ?? 0) * 1000))
-      const corrected = corrections.get(event.txid)
-      const priceBrl = corrected ?? priceOn(btcBrl, date)
-      receives.push({ event, date, priceBrl, corrected: corrected !== undefined })
-      if (priceBrl) {
+      const c = corrections.get(event.txid)
+      // Correção antiga em real tem a data do bloco: converte pelo câmbio
+      // daquele dia, se a série cobre. Sem câmbio, não inventa.
+      const fx = priceOn(usdcBrl, date)
+      const corrected = c?.usd ?? (c?.brl && fx ? c.brl / fx : undefined)
+      // Correção que não converte não é substituída por estimativa em silêncio.
+      const priceUsd = corrected ?? (c ? undefined : priceOn(btcUsd, date))
+      receives.push({ event, date, priceUsd, corrected: corrected !== undefined })
+      if (priceUsd) {
         pricedSats += event.netSats
-        costBrl += (event.netSats / 1e8) * priceBrl
+        costUsd += (event.netSats / 1e8) * priceUsd
       } else {
         unpricedSats += event.netSats
       }
@@ -110,9 +115,32 @@ export function btcCostBasis(asset: Asset, btcBrl: [string, number][] = []): Cos
   return {
     pricedSats,
     unpricedSats,
-    costBrl,
+    costUsd,
     receives,
-    estimated: receives.some((r) => r.priceBrl && !r.corrected),
+    estimated: receives.some((r) => r.priceUsd && !r.corrected),
     incomplete,
   }
+}
+
+/**
+ * Grava o dólar ao lado da correção antiga em real, pelo câmbio do dia do
+ * bloco. O original nunca é apagado; correção sem câmbio na série fica
+ * legada, como está.
+ */
+export function migrateTxPrices(asset: Asset, usdcBrl: [string, number][] = []): Asset {
+  if (!asset.txPrices?.length || !usdcBrl.length) return asset
+  const dates = new Map(
+    (asset.txHistory?.events ?? [])
+      .filter((e) => e.time !== undefined)
+      .map((e) => [e.txid, toLocalDate(new Date((e.time ?? 0) * 1000))]),
+  )
+  let changed = false
+  const txPrices = asset.txPrices.map((c) => {
+    const date = dates.get(c.txid)
+    const fx = date ? priceOn(usdcBrl, date) : undefined
+    if (c.usd !== undefined || !c.brl || !fx) return c
+    changed = true
+    return { ...c, usd: c.brl / fx }
+  })
+  return changed ? { ...asset, txPrices } : asset
 }
