@@ -40,7 +40,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   // uma aba encontra o lugar onde ela estava, como no iOS.
   const scrollRef = useRef<HTMLElement>(null)
   const scrollTops = useRef<Record<string, number>>({})
-  // Vidro do cabeçalho só com conteúdo embaixo dele (ver .glass-bar): no
+  // Véu do cabeçalho só com conteúdo embaixo dele (ver .header-veil): no
   // topo de qualquer tela, transparente e nítido. A folga de 4px evita
   // ligar e desligar no elástico do fim da rolagem.
   const [scrolled, setScrolled] = useState(false)
@@ -172,15 +172,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     // área segura de cada um; o conteúdo começa abaixo da Dynamic Island.
     <div className="app-shell relative flex flex-col overflow-hidden">
       <header className="absolute inset-x-0 top-0 z-20 pt-[env(safe-area-inset-top)]">
-        {/* Camada de vidro atrás do conteúdo do cabeçalho, nunca em volta
-            dele: o filtro não toca título nem ícones. Atualizando também
-            liga, porque o progresso abre por cima da tela. */}
-        {/* Só existe quando ligada: antes a camada ficava sempre no DOM
-            (e ligava no topo na atualização automática ao abrir), com
-            transição só da cor. Título e ícones não têm filtro, transform
-            nem animação em lugar nenhum; esta era a única camada sobre a
-            área deles. Sem ela no topo, não há o que o Safari componha. */}
-        {(scrolled || refreshing) && <div aria-hidden className="glass-bar glass-bar-on absolute inset-0" />}
+        {/* Véu escuro atrás do cabeçalho, sem desfoque (ver .header-veil). */}
+        {(scrolled || refreshing) && <div aria-hidden className="header-veil absolute inset-0" />}
         <div className="relative z-10 mx-auto flex h-12 w-full max-w-xl items-center justify-between px-4">
           <h1 className="text-[17px] font-semibold">{TABS.find((t) => t.id === tab)?.label}</h1>
           <nav className="flex items-center" aria-label="Ações">
@@ -285,7 +278,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                     type="button"
                     onClick={() => setEditing('new')}
                     aria-label="Adicionar ativo"
-                    className="glass glass-button grid size-11 shrink-0 place-items-center rounded-full text-primary motion-safe:transition-transform motion-safe:active:scale-95"
+                    className="glass-button grid size-11 shrink-0 place-items-center rounded-full text-primary motion-safe:transition-transform motion-safe:active:scale-95"
                   >
                     <Plus className="size-6" strokeWidth={3} aria-hidden />
                   </button>
@@ -369,7 +362,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
 }
 // Ícone na cor do título, não cinza: traço fino cinza sobre preto lê como
 // fosco, ainda mais em captura comprimida. É contraste, não desfoque —
-// nenhum filtro toca o cabeçalho no topo (ver .glass-bar).
+// nenhum filtro toca o cabeçalho no topo (ver .header-veil).
 function IconButton({
   label,
   onClick,

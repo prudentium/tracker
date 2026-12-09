@@ -119,6 +119,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
                       <label className="flex flex-col gap-1.5">
                         <span className="text-sm text-muted">Preço pago por BTC (R$)</span>
                         <input
+                          autoComplete="off"
                           inputMode="decimal"
                           value={value}
                           onChange={(e) => setValue(e.target.value)}
