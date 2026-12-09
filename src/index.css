@@ -90,6 +90,54 @@ button:not(:disabled):active {
   opacity: 0.6;
 }
 
+/*
+ * Foco: toque não desenha quadrado nenhum (era o azul do Safari no X da
+ * folha), teclado ganha anel laranja visível. Campo continua com a borda
+ * laranja da classe field.
+ */
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+dialog:focus {
+  outline: none;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/*
+ * Folha: nunca passa da área segura do topo. A grande tem altura fixa de
+ * detent, igual para todo tipo de ativo, com a rolagem dentro dela; trocar
+ * BTC por L-BTC muda o conteúdo, não o tamanho da folha. No PWA instalado
+ * vale a mesma troca da casca: 100dvh vem curto, 100vh é a tela.
+ */
+.sheet {
+  max-height: calc(100dvh - max(0.75rem, env(safe-area-inset-top)));
+}
+.sheet::backdrop {
+  background: rgb(0 0 0 / var(--sheet-backdrop, 0.6));
+}
+.sheet-large {
+  height: calc(100dvh - max(0.75rem, env(safe-area-inset-top)));
+}
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .sheet {
+    max-height: calc(100vh - max(0.75rem, env(safe-area-inset-top)));
+  }
+  .sheet-large {
+    height: calc(100vh - max(0.75rem, env(safe-area-inset-top)));
+  }
+}
+@media (min-width: 640px) {
+  .sheet {
+    max-height: 90dvh;
+  }
+  .sheet-large {
+    height: min(90dvh, 760px);
+  }
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }

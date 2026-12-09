@@ -35,6 +35,16 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
   const [avgPrice, setAvgPrice] = useState(initial?.avgPriceBrl ? String(initial.avgPriceBrl).replace('.', ',') : '')
   const [error, setError] = useState('')
 
+  // Trocar o tipo sozinho não é alteração: não há o que perder. Campo
+  // preenchido (ou diferente do guardado) é, e a folha pergunta antes.
+  const dirty = initial
+    ? label !== initial.label ||
+      source !== (initial.source ?? '') ||
+      scriptType !== (initial.scriptType ?? 'auto') ||
+      quantity !== String(initial.quantity).replace('.', ',') ||
+      avgPrice !== (initial.avgPriceBrl ? String(initial.avgPriceBrl).replace('.', ',') : '')
+    : !!(label.trim() || source.trim() || quantity.trim() || avgPrice.trim())
+
   const info = KIND_INFO[kind]
   const isXpub = kind === 'btc-onchain' && /^[xyz]pub/.test(source.trim())
   const preview = useMemo(
@@ -100,8 +110,36 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
   }
 
   return (
-    <Modal title={initial ? 'Editar ativo' : 'Novo ativo'} onClose={onClose}>
-      <form onSubmit={submit} className="flex flex-col gap-4">
+    <Modal
+      title={initial ? 'Editar ativo' : 'Novo ativo'}
+      size="large"
+      dirty={dirty}
+      onClose={onClose}
+      footer={
+        <div className="flex flex-col gap-2">
+          {error && (
+            <p role="alert" className="text-sm text-loss">
+              {error}
+            </p>
+          )}
+          <div className="flex gap-3">
+            {initial && (
+              <button
+                type="button"
+                onClick={() => window.confirm('Remover este ativo?') && onDelete(initial.id)}
+                className="h-12 flex-1 rounded-xl border border-border text-loss"
+              >
+                Remover
+              </button>
+            )}
+            <button type="submit" form="asset-form" className="h-12 flex-[2] rounded-xl bg-primary font-medium text-primary-foreground">
+              Salvar
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <form id="asset-form" onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Tipo</span>
           {/* Lista com o disco de cada moeda: é onde o ícone mais ajuda a
@@ -190,26 +228,6 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
         </label>
 
 
-        {error && (
-          <p role="alert" className="text-sm text-loss">
-            {error}
-          </p>
-        )}
-
-        <div className="flex gap-3">
-          {initial && (
-            <button
-              type="button"
-              onClick={() => window.confirm('Remover este ativo?') && onDelete(initial.id)}
-              className="h-12 flex-1 rounded-xl border border-border text-loss"
-            >
-              Remover
-            </button>
-          )}
-          <button type="submit" className="h-12 flex-[2] rounded-xl bg-primary font-medium text-primary-foreground">
-            Salvar
-          </button>
-        </div>
         {info.auto && !initial && <p className="text-xs text-muted">O saldo será consultado ao tocar em atualizar.</p>}
       </form>
     </Modal>

@@ -31,7 +31,7 @@ export default function ChangePasswordDialog({ onClose, onChangePassword }: Prop
   }
 
   return (
-    <Modal title="Trocar senha" onClose={onClose}>
+    <Modal title="Trocar senha" dirty={!!(current || next || confirm)} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         {/* Mesmo usuário fixo da tela de bloqueio, para o iOS atualizar a senha salva. */}
         <input type="text" name="username" autoComplete="username" value="carteira" readOnly tabIndex={-1} aria-hidden className="sr-only" />
@@ -42,6 +42,7 @@ export default function ChangePasswordDialog({ onClose, onChangePassword }: Prop
             name="password"
             autoComplete="current-password"
             autoFocus
+            data-autofocus
             value={current}
             onChange={(e) => setCurrent(e.target.value)}
             className="field bg-background"
