@@ -206,6 +206,8 @@ function validAsset(x: unknown): Asset {
     quantity: x.quantity,
     avgPriceBrl: x.avgPriceBrl,
     avgPriceUsd: x.avgPriceUsd as number | undefined,
+    // Aditivo: backup antigo não tem, e data torta é descartada, não tranca.
+    costDate: x.kind === 'depix' && isDay(x.costDate) ? x.costDate : undefined,
     inEquivalent: x.inEquivalent as boolean | undefined,
     updatedAt: timestamp(x.updatedAt),
     error: x.error as string | undefined,
