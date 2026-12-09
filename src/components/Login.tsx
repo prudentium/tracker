@@ -81,10 +81,13 @@ export default function Login({ onUnlock }: Props) {
         </button>
       ) : (
       <form onSubmit={submit} className="flex flex-col gap-3">
+        {/* Campo de usuário fixo: permite ao iOS salvar e preencher a senha com Face ID. */}
+        <input type="text" name="username" autoComplete="username" value="carteira" readOnly tabIndex={-1} aria-hidden className="sr-only" />
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Senha</span>
           <input
             type="password"
+            name="password"
             autoComplete={exists ? 'current-password' : 'new-password'}
             autoFocus
             value={password}

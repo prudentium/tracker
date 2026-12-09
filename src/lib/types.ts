@@ -57,7 +57,7 @@ export interface VaultData {
   snapshots: Snapshot[]
   prices?: Prices
   history?: PriceHistory
-  settings: { hideBalances: boolean; goalSats?: number; lastBackupAt?: string }
+  settings: { hideBalances: boolean; goalSats?: number; lastBackupAt?: string; lockDelayMin?: number }
 }
 
 export const emptyVault = (): VaultData => ({
