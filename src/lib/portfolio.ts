@@ -1,5 +1,6 @@
 import { fetchUsdcBalance } from './base'
-import { fetchBtcBalance } from './btc'
+import { addressInSource, fetchBtcBalance, parseBtcSource } from './btc'
+import { isAbortError } from './net'
 import { toLocalDate } from './format'
 import { fetchHistory, fetchPrices } from './prices'
 import type { Asset, AssetKind, PricePair, Prices, Snapshot, VaultData } from './types'
@@ -87,46 +88,112 @@ function upsertSnapshot(list: Snapshot[], snap: Snapshot): Snapshot[] {
 export interface RefreshResult {
   data: VaultData
   errors: string[]
+  cancelled: boolean
+}
+
+/** Onde a atualização está, para a tela não mostrar só um spinner. */
+export interface RefreshProgress {
+  /** Ativo automático em curso, começando em 1. */
+  current: number
+  total: number
+  label: string
+  /** Endereços BTC consultados neste ativo, quando se aplica. */
+  scanned?: number
+}
+
+export interface RefreshOptions {
+  signal?: AbortSignal
+  forceFullScan?: boolean
+  onProgress?: (p: RefreshProgress) => void
+  /** Preços assim que chegam, sem esperar os saldos. */
+  onPrices?: (p: Prices) => void
+  /** Cada ativo assim que termina, para a tela andar junto. */
+  onAsset?: (a: Asset) => void
 }
 
 /** Atualiza saldo de um único ativo automático (mantém o anterior em caso de erro). */
-async function refreshAsset(a: Asset): Promise<Asset> {
+async function refreshAsset(a: Asset, options: RefreshOptions, onScanned: (n: number) => void): Promise<Asset> {
   if (!KIND_INFO[a.kind].auto || !a.source) return a
   try {
     if (a.kind === 'btc-onchain') {
-      const r = await fetchBtcBalance(a.source, a.scriptType)
-      return { ...a, quantity: r.btc, addressCount: r.addressCount, updatedAt: new Date().toISOString(), error: undefined }
+      const r = await fetchBtcBalance(a.source, a.scriptType, {
+        cache: a.scanCache,
+        forceFullScan: options.forceFullScan,
+        signal: options.signal,
+        onProgress: onScanned,
+      })
+      return {
+        ...a,
+        quantity: r.btc,
+        addressCount: r.addressCount,
+        scanCache: r.scanCache,
+        updatedAt: new Date().toISOString(),
+        error: undefined,
+      }
     }
-    const q = await fetchUsdcBalance(a.source)
+    const q = await fetchUsdcBalance(a.source, options.signal)
     return { ...a, quantity: q, updatedAt: new Date().toISOString(), error: undefined }
   } catch (e) {
+    if (isAbortError(e) || options.signal?.aborted) throw new DOMException('Cancelado', 'AbortError')
     return { ...a, error: e instanceof Error ? e.message : 'Falha ao atualizar' }
   }
 }
 
-/** Atualiza preços, saldos automáticos, histórico e registra o snapshot do dia. */
-export async function refreshAll(data: VaultData): Promise<RefreshResult> {
+/**
+ * Atualiza preços, saldos automáticos, histórico e registra o snapshot do dia.
+ * Preços e cada ativo são entregues assim que chegam. Cancelar mantém o que
+ * já terminou, não marca erro em ativo nenhum e não registra snapshot.
+ */
+export async function refreshAll(data: VaultData, options: RefreshOptions = {}): Promise<RefreshResult> {
   const errors: string[] = []
+  const auto = data.assets.filter((a) => KIND_INFO[a.kind].auto && a.source)
 
-  const [pricesRes, assets] = await Promise.all([
-    fetchPrices().catch((e: Error) => {
-      errors.push(`Preços: ${e.message}`)
+  const pricesPromise = fetchPrices(options.signal)
+    .then((p) => {
+      options.onPrices?.(p)
+      return p
+    })
+    .catch((e: Error) => {
+      if (!isAbortError(e) && !options.signal?.aborted) errors.push(`Preços: ${e.message}`)
       return data.prices
-    }),
-    // BTC sequencial para respeitar o rate limit do mempool.space
-    (async () => {
-      const out: Asset[] = []
-      for (const a of data.assets) out.push(await refreshAsset(a))
-      return out
-    })(),
-  ])
+    })
 
-  for (const a of assets) if (a.error) errors.push(`${a.label}: ${a.error}`)
+  // BTC sequencial para respeitar o rate limit do mempool.space
+  const assets = [...data.assets]
+  let cancelled = false
+  for (const [i, a] of auto.entries()) {
+    if (options.signal?.aborted) {
+      cancelled = true
+      break
+    }
+    const progress = (scanned?: number) =>
+      options.onProgress?.({ current: i + 1, total: auto.length, label: a.label, scanned })
+    progress()
+    try {
+      const fresh = await refreshAsset(a, options, progress)
+      assets[assets.findIndex((x) => x.id === a.id)] = fresh
+      options.onAsset?.(fresh)
+    } catch (e) {
+      if (!isAbortError(e)) throw e
+      cancelled = true
+      break
+    }
+  }
+
+  const pricesRes = await pricesPromise
+  if (cancelled || options.signal?.aborted) {
+    return { data: { ...data, assets, prices: pricesRes }, errors: [], cancelled: true }
+  }
+
+  for (const a of assets) if (a.error && auto.some((x) => x.id === a.id)) errors.push(`${a.label}: ${a.error}`)
 
   let history = data.history
   const today = toLocalDate(new Date())
   if (!history || toLocalDate(new Date(history.fetchedAt)) !== today) {
-    history = await fetchHistory().catch(() => data.history)
+    history = await fetchHistory(options.signal).catch(() => data.history)
+  }
+  if (options.signal?.aborted) {
+    return { data: { ...data, assets, prices: pricesRes, history }, errors: [], cancelled: true }
   }
 
   let snapshots = data.snapshots
@@ -142,7 +209,54 @@ export async function refreshAll(data: VaultData): Promise<RefreshResult> {
     })
   }
 
-  return { data: { ...data, assets, prices: pricesRes, history, snapshots }, errors }
+  return { data: { ...data, assets, prices: pricesRes, history, snapshots }, errors, cancelled: false }
+}
+
+/** Origem comparável: espaços fora, 0x e bech32 sem caso, checksum fora. */
+export function normalizeSource(kind: AssetKind, source: string): string {
+  const s = source.trim()
+  if (kind === 'usdc-base') return s.toLowerCase()
+  const noChecksum = s.replace(/#[a-z0-9]{8}$/, '')
+  return /^bc1/i.test(noChecksum) ? noChecksum.toLowerCase() : noChecksum
+}
+
+function sourceKey(a: Pick<Asset, 'kind' | 'source' | 'scriptType'>): string | undefined {
+  if (!a.source) return undefined
+  const normalized = normalizeSource(a.kind, a.source)
+  if (a.kind !== 'btc-onchain') return `${a.kind}:${normalized}`
+  try {
+    const spec = parseBtcSource(a.source, a.scriptType)
+    // A mesma xpub em outro tipo de endereço deriva outros endereços.
+    return spec.type === 'address'
+      ? `btc:address:${normalized.toLowerCase()}`
+      : `btc:${normalized}:${spec.script}:${JSON.stringify(spec.chains)}`
+  } catch {
+    return `btc:${normalized}`
+  }
+}
+
+/**
+ * Outro ativo já conta este saldo? Origem igual, ou endereço que sai de uma
+ * xpub já cadastrada (e o contrário). Limite honesto: descriptor e xpub da
+ * mesma chave escritos de jeitos diferentes não são reconhecidos como iguais,
+ * e endereço além do intervalo conhecido mais 20 também não.
+ */
+export function findDuplicateSource(
+  assets: Asset[],
+  candidate: Pick<Asset, 'id' | 'kind' | 'source' | 'scriptType'>,
+): { asset: Asset; inside: boolean } | undefined {
+  if (!candidate.source || !KIND_INFO[candidate.kind].auto) return undefined
+  const key = sourceKey(candidate)
+  for (const other of assets) {
+    if (other.id === candidate.id || !other.source || other.kind !== candidate.kind) continue
+    if (sourceKey(other) === key) return { asset: other, inside: false }
+    if (candidate.kind !== 'btc-onchain') continue
+    const inside =
+      addressInSource(candidate.source, other.source, other.scriptType, other.scanCache) ||
+      addressInSource(other.source, candidate.source, candidate.scriptType)
+    if (inside) return { asset: other, inside: true }
+  }
+  return undefined
 }
 
 export interface ChartPoint {

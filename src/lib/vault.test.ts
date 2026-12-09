@@ -67,9 +67,41 @@ describe('normalize', () => {
     expect(() => normalize(vault({ assets: [asset, asset] }))).toThrow('inválidos')
   })
 
+  it('cache de varredura válido fica; torto é descartado sem trancar o cofre', () => {
+    const scanCache = {
+      source: 'zpub-de-teste',
+      script: 'wpkh',
+      chains: [
+        { prefix: [0], used: [0, 2, 9], highestUsed: 9 },
+        { prefix: [1], used: [], highestUsed: -1 },
+      ],
+      fullScanAt: '2026-12-09T12:00:00.000Z',
+    }
+    const btc = { ...asset, kind: 'btc-onchain', source: 'zpub-de-teste', scanCache }
+    expect(normalize(vault({ assets: [btc] })).assets[0].scanCache).toEqual(scanCache)
+    expect(normalize(vault()).assets[0].scanCache).toBeUndefined()
+    for (const bad of [
+      { ...scanCache, script: 'auto' },
+      { ...scanCache, fullScanAt: 'ontem' },
+      { ...scanCache, chains: [{ prefix: [0], used: [9, 2], highestUsed: 2 }] },
+      { ...scanCache, chains: [{ prefix: [0], used: [0, 9], highestUsed: 99 }] },
+      { ...scanCache, chains: [{ prefix: [0], used: [-1], highestUsed: -1 }] },
+      { ...scanCache, chains: [{ prefix: [0], used: [0.5], highestUsed: 0.5 }] },
+      'endereços em texto',
+    ]) {
+      const d = normalize(vault({ assets: [{ ...btc, scanCache: bad }] }))
+      expect(d.assets[0].scanCache).toBeUndefined()
+      expect(d.assets[0].quantity).toBe(asset.quantity)
+    }
+    // Cache em ativo que não é BTC on-chain não entra.
+    expect(normalize(vault({ assets: [{ ...asset, scanCache }] })).assets[0].scanCache).toBeUndefined()
+  })
+
   it('rejeita ajustes e registros inválidos', () => {
     expect(() => normalize(vault({ settings: { hideBalances: false, lockDelayMin: 60 * 24 } }))).toThrow()
     expect(() => normalize(vault({ settings: { hideBalances: 'sim' } }))).toThrow()
+    expect(normalize(vault({ settings: { hideBalances: false, manualRefreshOnly: true } })).settings.manualRefreshOnly).toBe(true)
+    expect(() => normalize(vault({ settings: { hideBalances: false, manualRefreshOnly: 'sim' } }))).toThrow()
     expect(() => normalize(vault({ settings: { hideBalances: false, goalSats: -5 } }))).toThrow()
     expect(() => normalize(vault({ snapshots: [{ date: '2026-02-31', brl: 1, usd: 1, sats: 1 }] }))).toThrow()
     expect(() => normalize(vault({ snapshots: [{ date: '2026-12-08', brl: -1, usd: 1, sats: 1 }] }))).toThrow()

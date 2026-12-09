@@ -2,12 +2,13 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { isEvmAddress } from '../lib/base'
 import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
 import { fmtQty, parseNumber } from '../lib/format'
-import { KIND_INFO } from '../lib/portfolio'
+import { KIND_INFO, findDuplicateSource } from '../lib/portfolio'
 import type { Asset, AssetKind, ScriptType } from '../lib/types'
 import Modal from './Modal'
 
 interface Props {
   initial?: Asset
+  assets: Asset[]
   onSave: (a: Asset) => void
   onDelete: (id: string) => void
   onClose: () => void
@@ -25,7 +26,7 @@ const SCRIPTS: { value: ScriptType; label: string }[] = [
 
 const input = 'h-12 w-full rounded-xl border border-border bg-background px-4 outline-none focus:border-primary'
 
-export default function AssetForm({ initial, onSave, onDelete, onClose }: Props) {
+export default function AssetForm({ initial, assets, onSave, onDelete, onClose }: Props) {
   const [kind, setKind] = useState<AssetKind>(initial?.kind ?? 'btc-onchain')
   const [label, setLabel] = useState(initial?.label ?? '')
   const [source, setSource] = useState(initial?.source ?? '')
@@ -66,6 +67,20 @@ export default function AssetForm({ initial, onSave, onDelete, onClose }: Props)
     const avg = avgPrice.trim() ? parseNumber(avgPrice) : 0
     if (!Number.isFinite(avg) || avg < 0) return setError('Preço médio inválido')
 
+    const duplicate = info.auto
+      ? findDuplicateSource(assets, { id: initial?.id ?? '', kind, source: src, scriptType: script })
+      : undefined
+    if (
+      duplicate &&
+      !window.confirm(
+        duplicate.inside
+          ? `Este endereço já está dentro de "${duplicate.asset.label}", então o saldo contaria duas vezes. Salvar mesmo assim?`
+          : `"${duplicate.asset.label}" já usa esta origem, então o saldo contaria duas vezes. Salvar mesmo assim?`,
+      )
+    ) {
+      return
+    }
+
     onSave({
       id: initial?.id ?? crypto.randomUUID(),
       kind,
@@ -77,6 +92,7 @@ export default function AssetForm({ initial, onSave, onDelete, onClose }: Props)
       inEquivalent: initial?.inEquivalent,
       updatedAt: info.auto && unchanged ? initial?.updatedAt : undefined,
       addressCount: info.auto && unchanged ? initial?.addressCount : undefined,
+      scanCache: info.auto && unchanged ? initial?.scanCache : undefined,
     })
   }
 

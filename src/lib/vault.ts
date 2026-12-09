@@ -2,7 +2,7 @@
  * Persistência do cofre: somente o blob cifrado é gravado no localStorage.
  */
 import { MIN_PASSWORD_LENGTH, PBKDF2_ITERATIONS, createSession, decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
-import { emptyVault, type Asset, type PriceHistory, type Prices, type Snapshot, type VaultData } from './types'
+import { emptyVault, type Asset, type BtcScanCache, type PriceHistory, type Prices, type Snapshot, type VaultData } from './types'
 
 const STORAGE_KEY = 'carteira.vault.v1'
 
@@ -106,6 +106,30 @@ function isDay(x: unknown): x is string {
 const KINDS = ['btc-onchain', 'usdc-base', 'lbtc', 'lightning', 'depix']
 const SCRIPTS = ['auto', 'pkh', 'sh-wpkh', 'wpkh', 'tr']
 
+/**
+ * Cache de varredura é cache, não o cofre: torto, ele é descartado e a
+ * próxima atualização varre tudo de novo, em vez de trancar o usuário fora.
+ * Só índices entram; qualquer inconsistência derruba o cache inteiro.
+ */
+function validScanCache(x: unknown): BtcScanCache | undefined {
+  if (!isRecord(x) || !str(x.source, 2000) || !x.source) return undefined
+  if (!SCRIPTS.includes(x.script as string) || x.script === 'auto') return undefined
+  const fullScanAt = timestamp(x.fullScanAt)
+  if (!fullScanAt || !Array.isArray(x.chains) || x.chains.length < 1 || x.chains.length > 2) return undefined
+  const index = (n: unknown): n is number => Number.isInteger(n) && num(n, 1_000_000)
+  const chains: BtcScanCache['chains'] = []
+  for (const c of x.chains) {
+    if (!isRecord(c) || !Array.isArray(c.prefix) || c.prefix.length > 1 || !c.prefix.every(index)) return undefined
+    if (!Array.isArray(c.used) || c.used.length > 10_000 || !c.used.every(index)) return undefined
+    const used = c.used as number[]
+    if (used.some((n, i) => i > 0 && n <= used[i - 1])) return undefined
+    if (c.highestUsed !== (used.at(-1) ?? -1)) return undefined
+    chains.push({ prefix: c.prefix as number[], used, highestUsed: c.highestUsed })
+  }
+  if (new Set(chains.map((c) => c.prefix.join('/'))).size !== chains.length) return undefined
+  return { source: x.source, script: x.script as BtcScanCache['script'], chains, fullScanAt }
+}
+
 function validAsset(x: unknown): Asset {
   if (!isRecord(x)) return invalid()
   if (!str(x.id, 200) || !x.id || !KINDS.includes(x.kind as string) || !str(x.label, 500)) return invalid()
@@ -127,6 +151,7 @@ function validAsset(x: unknown): Asset {
     updatedAt: timestamp(x.updatedAt),
     error: x.error as string | undefined,
     addressCount: x.addressCount as number | undefined,
+    scanCache: x.kind === 'btc-onchain' ? validScanCache(x.scanCache) : undefined,
   }
 }
 
@@ -194,6 +219,7 @@ export function normalize(v: unknown): VaultData {
   if (s.goalSats !== undefined && (!num(s.goalSats, 1e18) || s.goalSats <= 0)) return invalid()
   // Só os atrasos que a tela oferece; um backup não deixa o cofre aberto por horas.
   if (s.lockDelayMin !== undefined && ![0, 1, 5, 15].includes(s.lockDelayMin as number)) return invalid()
+  if (s.manualRefreshOnly !== undefined && typeof s.manualRefreshOnly !== 'boolean') return invalid()
 
   const base = emptyVault()
   return {
@@ -207,6 +233,7 @@ export function normalize(v: unknown): VaultData {
       goalSats: s.goalSats as number | undefined,
       lastBackupAt: timestamp(s.lastBackupAt),
       lockDelayMin: s.lockDelayMin as number | undefined,
+      manualRefreshOnly: s.manualRefreshOnly as boolean | undefined,
     },
   }
 }
