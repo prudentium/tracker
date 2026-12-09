@@ -1,7 +1,10 @@
 import { useState } from 'react'
+import { accumulationMonths, recentPace, satsRecords } from '../lib/accumulation'
+import { paddedDomain } from '../lib/chart'
 import { HIDDEN, fmtSats } from '../lib/format'
-import { monthlyGains, type breakdown } from '../lib/portfolio'
+import type { breakdown } from '../lib/portfolio'
 import type { Snapshot } from '../lib/types'
+import ScrubChart from './ScrubChart'
 
 interface Props {
   btcSats: ReturnType<typeof breakdown>['btc']['sats']
@@ -11,18 +14,41 @@ interface Props {
   onGoal: (n?: number) => void
 }
 
-const month = (m: string) => {
-  const [y, mo] = m.split('-')
-  return `${mo}/${y.slice(2)}`
-}
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`
+const fullDay = (date: string) =>
+  new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
+const signed = (v: number) => `${v > 0 ? '+' : ''}${fmtSats(v)}`
+const PLOT = 112
 
+/**
+ * A aba do hábito: meta, meses em barras e a linha dos sats registrados.
+ * Tudo sai dos registros diários que já estão no cofre — nenhuma consulta
+ * nova. Mês sem registro não é zero, ritmo é o que houve (nunca previsão)
+ * e a linha só aparece com uma semana de registros, pela mesma razão do
+ * gráfico da Carteira: os primeiros pontos podem ser de carteira incompleta.
+ */
 export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Props) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   const [error, setError] = useState('')
+  const [monthIndex, setMonthIndex] = useState<number | null>(null)
+  const [recordIndex, setRecordIndex] = useState<number | null>(null)
   const h = (s: string) => (hidden ? HIDDEN : s)
-  const gains = monthlyGains(snapshots).slice(-6)
+  const months = accumulationMonths(snapshots)
+  const records = satsRecords(snapshots)
+  const pace = recentPace(snapshots)
   const pct = goal ? Math.min(1, btcSats / goal) : 0
+  const missing = goal ? goal - btcSats : 0
+
+  const values = months.map((m) => m.sats).filter((v): v is number => v !== null)
+  const maxPos = Math.max(0, ...values)
+  const maxNeg = Math.abs(Math.min(0, ...values))
+  const total = maxPos + maxNeg || 1
+  const zeroY = (maxPos / total) * PLOT
+  const lastRecorded = months.reduce((acc, m, i) => (m.sats === null ? acc : i), months.length - 1)
+  const chosenMonth = months[monthIndex ?? lastRecorded]
+  const chosenRecord = recordIndex === null ? undefined : records[recordIndex]
 
   function save() {
     // Campo vazio apaga a meta; texto inválido mantém a meta anterior.
@@ -42,10 +68,15 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
     setEditing(false)
   }
 
+  const monthText = (m: (typeof months)[number]) =>
+    m.sats === null
+      ? 'Sem registro'
+      : signed(m.sats) + (m.partial ? ' · do primeiro registro' : m.gap ? ' · inclui meses sem registro' : '')
+
   return (
     <section aria-label="Meta e acumulado" className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <h2 className="section-title">Meta de sats</h2>
+        <h2 className="px-1 text-[15px] font-semibold">Meta de sats</h2>
         <button
           type="button"
           onClick={() => {
@@ -88,11 +119,16 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
         )}
         {goal ? (
           <>
-            <p className="tabular text-[17px]">
-              {h(fmtSats(btcSats))} <span className="text-muted">de {h(fmtSats(goal))}</span>
-            </p>
+            <div className="tabular flex items-baseline justify-between gap-3">
+              <p className="text-[28px] leading-none font-semibold tracking-tight">
+                {hidden ? HIDDEN : `${(pct * 100).toFixed(1).replace('.', ',')}%`}
+              </p>
+              <p className="text-right text-[13px] text-muted">
+                {h(fmtSats(btcSats))} de {h(fmtSats(goal))}
+              </p>
+            </div>
             <div
-              className="h-2 overflow-hidden rounded-full bg-surface-2"
+              className="h-3 overflow-hidden rounded-full bg-surface-2"
               role="progressbar"
               aria-label={hidden ? 'Meta de sats oculta' : 'Meta de sats'}
               aria-valuenow={hidden ? undefined : Math.round(pct * 100)}
@@ -101,29 +137,98 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
             >
               <div className="h-full rounded-full bg-primary" style={{ width: `${hidden ? 0 : pct * 100}%` }} />
             </div>
-            <p className="tabular text-[13px] text-muted">{hidden ? HIDDEN : `${(pct * 100).toFixed(1).replace('.', ',')}% da meta`}</p>
+            {!hidden && (
+              <p className="tabular text-[13px] text-muted">
+                {missing > 0 ? `Faltam ${fmtSats(missing)}` : 'Meta atingida'}
+                {pace && ` · ${signed(pace.sats)} em ${pace.days} dias até ${fullDay(pace.to)}`}
+              </p>
+            )}
           </>
         ) : (
-          !editing && <p className="text-sm text-muted">Defina uma meta. Conta só bitcoin de verdade: BTC, Lightning e L-BTC.</p>
+          !editing && <p className="text-sm text-muted">Só bitcoin de verdade: BTC, Lightning e L-BTC.</p>
         )}
       </div>
 
-      <h2 className="section-title mt-4">Acumulado por mês</h2>
-      {gains.length === 0 ? (
-        <p className="text-sm text-muted">Aparece depois dos primeiros registros diários. Abra o app e atualize.</p>
+      <h2 className="mt-4 px-1 text-[15px] font-semibold">Por mês</h2>
+      {hidden ? (
+        <div className="grid h-36 place-items-center rounded-xl border border-dashed border-border text-sm text-muted">Valores ocultos</div>
+      ) : months.length === 0 ? (
+        <p className="px-1 text-sm text-muted">Aparece depois dos primeiros registros diários.</p>
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-xl bg-surface">
-          {[...gains].reverse().map((g) => (
-            <li key={g.month} className="tabular flex min-h-12 items-center justify-between px-4 text-[17px]">
-              <span>{month(g.month)}</span>
-              <span className={hidden || g.sats === 0 ? 'text-muted' : g.sats > 0 ? 'text-gain' : 'text-loss'}>
-                {h(`${g.sats > 0 ? '+' : ''}${fmtSats(g.sats)}`)}
+        <div className="rounded-xl bg-surface p-4">
+          {chosenMonth && (
+            <p className="tabular min-h-6 text-[15px]">
+              <span className="font-semibold">{monthLabel(chosenMonth.month)}</span>{' '}
+              <span className={chosenMonth.sats === null || chosenMonth.sats === 0 ? 'text-muted' : chosenMonth.sats > 0 ? 'text-gain' : 'text-loss'}>
+                {monthText(chosenMonth)}
               </span>
-            </li>
-          ))}
-        </ul>
+            </p>
+          )}
+          <div className="relative mt-2 grid grid-cols-6" style={{ height: PLOT + 24 }}>
+            <span aria-hidden className="absolute inset-x-0 border-t border-border" style={{ top: zeroY }} />
+            {months.map((m, i) => {
+              const barHeight = m.sats ? Math.max(3, (Math.abs(m.sats) / total) * PLOT) : 3
+              return (
+                <button
+                  key={m.month}
+                  type="button"
+                  aria-pressed={chosenMonth?.month === m.month}
+                  aria-label={`${monthLabel(m.month)}: ${monthText(m)}`}
+                  onClick={() => setMonthIndex(i)}
+                  className={`relative min-h-11 rounded-lg ${chosenMonth?.month === m.month ? 'bg-white/5' : ''}`}
+                >
+                  {m.sats === null ? (
+                    <span
+                      aria-hidden
+                      className="absolute left-1/2 w-5 -translate-x-1/2 border-t-2 border-dashed border-muted/60"
+                      style={{ top: zeroY - 1 }}
+                    />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className={`absolute left-1/2 w-5 -translate-x-1/2 rounded-[4px] ${
+                        m.sats === 0 ? 'bg-muted' : m.sats > 0 ? (m.current ? 'bg-primary' : 'bg-primary/50') : 'bg-loss/80'
+                      }`}
+                      style={{ height: barHeight, top: m.sats >= 0 ? zeroY - barHeight : zeroY }}
+                    />
+                  )}
+                  <span className={`absolute inset-x-0 bottom-0 text-[11px] ${m.current ? 'font-semibold' : 'text-muted'}`}>
+                    {MONTHS[Number(m.month.slice(5, 7)) - 1]}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          <p className="mt-1 text-xs text-muted">Qualquer mudança no saldo, não só compras.</p>
+        </div>
       )}
-      <p className="px-1 text-xs text-muted">Conta qualquer mudança no saldo de bitcoin, não só compras. Vale a partir dos registros do app.</p>
+
+      {!hidden && records.length >= 7 && (
+        <>
+          <h2 className="mt-4 px-1 text-[15px] font-semibold">Sats registrados</h2>
+          <div className="tabular flex min-h-11 flex-col justify-center px-1">
+            {chosenRecord ? (
+              <>
+                <p className="text-[17px] font-semibold">{fmtSats(chosenRecord.sats)}</p>
+                <p className="text-xs text-muted">{fullDay(chosenRecord.date)}</p>
+              </>
+            ) : (
+              <p className="text-xs text-muted">Um ponto por registro · deslize para ler</p>
+            )}
+          </div>
+          <ScrubChart
+            xs={records.map((r) => Date.parse(`${r.date}T12:00:00`))}
+            series={[{ values: records.map((r) => r.sats), color: 'var(--color-primary)', dots: true, fill: 0.1 }]}
+            yDomain={paddedDomain(records.map((r) => r.sats))}
+            formatTick={(t) => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}
+            selected={recordIndex}
+            onSelect={setRecordIndex}
+            label="Sats de bitcoin por registro diário. Setas escolhem o registro."
+            valueText={chosenRecord ? `${fullDay(chosenRecord.date)}: ${fmtSats(chosenRecord.sats)}` : 'Nenhum registro escolhido'}
+            height={160}
+          />
+        </>
+      )}
     </section>
   )
 }

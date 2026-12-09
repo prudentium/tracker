@@ -1,4 +1,5 @@
 import { fetchUsdcBalance } from './base'
+import { paddedDomain } from './chart'
 import { addressInSource, fetchBtcBalance, parseBtcSource } from './btc'
 import { isAbortError } from './net'
 import { toLocalDate } from './format'
@@ -362,36 +363,5 @@ export function buildSeries(data: VaultData): ChartPoint[] {
  * movimento pequeno. Série chata ganha folga proporcional ao próprio valor.
  */
 export function chartDomain(points: ChartPoint[]): [number, number] {
-  const values = points.flatMap((p) => [p.recorded, p.estimated]).filter((v): v is number => v !== null)
-  if (values.length === 0) return [0, 1]
-  const min = Math.min(...values)
-  const max = Math.max(...values)
-  const pad = max > min ? (max - min) * 0.08 : Math.max(Math.abs(max) * 0.05, 1)
-  return [Math.max(0, min - pad), max + pad]
-}
-
-export interface MonthGain {
-  month: string
-  sats: number
-}
-
-/**
- * Variação mensal do bitcoin (sats) a partir dos registros diários.
- * Compara o último registro de cada mês com o último do mês anterior; o primeiro mês
- * só conta a partir do primeiro registro. Inclui qualquer mudança de saldo, não só compras.
- */
-export function monthlyGains(snapshots: Snapshot[]): MonthGain[] {
-  const last = new Map<string, number>()
-  const first = new Map<string, number>()
-  for (const s of snapshots) {
-    if (s.btcSats === undefined) continue
-    const m = s.date.slice(0, 7)
-    if (!first.has(m)) first.set(m, s.btcSats)
-    last.set(m, s.btcSats)
-  }
-  const months = [...last.keys()].sort()
-  return months.map((m, i) => ({
-    month: m,
-    sats: (last.get(m) ?? 0) - (i === 0 ? (first.get(m) ?? 0) : (last.get(months[i - 1]) ?? 0)),
-  }))
+  return paddedDomain(points.flatMap((p) => [p.recorded, p.estimated]))
 }
