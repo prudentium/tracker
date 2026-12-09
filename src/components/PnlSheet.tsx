@@ -21,6 +21,7 @@ interface Props {
 export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: Props) {
   const [editing, setEditing] = useState<string | null>(null)
   const [value, setValue] = useState('')
+  const [opened, setOpened] = useState('')
   const [error, setError] = useState('')
   const basis = btcCostBasis(asset, history?.btcBrl)
   const h = (s: string) => (hidden ? HIDDEN : s)
@@ -28,6 +29,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
   function open(r: PricedReceive) {
     setEditing(editing === r.event.txid ? null : r.event.txid)
     setValue(r.priceBrl ? String(Math.round(r.priceBrl)) : '')
+    setOpened(r.priceBrl ? String(Math.round(r.priceBrl)) : '')
     setError('')
   }
 
@@ -45,7 +47,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
   }
 
   return (
-    <Modal title={`L/P de ${asset.label}`} icon={<AssetIcon kind={asset.kind} size={32} />} onClose={onClose}>
+    <Modal title={`L/P de ${asset.label}`} icon={<AssetIcon kind={asset.kind} size={32} />} size={basis ? 'large' : 'auto'} dirty={editing !== null && value !== opened} onClose={onClose}>
       {!basis ? (
         <p className="text-sm leading-relaxed text-muted">
           Ainda não há histórico de movimentos deste ativo. Atualize os saldos e volte aqui: as

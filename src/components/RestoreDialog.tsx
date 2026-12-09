@@ -54,7 +54,7 @@ export default function RestoreDialog({ onClose, onRestored }: Props) {
   }
 
   return (
-    <Modal title="Restaurar backup" onClose={onClose}>
+    <Modal title="Restaurar backup" dirty={!!(blob || password)} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Arquivo (.json)</span>
