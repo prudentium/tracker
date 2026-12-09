@@ -1,10 +1,10 @@
 /**
- * Criptografia local: AES-256-GCM com chave derivada via PBKDF2-SHA256 (100.000 iterações).
+ * Criptografia local: AES-256-GCM com chave derivada via PBKDF2-SHA256 (600.000 iterações).
  * Usa apenas a Web Crypto API nativa. A senha nunca é armazenada — somente o
  * salt, o IV e o texto cifrado. A chave derivada é não-exportável e vive só na memória.
  */
 
-export const PBKDF2_ITERATIONS = 100_000
+export const PBKDF2_ITERATIONS = 600_000
 
 export interface EncryptedBlob {
   app: 'carteira'

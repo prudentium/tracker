@@ -25,6 +25,13 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
   const [editing, setEditing] = useState<Asset | 'new' | null>(null)
   const dataRef = useRef(data)
   dataRef.current = data
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   const hidden = data.settings.hideBalances
   const vals = useMemo(() => data.assets.map((a) => valueAsset(a, data.prices)), [data.assets, data.prices])
@@ -36,6 +43,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
     setRefreshing(true)
     setErrors([])
     const r = await refreshAll(dataRef.current)
+    if (!alive.current) return
     // Mescla com o estado atual (o usuário pode ter editado durante a atualização).
     const current = dataRef.current
     const byId = new Map(r.data.assets.map((a) => [a.id, a]))

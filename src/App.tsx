@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CryptoSession } from './lib/crypto'
 import type { VaultData } from './lib/types'
 import { saveVault } from './lib/vault'
@@ -34,6 +34,13 @@ export default function App() {
     setSession(null)
     setData(null)
   }, [])
+
+  // Bloqueia assim que o app vai para segundo plano.
+  useEffect(() => {
+    const onHide = () => document.visibilityState === 'hidden' && lock()
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [lock])
 
   if (!session || !data) return <Login onUnlock={unlock} />
   return (

@@ -1,7 +1,7 @@
 /**
  * Persistência do cofre: somente o blob cifrado é gravado no localStorage.
  */
-import { decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
+import { PBKDF2_ITERATIONS, createSession, decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
 import { emptyVault, type VaultData } from './types'
 
 const STORAGE_KEY = 'carteira.vault.v1'
@@ -34,6 +34,23 @@ export async function saveVault(session: CryptoSession, data: VaultData) {
 export async function unlockBlob(password: string, blob: EncryptedBlob) {
   const { session, value } = await decryptJson<VaultData>(password, blob)
   return { session, data: normalize(value) }
+}
+
+/**
+ * Recifra um cofre antigo com mais iterações. Só grava depois de confirmar que o novo abre;
+ * qualquer falha mantém o cofre antigo.
+ */
+export async function upgradeVault(password: string, session: CryptoSession, data: VaultData): Promise<CryptoSession> {
+  if (session.iterations >= PBKDF2_ITERATIONS) return session
+  try {
+    const next = await createSession(password)
+    const blob = await encryptJson(next, data)
+    await decryptJson(password, blob)
+    writeBlob(blob)
+    return next
+  } catch {
+    return session
+  }
 }
 
 export function writeBlob(blob: EncryptedBlob) {

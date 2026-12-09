@@ -6,7 +6,26 @@ import tailwindcss from '@tailwindcss/vite'
 // (ex.: https://usuario.github.io/carteira/).
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    // CSP só no build (o servidor de desenvolvimento usa scripts inline).
+    {
+      name: 'csp',
+      apply: 'build',
+      transformIndexHtml: () => [
+        {
+          tag: 'meta',
+          injectTo: 'head-prepend',
+          attrs: {
+            'http-equiv': 'Content-Security-Policy',
+            content:
+              "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.coingecko.com https://mainnet.base.org https://mempool.space https://blockstream.info; object-src 'none'; base-uri 'none'; form-action 'none'",
+          },
+        },
+      ],
+    },
+  ],
   server: { allowedHosts: true },
   build: { outDir: 'dist', sourcemap: false },
 })
