@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { areaPath, linePath, nearestIndex, scale, segments, stepPath, type XY } from '../lib/chart'
+
+export interface ChartSeries {
+  /** Valores alinhados com `xs`; `null` é buraco, nunca zero. */
+  values: (number | null)[]
+  color: string
+  dashed?: boolean
+  /** Degraus em vez de linha: saldo que só muda em movimento. */
+  step?: boolean
+  /** Marcador em todo ponto, não só nos isolados. */
+  dots?: boolean
+  /** Opacidade da área sob a série; ausente, sem área. */
+  fill?: number
+  fillColor?: string
+}
+
+interface Props {
+  /** Posição de cada ponto no tempo (ms), em ordem. */
+  xs: number[]
+  series: ChartSeries[]
+  yDomain: [number, number]
+  formatTick: (t: number) => string
+  selected: number | null
+  onSelect: (i: number | null) => void
+  label: string
+  /** O que o leitor de tela ouve do ponto escolhido (ou o resumo). */
+  valueText: string
+  height?: number
+}
+
+const PAD_X = 8
+const PAD_TOP = 10
+const PAD_BOTTOM = 24
+
+/**
+ * Gráfico próprio em SVG com o dedo deslizando, como no app de Bolsa do iOS:
+ * arrastar na horizontal escolhe o ponto mais perto e a leitura em cima
+ * acompanha; tocar também escolhe, e a escolha fica depois de soltar, para
+ * dar para ler sem o dedo na frente.
+ *
+ * A rolagem vertical não é sequestrada: `touch-action: pan-y` entrega o
+ * gesto vertical ao navegador, e o scrubbing só assume depois de um
+ * movimento horizontal claro. Sem animação nenhuma — o ponto segue o dedo,
+ * então `prefers-reduced-motion` não tem o que desligar aqui. Teclado anda
+ * com as setas, Home/End vão às pontas e Esc limpa.
+ */
+export default function ScrubChart({ xs, series, yDomain, formatTick, selected, onSelect, label, valueText, height = 192 }: Props) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(360)
+  // Atualização pode encurtar a série com um ponto escolhido: fora do intervalo é nenhum.
+  const sel = selected !== null && selected >= 0 && selected < xs.length ? selected : null
+  const gesture = useRef<{ x: number; y: number; state: 'pending' | 'active' | 'dead' } | null>(null)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth || 360))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const xDomain: [number, number] = [xs[0] ?? 0, xs[xs.length - 1] ?? 1]
+  const px = (t: number) => scale(t, xDomain, [PAD_X, width - PAD_X])
+  const py = (v: number) => scale(v, yDomain, [height - PAD_BOTTOM, PAD_TOP])
+  const pixelXs = xs.map(px)
+  const coords = (s: ChartSeries): (XY | null)[] => s.values.map((v, i) => (v === null ? null : { x: pixelXs[i], y: py(v) }))
+
+  const pick = (clientX: number) => {
+    const r = ref.current?.getBoundingClientRect()
+    if (r && xs.length) onSelect(nearestIndex(pixelXs, clientX - r.left))
+  }
+
+  function onPointerDown(e: PointerEvent<HTMLDivElement>) {
+    if (e.pointerType === 'mouse') {
+      gesture.current = { x: e.clientX, y: e.clientY, state: 'active' }
+      ref.current?.setPointerCapture(e.pointerId)
+      pick(e.clientX)
+      return
+    }
+    gesture.current = { x: e.clientX, y: e.clientY, state: 'pending' }
+  }
+
+  function onPointerMove(e: PointerEvent<HTMLDivElement>) {
+    const g = gesture.current
+    if (!g || g.state === 'dead') return
+    if (g.state === 'pending') {
+      const dx = Math.abs(e.clientX - g.x)
+      const dy = Math.abs(e.clientY - g.y)
+      // Vertical primeiro é rolagem: o gráfico desiste deste gesto.
+      if (dy > 8 && dy >= dx) {
+        g.state = 'dead'
+        return
+      }
+      if (dx < 8 || dx <= dy) return
+      g.state = 'active'
+      ref.current?.setPointerCapture(e.pointerId)
+    }
+    pick(e.clientX)
+  }
+
+  function onPointerUp(e: PointerEvent<HTMLDivElement>) {
+    // Toque parado também escolhe o dia; arrasto vertical já morreu antes.
+    if (gesture.current?.state === 'pending') pick(e.clientX)
+    gesture.current = null
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const last = xs.length - 1
+    const current = sel ?? last
+    const next =
+      e.key === 'ArrowLeft' ? Math.max(0, current - 1)
+      : e.key === 'ArrowRight' ? Math.min(last, current + 1)
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : undefined
+    if (e.key === 'Escape') {
+      onSelect(null)
+      return
+    }
+    if (next === undefined) return
+    e.preventDefault()
+    onSelect(next)
+  }
+
+  const ticks = [0, 1, 2, 3].map((i) => xDomain[0] + ((xDomain[1] - xDomain[0]) * i) / 3)
+  const selX = sel === null ? undefined : pixelXs[sel]
+
+  return (
+    <div
+      ref={ref}
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={Math.max(0, xs.length - 1)}
+      aria-valuenow={sel ?? Math.max(0, xs.length - 1)}
+      aria-valuetext={valueText}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => {
+        gesture.current = null
+      }}
+      onKeyDown={onKeyDown}
+      className="w-full touch-pan-y rounded-xl select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      style={{ height }}
+    >
+      <svg width={width} height={height} aria-hidden className="block">
+        {series.map((s, i) => {
+          const pts = coords(s)
+          const present = pts.filter((p): p is XY => p !== null)
+          const isolated = segments(pts).filter((seg) => seg.length === 1).map((seg) => seg[0])
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: séries são fixas por gráfico, nunca reordenam
+            <g key={i}>
+              {s.fill !== undefined && <path d={areaPath(pts, height - PAD_BOTTOM, s.step)} fill={s.fillColor ?? s.color} fillOpacity={s.fill} />}
+              <path
+                d={s.step ? stepPath(present) : linePath(pts)}
+                fill="none"
+                stroke={s.color}
+                strokeWidth={2}
+                strokeDasharray={s.dashed ? '5 4' : undefined}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+              {(s.dots ? present : isolated).map((p, j) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: pontos da série, ordem do tempo
+                <circle key={j} cx={p.x} cy={p.y} r={2.5} fill={s.color} />
+              ))}
+            </g>
+          )
+        })}
+        {selX !== undefined && (
+          <g>
+            <line x1={selX} x2={selX} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} stroke="var(--color-border)" strokeWidth={1} />
+            {series.map((s, i) => {
+              const v = sel === null ? null : s.values[sel]
+              return v === null || v === undefined ? null : (
+                // biome-ignore lint/suspicious/noArrayIndexKey: séries fixas
+                <circle key={i} cx={selX} cy={py(v)} r={5} fill={s.color} stroke="var(--color-background)" strokeWidth={2} />
+              )
+            })}
+          </g>
+        )}
+        {ticks.map((t, i) => (
+          <text
+            // biome-ignore lint/suspicious/noArrayIndexKey: quatro rótulos fixos do eixo
+            key={i}
+            x={px(t)}
+            y={height - 6}
+            textAnchor={i === 0 ? 'start' : i === ticks.length - 1 ? 'end' : 'middle'}
+            fontSize={11}
+            fill="var(--color-muted)"
+          >
+            {formatTick(t)}
+          </text>
+        ))}
+      </svg>
+    </div>
+  )
+}

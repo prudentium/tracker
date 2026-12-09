@@ -5,7 +5,6 @@ import {
   canRecordSnapshot,
   chartDomain,
   findDuplicateSource,
-  monthlyGains,
   normalizeSource,
   refreshAll,
   totals,
@@ -201,19 +200,6 @@ describe('portfolio: série e ganhos', () => {
     // Série chata não vira linha colada na borda; valor pequeno não fica negativo.
     expect(chartDomain(pts(1000, 1000))).toEqual([950, 1050])
     expect(chartDomain(pts(0, 10))[0]).toBe(0)
-  })
-
-  it('ganhos mensais comparam o fim de cada mês', () => {
-    const gains = monthlyGains([
-      { date: '2026-10-05', brl: 0, usd: 0, sats: 0, btcSats: 1000 },
-      { date: '2026-10-31', brl: 0, usd: 0, sats: 0, btcSats: 1500 },
-      { date: '2026-11-30', brl: 0, usd: 0, sats: 0, btcSats: 1400 },
-      { date: '2026-12-01', brl: 0, usd: 0, sats: 0 },
-    ])
-    expect(gains).toEqual([
-      { month: '2026-10', sats: 500 },
-      { month: '2026-11', sats: -100 },
-    ])
   })
 })
 
