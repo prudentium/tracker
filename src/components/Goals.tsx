@@ -64,6 +64,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
           <>
             <div className="flex gap-2">
               <input
+                autoComplete="off"
                 inputMode="numeric"
                 value={text}
                 onChange={(e) => {

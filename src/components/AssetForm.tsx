@@ -165,7 +165,7 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
 
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Nome</span>
-          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={info.name} maxLength={40} className="field w-full bg-background" />
+          <input autoComplete="off" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={info.name} maxLength={40} className="field w-full bg-background" />
         </label>
 
         {info.auto ? (
@@ -176,6 +176,7 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
               onChange={(e) => setSource(e.target.value)}
               rows={3}
               spellCheck={false}
+              autoComplete="off"
               autoCapitalize="off"
               autoCorrect="off"
               className="w-full rounded-xl border border-border bg-background p-3 font-mono outline-none focus:border-primary"
@@ -187,7 +188,7 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
         ) : (
           <label className="flex flex-col gap-1.5">
             <span className="text-sm text-muted">Quantidade ({info.unit})</span>
-            <input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0,00" className="field w-full bg-background" />
+            <input autoComplete="off" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0,00" className="field w-full bg-background" />
           </label>
         )}
 
@@ -219,7 +220,7 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
 
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Preço médio pago por {info.unit} (R$)</span>
-          <input inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" className="field w-full bg-background" />
+          <input autoComplete="off" inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" className="field w-full bg-background" />
           {kind === 'btc-onchain' && (
             <span className="text-xs leading-relaxed text-muted">
               Se preencher, este preço médio vence o histórico automático de entradas.

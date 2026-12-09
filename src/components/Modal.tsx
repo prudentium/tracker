@@ -136,13 +136,15 @@ export default function Modal({ title, icon, size = 'auto', dirty = false, foote
             {icon}
             <span className="truncate">{title}</span>
           </h2>
-          {/* Círculo cinza discreto, o fechar do iOS: vidro laranja chamaria
-              mais atenção que o conteúdo, e laranja cheio aqui é Bitcoin.
-              O alvo continua 44px, o círculo dentro é menor. */}
-          <button type="button" onClick={requestClose} aria-label="Fechar" className="-mr-2 grid size-11 shrink-0 place-items-center">
-            <span className="grid size-[30px] place-items-center rounded-full bg-surface-2 text-muted">
-              <X className="size-4" strokeWidth={2.75} />
-            </span>
+          {/* Mesmo botão de vidro do + de Ativos, desenho cinza: padrão um
+              só no app, e fechar continua quieto — laranja é a ação. */}
+          <button
+            type="button"
+            onClick={requestClose}
+            aria-label="Fechar"
+            className="glass-button -mr-1 grid size-11 shrink-0 place-items-center rounded-full text-muted motion-safe:transition-transform motion-safe:active:scale-95"
+          >
+            <X className="size-5" strokeWidth={2.75} aria-hidden />
           </button>
         </header>
       </div>

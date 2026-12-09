@@ -109,24 +109,26 @@ a:focus-visible {
 /*
  * Folha: nunca passa da área segura do topo. A grande tem altura fixa de
  * detent, igual para todo tipo de ativo, com a rolagem dentro dela; trocar
- * BTC por L-BTC muda o conteúdo, não o tamanho da folha. No PWA instalado
+ * BTC por L-BTC muda o conteúdo, não o tamanho da folha. Sobra uma faixa
+ * da tela atrás, como no iOS: folha não é tela nova, e a primeira versão
+ * colada na área segura cobria tudo. No PWA instalado
  * vale a mesma troca da casca: 100dvh vem curto, 100vh é a tela.
  */
 .sheet {
-  max-height: calc(100dvh - max(0.75rem, env(safe-area-inset-top)));
+  max-height: calc(100dvh - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
 }
 .sheet::backdrop {
   background: rgb(0 0 0 / var(--sheet-backdrop, 0.6));
 }
 .sheet-large {
-  height: calc(100dvh - max(0.75rem, env(safe-area-inset-top)));
+  height: calc(100dvh - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
 }
 @media (display-mode: standalone), (display-mode: fullscreen) {
   .sheet {
-    max-height: calc(100vh - max(0.75rem, env(safe-area-inset-top)));
+    max-height: calc(100vh - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
   }
   .sheet-large {
-    height: calc(100vh - max(0.75rem, env(safe-area-inset-top)));
+    height: calc(100vh - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
   }
 }
 @media (min-width: 640px) {
@@ -180,46 +182,46 @@ a:focus-visible {
     0 12px 32px rgb(0 0 0 / 0.45);
 }
 /*
- * O vidro do cabeçalho é uma camada separada, atrás do título e dos ícones,
- * e só liga com conteúdo rolado embaixo (ou com o progresso de atualização
- * aberto sobre ele). Antes o desfoque ficava ligado desde o topo, no próprio
- * elemento do cabeçalho, e o título e os ícones apareciam com halo sem nada
- * ter rolado. No topo é transparente e sem filtro, como no iOS;
- * título e ícones nunca estão dentro do elemento filtrado. O tingimento
- * um pouco mais fechado que o original mantém os dois legíveis quando
- * texto claro rola por baixo.
+ * Cabeçalho rolado: véu escuro, sem desfoque. O vidro atrás do título
+ * foi tentado de três jeitos (no elemento, em camada separada, camada só
+ * quando ligada) e no iPhone o título e os ícones continuaram borrados
+ * com conteúdo embaixo. Legibilidade ganha do material: véu quase opaco
+ * e fio embaixo, como a barra do iOS com transparência reduzida. O vidro
+ * continua nas abas e nas pílulas, onde a foto mostra tudo nítido.
  */
-.glass-bar {
+.header-veil {
   pointer-events: none;
-}
-.glass-bar-on {
-  background: rgb(0 0 0 / 0.55);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  backdrop-filter: blur(22px) saturate(180%);
+  background: rgb(0 0 0 / 0.9);
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .glass,
-  .glass-bar-on {
+  .glass {
     background: #1c1c1e;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 }
 
-/* Botão de vidro sobre preto puro: o vidro das barras (52% de #1c1c1e)
- * some sem conteúdo embaixo para desfocar, foi o que o iPhone mostrou.
- * Superfície bem mais clara e borda especular visível; continua vidro,
- * não disco laranja. */
+/* Botão circular de vidro, um só para o app inteiro: o + de Ativos e o X
+ * das folhas usam a mesma classe, muda só a cor do desenho (laranja para
+ * a ação, cinza para a saída). Fundo escuro perto dos cartões de propósito:
+ * visibilidade vem da borda especular e do brilho no topo, não de clarear
+ * o disco todo — claro demais, uma ação rara gritava mais que os ativos;
+ * o vidro das barras, por outro lado, sumia sobre preto puro. */
 .glass-button {
-  background: rgb(72 72 74 / 0.78);
-  border-color: rgb(255 255 255 / 0.32);
+  background: rgb(44 44 46 / 0.82);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgb(255 255 255 / 0.3);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.42),
-    inset 0 -1px 0 rgb(255 255 255 / 0.1),
+    inset 0 1px 0 rgb(255 255 255 / 0.36),
+    inset 0 -1px 0 rgb(255 255 255 / 0.08),
     0 8px 24px rgb(0 0 0 / 0.45);
 }
 @media (prefers-reduced-transparency: reduce) {
   .glass-button {
-    background: #3a3a3c;
+    background: #2c2c2e;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
