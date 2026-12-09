@@ -1,6 +1,6 @@
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { HIDDEN, fmtBrl } from '../lib/format'
-import type { ChartPoint } from '../lib/portfolio'
+import { ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { fmtBrl } from '../lib/format'
+import { chartDomain, type ChartPoint } from '../lib/portfolio'
 
 interface Props {
   points: ChartPoint[]
@@ -12,26 +12,46 @@ const shortDate = (d: string) => {
   return `${day}/${m}`
 }
 
+/**
+ * Registrado e estimado nunca dividem a mesma linha: o sólido é o que o app
+ * registrou em cada dia, o tracejado é as quantidades de hoje a preços
+ * passados. `connectNulls` desligado nos dois, então dia sem dado é buraco,
+ * não trecho inventado. Snapshot isolado continua visível como ponto.
+ */
 export default function Chart({ points, hidden }: Props) {
-  const hasData = points.length > 1 && points.some((p) => p.brl > 0)
-  const estimated = points.some((p) => p.estimated)
+  const hasRecorded = points.some((p) => p.recorded !== null)
+  const estimatedCount = points.filter((p) => p.estimated !== null).length
+  const hasEstimated = estimatedCount > 0
+  const hasData = hasRecorded || hasEstimated
 
   return (
     <section aria-label="Patrimônio nos últimos 90 dias" className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between">
-        <h2 className="section-title">90 dias</h2>
-        {estimated && hasData && <span className="text-xs text-muted">Dias sem registro são estimados</span>}
-      </div>
+      <h2 className="section-title">90 dias</h2>
+      {hasData && !hidden && (
+        <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+          {hasRecorded && (
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden className="h-0.5 w-5 rounded bg-primary" />
+              Registrado
+            </span>
+          )}
+          {hasEstimated && (
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden className="w-5 border-t-2 border-dashed border-muted" />
+              Estimado, quantidades de hoje
+            </span>
+          )}
+        </p>
+      )}
       <div className="h-48 w-full">
-        {hasData ? (
+        {hidden ? (
+          // Sem gráfico nenhum no DOM: a forma também conta a história.
+          <div className="grid h-full place-items-center rounded-xl border border-dashed border-border text-sm text-muted">
+            Valores ocultos
+          </div>
+        ) : hasData ? (
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={points} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
-              <defs>
-                <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--color-primary)" stopOpacity={0.25} />
-                  <stop offset="100%" stopColor="var(--color-primary)" stopOpacity={0} />
-                </linearGradient>
-              </defs>
+            <ComposedChart data={points} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}>
               <XAxis
                 dataKey="date"
                 tickFormatter={shortDate}
@@ -40,7 +60,7 @@ export default function Chart({ points, hidden }: Props) {
                 tickLine={false}
                 minTickGap={40}
               />
-              <YAxis hide domain={['dataMin', 'dataMax']} />
+              <YAxis hide domain={chartDomain(points)} />
               <Tooltip
                 cursor={{ stroke: 'var(--color-border)' }}
                 contentStyle={{
@@ -52,17 +72,30 @@ export default function Chart({ points, hidden }: Props) {
                 labelStyle={{ color: 'var(--color-muted)' }}
                 itemStyle={{ color: 'var(--color-foreground)' }}
                 labelFormatter={(l) => shortDate(String(l))}
-                formatter={(v) => [hidden ? HIDDEN : fmtBrl(Number(v)), 'Patrimônio']}
+                formatter={(v, name) => [fmtBrl(Number(v)), name]}
               />
-              <Area
-                type="monotone"
-                dataKey="brl"
-                stroke="var(--color-primary)"
-                strokeWidth={2}
-                fill="url(#fill)"
+              <Line
+                type="linear"
+                dataKey="estimated"
+                name="Estimado"
+                stroke="var(--color-muted)"
+                strokeWidth={1.5}
+                strokeDasharray="5 4"
+                dot={estimatedCount === 1 ? { r: 3, fill: 'var(--color-muted)', strokeWidth: 0 } : false}
+                connectNulls={false}
                 isAnimationActive={false}
               />
-            </AreaChart>
+              <Line
+                type="linear"
+                dataKey="recorded"
+                name="Registrado"
+                stroke="var(--color-primary)"
+                strokeWidth={2}
+                dot={{ r: 2, fill: 'var(--color-primary)', strokeWidth: 0 }}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+            </ComposedChart>
           </ResponsiveContainer>
         ) : (
           <div className="grid h-full place-items-center rounded-xl border border-dashed border-border text-sm text-muted">

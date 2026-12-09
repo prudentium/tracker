@@ -90,7 +90,14 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
             <p className="tabular text-[17px]">
               {h(fmtSats(btcSats))} <span className="text-muted">de {h(fmtSats(goal))}</span>
             </p>
-            <div className="h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100}>
+            <div
+              className="h-2 overflow-hidden rounded-full bg-surface-2"
+              role="progressbar"
+              aria-label={hidden ? 'Meta de sats oculta' : 'Meta de sats'}
+              aria-valuenow={hidden ? undefined : Math.round(pct * 100)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
               <div className="h-full rounded-full bg-primary" style={{ width: `${hidden ? 0 : pct * 100}%` }} />
             </div>
             <p className="tabular text-[13px] text-muted">{hidden ? HIDDEN : `${(pct * 100).toFixed(1).replace('.', ',')}% da meta`}</p>
@@ -108,7 +115,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
           {[...gains].reverse().map((g) => (
             <li key={g.month} className="tabular flex min-h-12 items-center justify-between px-4 text-[17px]">
               <span>{month(g.month)}</span>
-              <span className={g.sats > 0 ? 'text-gain' : g.sats < 0 ? 'text-loss' : 'text-muted'}>
+              <span className={hidden || g.sats === 0 ? 'text-muted' : g.sats > 0 ? 'text-gain' : 'text-loss'}>
                 {h(`${g.sats > 0 ? '+' : ''}${fmtSats(g.sats)}`)}
               </span>
             </li>

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   breakdown,
   buildSeries,
+  chartDomain,
   findDuplicateSource,
   monthlyGains,
   normalizeSource,
@@ -99,53 +100,106 @@ describe('portfolio: série e ganhos', () => {
     ...partial,
   })
 
-  it('snapshot vence a estimativa do mesmo dia', () => {
+  const on = (points: ReturnType<typeof buildSeries>, date: string) => points.find((p) => p.date === date)
+  const history = (btcBrl: [string, number][], usdcBrl: [string, number][] = []) => ({
+    fetchedAt: '2026-12-09T12:00:00.000Z',
+    btcBrl,
+    usdcBrl,
+  })
+
+  it('registrado e estimado são séries separadas, sem costura', () => {
+    // Compra depois do snapshot: o estimado (quantidades de hoje) fica bem
+    // acima do registrado, e nenhum dos dois contamina o outro.
     const points = buildSeries(
       vault({
         assets: [asset({ quantity: 1 })],
         snapshots: [{ date: '2026-12-08', brl: 123, usd: 0, sats: 0 }],
-        history: {
-          fetchedAt: '2026-12-09T12:00:00.000Z',
-          btcBrl: [
-            ['2026-12-08', 500_000],
-            ['2026-12-09', 510_000],
-          ],
-          usdcBrl: [
-            ['2026-12-08', 5],
-            ['2026-12-09', 5],
-          ],
-        },
+        history: history([
+          ['2026-12-07', 490_000],
+          ['2026-12-08', 500_000],
+          ['2026-12-09', 510_000],
+        ]),
       }),
     )
-    expect(points).toEqual([
-      { date: '2026-12-08', brl: 123, estimated: false },
-      { date: '2026-12-09', brl: 510_000, estimated: true },
-    ])
+    expect(points).toHaveLength(90)
+    expect(on(points, '2026-12-07')).toEqual({ date: '2026-12-07', recorded: null, estimated: 490_000 })
+    expect(on(points, '2026-12-08')).toEqual({ date: '2026-12-08', recorded: 123, estimated: 500_000 })
+    expect(on(points, '2026-12-09')).toEqual({ date: '2026-12-09', recorded: null, estimated: 510_000 })
   })
 
-  it('estimativa soma BTC, USDC e DePix', () => {
+  it('dia sem dado é buraco no seu lugar, não dia omitido', () => {
     const points = buildSeries(
+      vault({
+        assets: [asset({ quantity: 1 })],
+        snapshots: [
+          { date: '2026-12-05', brl: 100, usd: 0, sats: 0 },
+          { date: '2026-12-09', brl: 110, usd: 0, sats: 0 },
+        ],
+        history: history([
+          ['2026-12-05', 500_000],
+          ['2026-12-09', 510_000],
+        ]),
+      }),
+    )
+    expect(points.map((p) => p.date)).toContain('2026-12-07')
+    expect(on(points, '2026-12-07')).toEqual({ date: '2026-12-07', recorded: null, estimated: null })
+    // Entre snapshots não há registrado inventado.
+    expect(on(points, '2026-12-06')?.recorded).toBeNull()
+  })
+
+  it('estimativa soma BTC, USDC e DePix, e só exige preço do que há', () => {
+    const all = buildSeries(
       vault({
         assets: [
           asset({ id: '1', quantity: 0.5 }),
           asset({ id: '2', kind: 'usdc-base', quantity: 1000 }),
           asset({ id: '3', kind: 'depix', quantity: 2000 }),
         ],
-        history: {
-          fetchedAt: '2026-12-09T12:00:00.000Z',
-          btcBrl: [['2026-12-09', 500_000]],
-          usdcBrl: [['2026-12-09', 5]],
-        },
+        history: history([['2026-12-09', 500_000]], [['2026-12-09', 5]]),
       }),
     )
-    expect(points).toEqual([{ date: '2026-12-09', brl: 257_000, estimated: true }])
+    expect(on(all, '2026-12-09')?.estimated).toBe(257_000)
+    // Só BTC: faltar a série do USDC não abre buraco.
+    const btcOnly = buildSeries(vault({ assets: [asset({ quantity: 1 })], history: history([['2026-12-09', 500_000]]) }))
+    expect(on(btcOnly, '2026-12-09')?.estimated).toBe(500_000)
+    // Com USDC e sem preço dele, o dia fica sem estimativa.
+    const missing = buildSeries(
+      vault({
+        assets: [asset({ id: '1', quantity: 1 }), asset({ id: '2', kind: 'usdc-base', quantity: 10 })],
+        history: history([['2026-12-09', 500_000]]),
+      }),
+    )
+    expect(on(missing, '2026-12-09')?.estimated).toBeNull()
+  })
+
+  it('um snapshot só, nenhum snapshot e carteira vazia', () => {
+    const single = buildSeries(vault({ snapshots: [{ date: '2026-12-09', brl: 42, usd: 0, sats: 0 }] }))
+    expect(single.filter((p) => p.recorded !== null)).toEqual([{ date: '2026-12-09', recorded: 42, estimated: null }])
+    const none = buildSeries(vault({ assets: [asset({ quantity: 1 })], history: history([['2026-12-09', 500_000]]) }))
+    expect(none.every((p) => p.recorded === null)).toBe(true)
+    expect(buildSeries(vault({})).every((p) => p.recorded === null && p.estimated === null)).toBe(true)
   })
 
   it('fora da janela de 90 dias não entra', () => {
-    const points = buildSeries(
-      vault({ snapshots: [{ date: '2026-01-01', brl: 1, usd: 0, sats: 0 }] }),
-    )
-    expect(points).toEqual([])
+    const points = buildSeries(vault({ snapshots: [{ date: '2026-01-01', brl: 1, usd: 0, sats: 0 }] }))
+    expect(points).toHaveLength(90)
+    expect(points.every((p) => p.recorded === null)).toBe(true)
+    expect(points[0].date).toBe('2026-09-11')
+    expect(points[89].date).toBe('2026-12-09')
+  })
+
+  it('domínio tem folga e não desce abaixo de zero', () => {
+    const pts = (recorded: number | null, estimated: number | null) => [{ date: '2026-12-09', recorded, estimated }]
+    expect(chartDomain(pts(null, null))).toEqual([0, 1])
+    const [lo, hi] = chartDomain([
+      { date: '2026-12-08', recorded: 100, estimated: null },
+      { date: '2026-12-09', recorded: null, estimated: 200 },
+    ])
+    expect(lo).toBeLessThan(100)
+    expect(hi).toBeGreaterThan(200)
+    // Série chata não vira linha colada na borda; valor pequeno não fica negativo.
+    expect(chartDomain(pts(1000, 1000))).toEqual([950, 1050])
+    expect(chartDomain(pts(0, 10))[0]).toBe(0)
   })
 
   it('ganhos mensais comparam o fim de cada mês', () => {

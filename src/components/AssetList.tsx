@@ -48,10 +48,13 @@ export default function AssetList({ vals, totalBrl, hasPrices, hidden, onSelect 
               <div className="flex shrink-0 flex-col items-end gap-0.5">
                 <span className="tabular font-medium">{h(fmtBrl(v.valueBrl))}</span>
                 <span className="tabular text-xs">
-                  {/* Sem preços ainda, L/P leria como perda de 100%. */}
-                  {hasPrices && v.costBrl > 0 ? (
+                  {/* Oculto: nem percentual, nem fatia, nem a cor do sinal.
+                      Sem preços ainda, L/P leria como perda de 100%. */}
+                  {hidden ? (
+                    <span className="text-muted">{HIDDEN}</span>
+                  ) : hasPrices && v.costBrl > 0 ? (
                     <span className={tone}>
-                      {h(signedBrl(v.pnlBrl))} ({fmtPct(v.pnlPct)}){v.pnlEstimated ? ' est.' : ''}
+                      {signedBrl(v.pnlBrl)} ({fmtPct(v.pnlPct)}){v.pnlEstimated ? ' est.' : ''}
                       {v.unpricedSats > 0 && <span className="text-muted"> · parte sem preço</span>}
                     </span>
                   ) : hasPrices && v.unpricedSats > 0 ? (
