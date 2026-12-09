@@ -99,7 +99,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col pt-[env(safe-area-inset-top)]">
       <header className="sticky top-0 z-10 flex items-center justify-between bg-background/90 px-4 py-2 backdrop-blur">
-        <h1 className="text-lg font-semibold">Carteira</h1>
+        <h1 className="text-[17px] font-semibold">Carteira</h1>
         <nav className="flex items-center" aria-label="Ações">
           <IconButton label={hidden ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={toggleHidden}>
             {hidden ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
@@ -137,15 +137,13 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
           </ul>
         )}
 
-        <Breakdown vals={vals} hidden={hidden} onToggle={toggleEquivalent} />
-
-        <Goals btcSats={btcSats} goal={data.settings.goalSats} snapshots={data.snapshots} hidden={hidden} onGoal={setGoal} />
-
         <Chart points={series} hidden={hidden} />
+
+        <Breakdown vals={vals} hidden={hidden} onToggle={toggleEquivalent} />
 
         <section className="flex flex-col gap-3" aria-labelledby="assets-title">
           <div className="flex items-center justify-between">
-            <h2 id="assets-title" className="font-semibold">
+            <h2 id="assets-title" className="section-title">
               Ativos
             </h2>
             <button
@@ -159,6 +157,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
           </div>
           <AssetList vals={vals} totalBrl={total.brl} hidden={hidden} onSelect={setEditing} />
         </section>
+
+        <Goals btcSats={btcSats} goal={data.settings.goalSats} snapshots={data.snapshots} hidden={hidden} onGoal={setGoal} />
 
         <DataActions data={data} session={session} onReplace={onReplace} onBackup={markBackup} />
       </main>

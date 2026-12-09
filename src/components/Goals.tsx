@@ -30,57 +30,59 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
   }
 
   return (
-    <section aria-label="Meta e acumulado" className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
+    <section aria-label="Meta e acumulado" className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm text-muted">Meta de sats</h2>
+        <h2 className="section-title">Meta de sats</h2>
         <button
           type="button"
           onClick={() => {
             setText(goal ? String(goal) : '')
             setEditing(!editing)
           }}
-          className="min-h-11 px-2 text-sm text-primary"
+          className="flex h-11 items-center px-3 text-[17px] text-primary"
         >
           {goal ? 'Editar' : 'Definir'}
         </button>
       </div>
 
-      {editing && (
-        <div className="flex gap-2">
-          <input
-            inputMode="numeric"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Ex.: 1000000"
-            className="h-12 min-w-0 flex-1 rounded-xl border border-border bg-background px-4 outline-none focus:border-primary"
-          />
-          <button type="button" onClick={save} className="h-12 rounded-xl bg-primary px-4 font-medium text-primary-foreground">
-            Salvar
-          </button>
-        </div>
-      )}
-
-      {goal ? (
-        <>
-          <p className="tabular text-sm">
-            {h(`${fmtSats(btcSats)} de ${fmtSats(goal)}`)} · {hidden ? HIDDEN : `${(pct * 100).toFixed(1).replace('.', ',')}%`}
-          </p>
-          <div className="h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100}>
-            <div className="h-full bg-primary" style={{ width: `${hidden ? 0 : pct * 100}%` }} />
+      <div className="flex flex-col gap-3 rounded-xl bg-surface p-4">
+        {editing && (
+          <div className="flex gap-2">
+            <input
+              inputMode="numeric"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Ex.: 1000000"
+              className="h-12 min-w-0 flex-1 rounded-xl border border-border bg-background px-4 outline-none focus:border-primary"
+            />
+            <button type="button" onClick={save} className="h-12 rounded-xl bg-primary px-4 font-medium text-primary-foreground">
+              Salvar
+            </button>
           </div>
-        </>
-      ) : (
-        !editing && <p className="text-xs text-muted">Conta só bitcoin de verdade (BTC, Lightning e L-BTC).</p>
-      )}
+        )}
+        {goal ? (
+          <>
+            <p className="tabular text-[17px]">
+              {h(fmtSats(btcSats))} <span className="text-muted">de {h(fmtSats(goal))}</span>
+            </p>
+            <div className="h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-primary" style={{ width: `${hidden ? 0 : pct * 100}%` }} />
+            </div>
+            <p className="tabular text-[13px] text-muted">{hidden ? HIDDEN : `${(pct * 100).toFixed(1).replace('.', ',')}% da meta`}</p>
+          </>
+        ) : (
+          !editing && <p className="text-sm text-muted">Defina uma meta. Conta só bitcoin de verdade: BTC, Lightning e L-BTC.</p>
+        )}
+      </div>
 
-      <h2 className="mt-1 text-sm text-muted">Acumulado por mês</h2>
+      <h2 className="section-title mt-4">Acumulado por mês</h2>
       {gains.length === 0 ? (
-        <p className="text-xs text-muted">Aparece depois dos primeiros registros diários. Abra o app e atualize.</p>
+        <p className="text-sm text-muted">Aparece depois dos primeiros registros diários. Abra o app e atualize.</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-border">
+        <ul className="divide-y divide-border overflow-hidden rounded-xl bg-surface">
           {[...gains].reverse().map((g) => (
-            <li key={g.month} className="tabular flex min-h-11 items-center justify-between text-sm">
-              <span className="text-muted">{month(g.month)}</span>
+            <li key={g.month} className="tabular flex min-h-12 items-center justify-between px-4 text-[17px]">
+              <span>{month(g.month)}</span>
               <span className={g.sats > 0 ? 'text-gain' : g.sats < 0 ? 'text-loss' : 'text-muted'}>
                 {h(`${g.sats > 0 ? '+' : ''}${fmtSats(g.sats)}`)}
               </span>
@@ -88,7 +90,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
           ))}
         </ul>
       )}
-      <p className="text-xs text-muted">Conta qualquer mudança no saldo de bitcoin, não só compras. Vale a partir dos registros do app.</p>
+      <p className="px-1 text-xs text-muted">Conta qualquer mudança no saldo de bitcoin, não só compras. Vale a partir dos registros do app.</p>
     </section>
   )
 }

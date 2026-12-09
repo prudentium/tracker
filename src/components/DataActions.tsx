@@ -28,10 +28,10 @@ export default function DataActions({ data, session, onReplace, onBackup }: Prop
 
   return (
     <section aria-labelledby="data-title" className="flex flex-col gap-3">
-      <h2 id="data-title" className="font-semibold">
+      <h2 id="data-title" className="section-title">
         Dados
       </h2>
-      <div className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+      <div className="flex flex-col divide-y divide-border overflow-hidden rounded-xl bg-surface">
         <button type="button" onClick={csv} className={btn}>
           <FileSpreadsheet className="size-4 text-muted" aria-hidden />
           Exportar CSV

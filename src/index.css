@@ -2,16 +2,16 @@
 @source './';
 
 @theme {
-  --color-background: #0f1115;
-  --color-surface: #171a21;
-  --color-surface-2: #1f232c;
-  --color-border: #2a2f3a;
-  --color-foreground: #e8eaee;
-  --color-muted: #8a91a0;
+  --color-background: #000000;
+  --color-surface: #1c1c1e;
+  --color-surface-2: #2c2c2e;
+  --color-border: #38383a;
+  --color-foreground: #ffffff;
+  --color-muted: #8e8e93;
   --color-primary: #f7931a;
-  --color-primary-foreground: #0f1115;
-  --color-gain: #3fb68b;
-  --color-loss: #e5484d;
+  --color-primary-foreground: #000000;
+  --color-gain: #30d158;
+  --color-loss: #ff453a;
   --font-sans: system-ui, -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
 }
@@ -31,6 +31,37 @@ input,
 select,
 textarea {
   font-size: 16px;
+}
+
+@utility section-title {
+  font-size: 1.375rem;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* Folha inferior: desliza ao abrir (resposta à ação do usuário). */
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    animation: sheet-up 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  dialog[open]::backdrop {
+    animation: fade-in 0.25s ease-out;
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+button:not(:disabled):active {
+  opacity: 0.6;
 }
 
 .tabular {

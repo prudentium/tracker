@@ -24,9 +24,10 @@ export default function Modal({ title, onClose, children }: Props) {
         onClose()
       }}
       aria-label={title}
-      className="m-0 mt-auto max-h-[90dvh] w-full max-w-none overflow-y-auto rounded-t-2xl border border-border bg-surface p-0 text-foreground backdrop:bg-background/70 sm:m-auto sm:max-w-md sm:rounded-2xl"
+      className="m-0 mt-auto max-h-[90dvh] w-full max-w-none overflow-y-auto rounded-t-[14px] bg-surface p-0 text-foreground backdrop:bg-black/60 sm:m-auto sm:max-w-md sm:rounded-[14px]"
     >
       <div className="flex flex-col gap-4 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="mx-auto -mt-2 h-1 w-9 rounded-full bg-border" aria-hidden />
         <header className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Fechar" className="-mr-2 grid size-11 place-items-center text-muted">
