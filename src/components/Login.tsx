@@ -59,7 +59,7 @@ export default function Login({ onUnlock }: Props) {
     <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center gap-8 px-6 py-12">
       <header className="flex flex-col items-center gap-3 text-center">
         <img src="./icons/icon-192.png" alt="" className="size-16 rounded-2xl" />
-        <h1 className="text-2xl font-semibold">Carteira</h1>
+        <h1 className="text-2xl font-semibold">Vigia</h1>
         <p className="text-sm leading-relaxed text-muted text-pretty">
           {corrupt
             ? 'Há dados salvos neste aparelho que não foi possível ler. Nada foi alterado. Exporte o conteúdo antes de qualquer outra ação.'
