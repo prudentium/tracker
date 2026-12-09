@@ -18,24 +18,23 @@ export function buildCsv(data: VaultData): string {
   // Sem a origem dos ativos: xpub, descriptor e endereço não vão para um
   // arquivo em texto puro que pode acabar num e-mail ou planilha na nuvem.
   const header = [
-    'Ativo', 'Tipo', 'Quantidade', 'Unidade', 'Preço médio (BRL)',
-    'Custo (BRL)', 'Valor (BRL)', 'Valor (USD)', 'Equivalente (sats)', 'L/P (BRL)', 'L/P (%)',
+    'Ativo', 'Tipo', 'Quantidade', 'Unidade', 'Preço médio (USD)',
+    'Custo (USD)', 'Valor (USD)', 'Equivalente (sats)', 'L/P (USD)', 'L/P (%)',
   ]
   const rows = vals.map((v) => [
     v.asset.label,
     KIND_INFO[v.asset.kind].name,
     num(v.asset.quantity, 8),
     KIND_INFO[v.asset.kind].unit,
-    num(v.avgPriceBrl),
-    num(v.costBrl),
-    num(v.valueBrl),
+    num(v.avgPriceUsd),
+    num(v.costUsd),
     num(v.valueUsd),
     Math.round(v.sats),
-    num(v.pnlBrl),
+    num(v.pnlUsd),
     num(v.pnlPct * 100),
   ])
   const t = totals(vals)
-  rows.push(['TOTAL', '', '', '', '', num(t.cost), num(t.brl), num(t.usd), Math.round(t.sats), num(t.pnl), num(t.pnlPct * 100)])
+  rows.push(['TOTAL', '', '', '', '', num(t.cost), num(t.usd), Math.round(t.sats), num(t.pnl), num(t.pnlPct * 100)])
 
   const lines = [header, ...rows].map((r) => r.map(cell).join(';'))
   lines.push('', 'Data;Patrimônio (BRL);Patrimônio (USD);Sats')

@@ -30,17 +30,17 @@ const asset = (partial: Partial<Asset>): Asset => ({
 
 describe('portfolio: valuation', () => {
   it('valoriza BTC, custo e L/P', () => {
-    const v = valueAsset(asset({ quantity: 0.5, avgPriceBrl: 400_000 }), prices)
+    const v = valueAsset(asset({ quantity: 0.5, avgPriceUsd: 80_000 }), prices)
     expect(v.valueBrl).toBe(250_000)
     expect(v.valueUsd).toBe(50_000)
     expect(v.sats).toBe(50_000_000)
-    expect(v.costBrl).toBe(200_000)
-    expect(v.pnlBrl).toBe(50_000)
+    expect(v.costUsd).toBe(40_000)
+    expect(v.pnlUsd).toBe(10_000)
     expect(v.pnlPct).toBeCloseTo(0.25)
   })
 
   it('sem preços não inventa valor nem sats', () => {
-    const v = valueAsset(asset({ quantity: 1, avgPriceBrl: 400_000 }))
+    const v = valueAsset(asset({ quantity: 1, avgPriceUsd: 80_000 }))
     expect(v.valueBrl).toBe(0)
     expect(v.sats).toBe(0)
   })
@@ -53,18 +53,18 @@ describe('portfolio: valuation', () => {
 
   it('L/P total só compara ativos com preço médio e cotação', () => {
     const vals = [
-      valueAsset(asset({ id: '1', quantity: 0.5, avgPriceBrl: 400_000 }), prices),
+      valueAsset(asset({ id: '1', quantity: 0.5, avgPriceUsd: 80_000 }), prices),
       valueAsset(asset({ id: '2', kind: 'usdc-base', quantity: 1000 }), prices),
     ]
     const t = totals(vals)
     expect(t.brl).toBe(255_000)
-    expect(t.cost).toBe(200_000)
-    expect(t.pnl).toBe(50_000)
+    expect(t.cost).toBe(40_000)
+    expect(t.pnl).toBe(10_000)
     expect(t.partial).toBe(true)
   })
 
   it('sem cotação, total não mostra perda de 100%', () => {
-    const t = totals([valueAsset(asset({ quantity: 1, avgPriceBrl: 400_000 }))])
+    const t = totals([valueAsset(asset({ quantity: 1, avgPriceUsd: 80_000 }))])
     expect(t.cost).toBe(0)
     expect(t.pnl).toBe(0)
     expect(t.pnlPct).toBeNaN()
@@ -101,9 +101,10 @@ describe('portfolio: série e ganhos', () => {
   })
 
   const on = (points: ReturnType<typeof buildSeries>, date: string) => points.find((p) => p.date === date)
-  const history = (btcBrl: [string, number][], usdcBrl: [string, number][] = []) => ({
+  const history = (btcUsd: [string, number][], usdcBrl: [string, number][] = []) => ({
     fetchedAt: '2026-12-09T12:00:00.000Z',
-    btcBrl,
+    btcBrl: [] as [string, number][],
+    btcUsd,
     usdcBrl,
   })
 
@@ -113,7 +114,7 @@ describe('portfolio: série e ganhos', () => {
     const points = buildSeries(
       vault({
         assets: [asset({ quantity: 1 })],
-        snapshots: [{ date: '2026-12-08', brl: 123, usd: 0, sats: 0 }],
+        snapshots: [{ date: '2026-12-08', brl: 999, usd: 123, sats: 0 }],
         history: history([
           ['2026-12-07', 490_000],
           ['2026-12-08', 500_000],
@@ -158,14 +159,15 @@ describe('portfolio: série e ganhos', () => {
         history: history([['2026-12-09', 500_000]], [['2026-12-09', 5]]),
       }),
     )
-    expect(on(all, '2026-12-09')?.estimated).toBe(257_000)
+    // 0,5 BTC + USDC a US$ 1 + DePix pelo câmbio do dia.
+    expect(on(all, '2026-12-09')?.estimated).toBe(251_400)
     // Só BTC: faltar a série do USDC não abre buraco.
     const btcOnly = buildSeries(vault({ assets: [asset({ quantity: 1 })], history: history([['2026-12-09', 500_000]]) }))
     expect(on(btcOnly, '2026-12-09')?.estimated).toBe(500_000)
-    // Com USDC e sem preço dele, o dia fica sem estimativa.
+    // Com DePix e sem câmbio, o dia fica sem estimativa. USDC não exige série.
     const missing = buildSeries(
       vault({
-        assets: [asset({ id: '1', quantity: 1 }), asset({ id: '2', kind: 'usdc-base', quantity: 10 })],
+        assets: [asset({ id: '1', quantity: 1 }), asset({ id: '2', kind: 'depix', quantity: 10 })],
         history: history([['2026-12-09', 500_000]]),
       }),
     )
@@ -173,7 +175,7 @@ describe('portfolio: série e ganhos', () => {
   })
 
   it('um snapshot só, nenhum snapshot e carteira vazia', () => {
-    const single = buildSeries(vault({ snapshots: [{ date: '2026-12-09', brl: 42, usd: 0, sats: 0 }] }))
+    const single = buildSeries(vault({ snapshots: [{ date: '2026-12-09', brl: 999, usd: 42, sats: 0 }] }))
     expect(single.filter((p) => p.recorded !== null)).toEqual([{ date: '2026-12-09', recorded: 42, estimated: null }])
     const none = buildSeries(vault({ assets: [asset({ quantity: 1 })], history: history([['2026-12-09', 500_000]]) }))
     expect(none.every((p) => p.recorded === null)).toBe(true)

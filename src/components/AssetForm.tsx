@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Check } from 'lucide-react'
 import { isEvmAddress } from '../lib/base'
 import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
-import { fmtQty, parseNumber } from '../lib/format'
+import { fmtBrl, fmtQty, parseNumber } from '../lib/format'
 import { KIND_INFO, findDuplicateSource } from '../lib/portfolio'
 import type { Asset, AssetKind, ScriptType } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -32,7 +32,8 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
   const [source, setSource] = useState(initial?.source ?? '')
   const [scriptType, setScriptType] = useState<ScriptType>(initial?.scriptType ?? 'auto')
   const [quantity, setQuantity] = useState(initial ? String(initial.quantity).replace('.', ',') : '')
-  const [avgPrice, setAvgPrice] = useState(initial?.avgPriceBrl ? String(initial.avgPriceBrl).replace('.', ',') : '')
+  const [avgPrice, setAvgPrice] = useState(initial?.avgPriceUsd ? String(initial.avgPriceUsd).replace('.', ',') : '')
+  const [dropLegacy, setDropLegacy] = useState(false)
   const [error, setError] = useState('')
 
   // Trocar o tipo sozinho não é alteração: não há o que perder. Campo
@@ -42,7 +43,8 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
       source !== (initial.source ?? '') ||
       scriptType !== (initial.scriptType ?? 'auto') ||
       quantity !== String(initial.quantity).replace('.', ',') ||
-      avgPrice !== (initial.avgPriceBrl ? String(initial.avgPriceBrl).replace('.', ',') : '')
+      avgPrice !== (initial.avgPriceUsd ? String(initial.avgPriceUsd).replace('.', ',') : '') ||
+      dropLegacy
     : !!(label.trim() || source.trim() || quantity.trim() || avgPrice.trim())
 
   const info = KIND_INFO[kind]
@@ -98,7 +100,9 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
       source: info.auto ? src : undefined,
       scriptType: script,
       quantity: qty,
-      avgPriceBrl: avg,
+      // Legado em real preservado, salvo descarte explícito; nunca convertido.
+      avgPriceBrl: dropLegacy ? 0 : (initial?.avgPriceBrl ?? 0),
+      avgPriceUsd: avg > 0 ? avg : undefined,
       inEquivalent: initial?.inEquivalent,
       updatedAt: info.auto && unchanged ? initial?.updatedAt : undefined,
       addressCount: info.auto && unchanged ? initial?.addressCount : undefined,
@@ -219,11 +223,21 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
         )}
 
         <label className="flex flex-col gap-1.5">
-          <span className="text-sm text-muted">Preço médio pago por {info.unit} (R$)</span>
+          <span className="text-sm text-muted">Preço médio pago por {info.unit} (US$)</span>
           <input autoComplete="off" inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" className="field w-full bg-background" />
           {kind === 'btc-onchain' && (
             <span className="text-xs leading-relaxed text-muted">
               Se preencher, este preço médio vence o histórico automático de entradas.
+            </span>
+          )}
+          {initial && initial.avgPriceBrl > 0 && !dropLegacy && (
+            <span className="text-xs leading-relaxed text-muted">
+              Preço antigo guardado: {fmtBrl(initial.avgPriceBrl)}, sem data, por isso não foi
+              convertido. Informe o preço em dólar acima, ou{' '}
+              <button type="button" onClick={() => setDropLegacy(true)} className="text-primary underline">
+                descarte o preço antigo
+              </button>
+              .
             </span>
           )}
         </label>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtPct, fmtPctShort, parseNumber, signedBrlShort, toLocalDate } from './format'
+import { fmtPct, fmtPctShort, parseNumber, signedUsdShort, toLocalDate } from './format'
 
 describe('parseNumber', () => {
   it('lê pt-BR e en com milhar e decimal', () => {
@@ -40,8 +40,8 @@ describe('format', () => {
 
   it('L/P curto de lista não tem centavos nem casa extra', () => {
     // Valores inventados, só para o formato.
-    expect(signedBrlShort(1234.56)).toBe('+R$\u00a01.235')
-    expect(signedBrlShort(-1234.56)).toBe('-R$\u00a01.235')
+    expect(signedUsdShort(1234.56)).toBe('+US$\u00a01.235')
+    expect(signedUsdShort(-1234.56)).toBe('-US$\u00a01.235')
     expect(fmtPctShort(0.1234)).toBe('+12,3%')
     expect(fmtPctShort(NaN)).toBe('—')
   })

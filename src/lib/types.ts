@@ -64,8 +64,10 @@ export interface Asset {
   scriptType?: ScriptType
   /** Quantidade na unidade do ativo (BTC, USDC ou DePix). */
   quantity: number
-  /** Preço médio pago por unidade, em BRL. */
+  /** Preço médio antigo em BRL, sem data: preservado, nunca convertido em silêncio. */
   avgPriceBrl: number
+  /** Preço médio pago por unidade, em USD (a régua do app). */
+  avgPriceUsd?: number
   /** Entra no "equivalente em sats"? Ausente = sim. */
   inEquivalent?: boolean
   updatedAt?: string
@@ -80,7 +82,7 @@ export interface Asset {
    * Preço pago por BTC corrigido à mão, por txid da entrada. Fora do cache
    * de histórico de propósito: refazer o cache nunca apaga correção.
    */
-  txPrices?: { txid: string; brl: number }[]
+  txPrices?: { txid: string; brl?: number; usd?: number }[]
 }
 
 export interface PricePair {
@@ -104,10 +106,11 @@ export interface Snapshot {
   btcSats?: number
 }
 
-/** Preços históricos diários em BRL usados para estimar dias sem registro. */
+/** Séries diárias: BTC/USD, câmbio USDC/BRL e a BTC/BRL legada, sem uso. */
 export interface PriceHistory {
   fetchedAt: string
   btcBrl: [string, number][]
+  btcUsd: [string, number][]
   usdcBrl: [string, number][]
 }
 

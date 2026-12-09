@@ -51,6 +51,23 @@ describe('normalize', () => {
     expect(d.assets).toHaveLength(1)
   })
 
+  it('cofre de antes da moeda única abre: legado preservado, btcUsd vazio', () => {
+    const d = normalize(
+      vault({
+        history: {
+          fetchedAt: '2026-12-09T12:00:00.000Z',
+          btcBrl: [['2026-12-09', 500_000]],
+          usdcBrl: [['2026-12-09', 5]],
+        },
+      }),
+    )
+    expect(d.assets[0].avgPriceBrl).toBe(500_000)
+    expect(d.assets[0].avgPriceUsd).toBeUndefined()
+    expect(d.history?.btcUsd).toEqual([])
+    expect(d.history?.btcBrl).toHaveLength(1)
+    expect(d.snapshots[0].usd).toBe(90)
+  })
+
   it('rejeita ativo inválido', () => {
     for (const bad of [
       { ...asset, kind: 'doge' },

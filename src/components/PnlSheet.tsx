@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { HIDDEN, fmtBrl, fmtSats, parseNumber } from '../lib/format'
+import { HIDDEN, fmtSats, fmtUsd, parseNumber } from '../lib/format'
 import { btcCostBasis, type PricedReceive } from '../lib/pl'
 import type { Asset, PriceHistory } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -23,20 +23,22 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
   const [value, setValue] = useState('')
   const [opened, setOpened] = useState('')
   const [error, setError] = useState('')
-  const basis = btcCostBasis(asset, history?.btcBrl)
+  const basis = btcCostBasis(asset, history?.btcUsd, history?.usdcBrl)
   const h = (s: string) => (hidden ? HIDDEN : s)
 
   function open(r: PricedReceive) {
     setEditing(editing === r.event.txid ? null : r.event.txid)
-    setValue(r.priceBrl ? String(Math.round(r.priceBrl)) : '')
-    setOpened(r.priceBrl ? String(Math.round(r.priceBrl)) : '')
+    setValue(r.priceUsd ? String(Math.round(r.priceUsd)) : '')
+    setOpened(r.priceUsd ? String(Math.round(r.priceUsd)) : '')
     setError('')
   }
 
   function save(txid: string) {
-    const brl = parseNumber(value)
-    if (!Number.isFinite(brl) || brl <= 0) return setError('Preço inválido')
-    onPrices([...(asset.txPrices ?? []).filter((c) => c.txid !== txid), { txid, brl }])
+    const usd = parseNumber(value)
+    if (!Number.isFinite(usd) || usd <= 0) return setError('Preço inválido')
+    // O real original de uma correção antiga fica guardado ao lado.
+    const old = (asset.txPrices ?? []).find((c) => c.txid === txid)
+    onPrices([...(asset.txPrices ?? []).filter((c) => c.txid !== txid), { ...old, txid, usd }])
     setEditing(null)
   }
 
@@ -58,16 +60,16 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
           <div className="flex flex-col gap-1 text-sm">
             <p className="tabular">
               Custo {basis.estimated ? 'estimado ' : ''}
-              {h(fmtBrl(basis.costBrl))}
+              {h(fmtUsd(basis.costUsd))}
               {basis.pricedSats > 0 && (
-                <span className="text-muted"> · médio {fmtBrl(basis.costBrl / (basis.pricedSats / 1e8))} por BTC</span>
+                <span className="text-muted"> · médio {fmtUsd(basis.costUsd / (basis.pricedSats / 1e8))} por BTC</span>
               )}
             </p>
             {basis.unpricedSats > 0 && (
               <p className="text-muted">
                 {h(fmtSats(basis.unpricedSats))} sem preço, fora do L/P.
-                {history?.btcBrl.length
-                  ? ` A série de preços neste aparelho vai de ${new Date(`${history.btcBrl[0][0]}T12:00:00`).toLocaleDateString('pt-BR')} até hoje${history.btcBrl.length < 300 ? ', mais curta que o ano esperado: atualize os saldos para buscar a série ampla' : ''}.`
+                {history?.btcUsd.length
+                  ? ` A série de preços neste aparelho vai de ${new Date(`${history.btcUsd[0][0]}T12:00:00`).toLocaleDateString('pt-BR')} até hoje${history.btcUsd.length < 300 ? ', mais curta que o ano esperado: atualize os saldos para buscar a série ampla' : ''}.`
                   : ' Ainda não há série de preços neste aparelho: atualize os saldos.'}{' '}
                 Entrada anterior à série precisa do preço à mão, tocando nela. A lista abaixo é
                 todo o histórico confirmado, não só o período com preço.
@@ -76,10 +78,10 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
             {basis.incomplete && (
               <p className="text-muted">O histórico parece incompleto, então trate o custo com cuidado.</p>
             )}
-            {asset.avgPriceBrl > 0 && (
+            {((asset.avgPriceUsd ?? 0) > 0 || asset.avgPriceBrl > 0) && (
               <p className="text-muted">
-                Você informou um preço médio neste ativo, e é ele que vale no L/P. Apague o preço
-                médio em Editar ativo para usar este histórico.
+                Você informou um preço médio neste ativo. Informe o preço em dólar, ou apague o
+                preço médio em Editar ativo, para usar este histórico.
               </p>
             )}
           </div>
@@ -104,9 +106,9 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
                       </span>
                     </span>
                     <span className="tabular shrink-0 text-right text-[13px]">
-                      {r.priceBrl ? (
+                      {r.priceUsd ? (
                         <>
-                          {fmtBrl(r.priceBrl)}
+                          {fmtUsd(r.priceUsd)}
                           <span className="block text-xs text-muted">{r.corrected ? 'corrigido' : 'estimado'}</span>
                         </>
                       ) : (
@@ -117,13 +119,13 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
                   {editing === r.event.txid && (
                     <div className="flex flex-col gap-2 px-4 pb-4">
                       <label className="flex flex-col gap-1.5">
-                        <span className="text-sm text-muted">Preço pago por BTC (R$)</span>
+                        <span className="text-sm text-muted">Preço pago por BTC (US$)</span>
                         <input
                           autoComplete="off"
                           inputMode="decimal"
                           value={value}
                           onChange={(e) => setValue(e.target.value)}
-                          placeholder="Ex.: 350000"
+                          placeholder="Ex.: 70000"
                           className="field w-full bg-background"
                         />
                       </label>

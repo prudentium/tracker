@@ -27,7 +27,7 @@ No ar em [prudentium.github.io/tracker](https://prudentium.github.io/tracker/).
 | USDC na Base | Automático, por endereço |
 | L-BTC, Lightning e DePix | Quantidade informada à mão |
 
-- Patrimônio em reais ou sats, alocação e equivalente em sats.
+- Patrimônio em dólar ou sats, alocação e equivalente em sats.
 - Lucro/prejuízo híbrido: o histórico on-chain vem sozinho, os preços das
   entradas são estimados por uma série ampla e podem ser corrigidos à mão.
   Entrada sem preço fica marcada como tal — nenhum número é inventado.

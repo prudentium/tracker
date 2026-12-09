@@ -9,10 +9,10 @@ const val: AssetValuation = {
   valueBrl: 1000,
   valueUsd: 200,
   sats: 1_000_000,
-  costBrl: 800,
-  pnlBrl: 200.4,
+  costUsd: 800,
+  pnlUsd: 200.4,
   pnlPct: 0.2505,
-  avgPriceBrl: 1,
+  avgPriceUsd: 1,
   pnlEstimated: true,
   unpricedSats: 0,
 }

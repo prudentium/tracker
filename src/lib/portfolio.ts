@@ -3,7 +3,7 @@ import { paddedDomain } from './chart'
 import { addressInSource, fetchBtcBalance, parseBtcSource } from './btc'
 import { isAbortError } from './net'
 import { toLocalDate } from './format'
-import { btcCostBasis } from './pl'
+import { btcCostBasis, migrateTxPrices } from './pl'
 import { fetchHistory, fetchPrices } from './prices'
 import type { Asset, AssetKind, PriceHistory, PricePair, Prices, Snapshot, VaultData } from './types'
 
@@ -31,11 +31,11 @@ export interface AssetValuation {
   valueBrl: number
   valueUsd: number
   sats: number
-  costBrl: number
-  pnlBrl: number
+  costUsd: number
+  pnlUsd: number
   pnlPct: number
   /** Preço médio efetivo do custo usado, para a tela e o CSV. */
-  avgPriceBrl: number
+  avgPriceUsd: number
   /** L/P usa preço de dia de entrada ainda sem correção manual. */
   pnlEstimated: boolean
   /** Sats BTC fora do L/P por falta de preço. */
@@ -43,31 +43,36 @@ export interface AssetValuation {
 }
 
 /**
- * Valor e L/P de um ativo. Preço médio informado à mão vence sempre: é a
- * correção simples, e nunca é descartado em silêncio. Sem ele, BTC on-chain
- * com histórico usa o custo das entradas (ver pl.ts), comparando só os sats
- * com preço; os demais ativos ficam sem L/P até terem preço médio.
+ * Valor e L/P de um ativo, em dólar: uma régua só, para o USDC não "mexer"
+ * com o câmbio e o DePix variar de verdade. Preço médio em US$ informado à
+ * mão vence sempre. Preço médio antigo em real não tem data, então não
+ * converte em silêncio nem deixa o automático assumir por cima: o L/P pausa
+ * até o preço em dólar ser informado (ou o antigo descartado). Sem preço
+ * médio, BTC on-chain usa o custo das entradas (ver pl.ts).
  */
 export function valueAsset(asset: Asset, prices?: Prices, history?: PriceHistory): AssetValuation {
   const price = prices ? unitPrice(asset.kind, prices) : { brl: 0, usd: 0 }
   const valueBrl = asset.quantity * price.brl
   const valueUsd = asset.quantity * price.usd
-  const sats = prices && prices.btc.brl > 0 ? (valueBrl / prices.btc.brl) * 1e8 : 0
+  const sats = prices && prices.btc.usd > 0 ? (valueUsd / prices.btc.usd) * 1e8 : 0
   const base = { asset, valueBrl, valueUsd, sats, pnlEstimated: false, unpricedSats: 0 }
-  if (asset.avgPriceBrl > 0 || asset.kind !== 'btc-onchain') {
-    const costBrl = asset.quantity * asset.avgPriceBrl
-    const pnlBrl = valueBrl - costBrl
-    return { ...base, costBrl, pnlBrl, pnlPct: costBrl > 0 ? pnlBrl / costBrl : NaN, avgPriceBrl: asset.avgPriceBrl }
+  if ((asset.avgPriceUsd ?? 0) > 0) {
+    const costUsd = asset.quantity * (asset.avgPriceUsd ?? 0)
+    const pnlUsd = valueUsd - costUsd
+    return { ...base, costUsd, pnlUsd, pnlPct: costUsd > 0 ? pnlUsd / costUsd : NaN, avgPriceUsd: asset.avgPriceUsd ?? 0 }
   }
-  const basis = btcCostBasis(asset, history?.btcBrl)
-  if (!basis) return { ...base, costBrl: 0, pnlBrl: 0, pnlPct: NaN, avgPriceBrl: 0 }
-  const pnlBrl = (basis.pricedSats / 1e8) * price.brl - basis.costBrl
+  if (asset.avgPriceBrl > 0 || asset.kind !== 'btc-onchain') {
+    return { ...base, costUsd: 0, pnlUsd: 0, pnlPct: NaN, avgPriceUsd: 0 }
+  }
+  const basis = btcCostBasis(asset, history?.btcUsd, history?.usdcBrl)
+  if (!basis) return { ...base, costUsd: 0, pnlUsd: 0, pnlPct: NaN, avgPriceUsd: 0 }
+  const pnlUsd = (basis.pricedSats / 1e8) * price.usd - basis.costUsd
   return {
     ...base,
-    costBrl: basis.costBrl,
-    pnlBrl,
-    pnlPct: basis.costBrl > 0 ? pnlBrl / basis.costBrl : NaN,
-    avgPriceBrl: basis.pricedSats > 0 ? basis.costBrl / (basis.pricedSats / 1e8) : 0,
+    costUsd: basis.costUsd,
+    pnlUsd,
+    pnlPct: basis.costUsd > 0 ? pnlUsd / basis.costUsd : NaN,
+    avgPriceUsd: basis.pricedSats > 0 ? basis.costUsd / (basis.pricedSats / 1e8) : 0,
     pnlEstimated: basis.estimated,
     unpricedSats: basis.unpricedSats,
   }
@@ -83,9 +88,9 @@ export function totals(vals: AssetValuation[]) {
     { brl: 0, usd: 0, sats: 0 },
   )
   // Lucro/prejuízo compara só a parte com custo conhecido (e já cotada).
-  const priced = vals.filter((v) => v.costBrl > 0 && v.valueBrl > 0)
-  const cost = priced.reduce((s, v) => s + v.costBrl, 0)
-  const pnl = priced.reduce((s, v) => s + v.pnlBrl, 0)
+  const priced = vals.filter((v) => v.costUsd > 0 && v.valueUsd > 0)
+  const cost = priced.reduce((s, v) => s + v.costUsd, 0)
+  const pnl = priced.reduce((s, v) => s + v.pnlUsd, 0)
   const partial =
     priced.length < vals.filter((v) => v.asset.quantity > 0).length || vals.some((v) => v.unpricedSats > 0)
   const estimated = priced.some((v) => v.pnlEstimated)
@@ -237,8 +242,8 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
   let history = data.history
   let historyError: string | undefined
   const today = toLocalDate(new Date())
-  // Série curta é a antiga, de 90 dias: busca a ampla mesmo no mesmo dia.
-  if (!history || toLocalDate(new Date(history.fetchedAt)) !== today || history.btcBrl.length < 300) {
+  // Sem série em dólar (cofre de antes da moeda única) ou curta: busca mesmo no mesmo dia.
+  if (!history || toLocalDate(new Date(history.fetchedAt)) !== today || (history.btcUsd?.length ?? 0) < 300) {
     history = await fetchHistory(options.signal, data.history).catch((e: Error) => {
       // Falha dita, não engolida: série curta sem aviso vira "sem preço" misterioso.
       if (!isAbortError(e)) historyError = `Histórico de preços: ${e.message}. Atualize de novo em um minuto.`
@@ -248,6 +253,8 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
   if (options.signal?.aborted) {
     return { data: { ...data, assets, prices: pricesRes, history }, errors: [], cancelled: true }
   }
+  // Correção antiga em real ganha o dólar do dia do bloco, sem apagar o real.
+  if (history) for (let i = 0; i < assets.length; i++) assets[i] = migrateTxPrices(assets[i], history.usdcBrl)
 
   let snapshots = data.snapshots
   if (pricesRes && canRecordSnapshot(assets, pricesRes, errors)) {
@@ -325,12 +332,12 @@ export interface ChartPoint {
  * separadas. Ligar as duas numa linha só fazia compra ou ativo adicionado
  * virar vale ou degrau falso na costura. Dia sem dado é `null`, então o
  * buraco ocupa o seu lugar no eixo em vez de ser comprimido. Preço histórico
- * só é exigido do que a carteira tem: sem USDC, faltar USDC não abre buraco.
+ * só é exigido do que a carteira tem: sem DePix, faltar câmbio não abre buraco.
  */
 export function buildSeries(data: VaultData): ChartPoint[] {
-  const snaps = new Map(data.snapshots.map((s) => [s.date, s.brl]))
-  const btcHist = new Map(data.history?.btcBrl ?? [])
-  const usdcHist = new Map(data.history?.usdcBrl ?? [])
+  const snaps = new Map(data.snapshots.map((s) => [s.date, s.usd]))
+  const btcHist = new Map(data.history?.btcUsd ?? [])
+  const fxHist = new Map(data.history?.usdcBrl ?? [])
 
   let btcQty = 0
   let usdcQty = 0
@@ -344,9 +351,12 @@ export function buildSeries(data: VaultData): ChartPoint[] {
   const estimate = (date: string): number | null => {
     if (btcQty === 0 && usdcQty === 0 && brlQty === 0) return null
     const b = btcHist.get(date)
-    const u = usdcHist.get(date)
-    if ((btcQty > 0 && b === undefined) || (usdcQty > 0 && u === undefined)) return null
-    return btcQty * (b ?? 0) + usdcQty * (u ?? 0) + brlQty
+    const fx = fxHist.get(date)
+    if ((btcQty > 0 && b === undefined) || (brlQty > 0 && fx === undefined)) return null
+    // USDC estimado a US$ 1: é a régua. O preço atual continua cotado; um
+    // depeg passado não aparece no estimado, em troca de não pedir uma
+    // terceira série à CoinGecko sem chave.
+    return btcQty * (b ?? 0) + usdcQty + (fx ? brlQty / fx : 0)
   }
 
   const points: ChartPoint[] = []

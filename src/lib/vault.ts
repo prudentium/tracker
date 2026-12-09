@@ -174,13 +174,15 @@ function validTxHistory(x: unknown): BtcHistoryCache | undefined {
  */
 function validTxPrices(x: unknown): Asset['txPrices'] {
   if (!Array.isArray(x)) return undefined
-  const out: { txid: string; brl: number }[] = []
+  const out: { txid: string; brl?: number; usd?: number }[] = []
   const seen = new Set<string>()
   for (const c of x.slice(0, 20_000)) {
     if (!isRecord(c) || typeof c.txid !== 'string' || !/^[0-9a-f]{64}$/.test(c.txid)) continue
-    if (!num(c.brl, 1e12) || c.brl <= 0 || seen.has(c.txid)) continue
+    const brl = num(c.brl, 1e12) && c.brl > 0 ? c.brl : undefined
+    const usd = num(c.usd, 1e12) && c.usd > 0 ? c.usd : undefined
+    if ((brl === undefined && usd === undefined) || seen.has(c.txid)) continue
     seen.add(c.txid)
-    out.push({ txid: c.txid, brl: c.brl })
+    out.push({ txid: c.txid, ...(brl !== undefined && { brl }), ...(usd !== undefined && { usd }) })
   }
   return out.length ? out : undefined
 }
@@ -189,6 +191,7 @@ function validAsset(x: unknown): Asset {
   if (!isRecord(x)) return invalid()
   if (!str(x.id, 200) || !x.id || !KINDS.includes(x.kind as string) || !str(x.label, 500)) return invalid()
   if (!num(x.quantity, 1e15) || !num(x.avgPriceBrl, 1e12)) return invalid()
+  if (x.avgPriceUsd !== undefined && (!num(x.avgPriceUsd, 1e12) || x.avgPriceUsd <= 0)) return invalid()
   if (x.source !== undefined && !str(x.source, 2000)) return invalid()
   if (x.scriptType !== undefined && !SCRIPTS.includes(x.scriptType as string)) return invalid()
   if (x.inEquivalent !== undefined && typeof x.inEquivalent !== 'boolean') return invalid()
@@ -202,6 +205,7 @@ function validAsset(x: unknown): Asset {
     scriptType: x.scriptType as Asset['scriptType'],
     quantity: x.quantity,
     avgPriceBrl: x.avgPriceBrl,
+    avgPriceUsd: x.avgPriceUsd as number | undefined,
     inEquivalent: x.inEquivalent as boolean | undefined,
     updatedAt: timestamp(x.updatedAt),
     error: x.error as string | undefined,
@@ -247,11 +251,13 @@ function validHistory(x: unknown): PriceHistory | undefined {
     }
     return out
   }
-  // A série BTC acumula anos no cache; a de USDC continua curta.
-  const btcBrl = series(x.btcBrl, 5000)
-  const usdcBrl = series(x.usdcBrl)
+  // As séries acumulam anos no cache. Cofre de antes da moeda única não tem
+  // btcUsd: abre com ela vazia e a próxima atualização busca.
+  const btcBrl = series(x.btcBrl ?? [], 5000)
+  const btcUsd = series(x.btcUsd ?? [], 5000)
+  const usdcBrl = series(x.usdcBrl, 5000)
   const fetchedAt = timestamp(x.fetchedAt)
-  return btcBrl && usdcBrl && fetchedAt ? { fetchedAt, btcBrl, usdcBrl } : undefined
+  return btcBrl && btcUsd && usdcBrl && fetchedAt ? { fetchedAt, btcBrl, btcUsd, usdcBrl } : undefined
 }
 
 /**
