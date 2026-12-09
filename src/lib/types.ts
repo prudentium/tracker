@@ -76,6 +76,11 @@ export interface Asset {
   scanCache?: BtcScanCache
   /** Movimentos BTC em cache (inválido é descartado e refeito). */
   txHistory?: BtcHistoryCache
+  /**
+   * Preço pago por BTC corrigido à mão, por txid da entrada. Fora do cache
+   * de histórico de propósito: refazer o cache nunca apaga correção.
+   */
+  txPrices?: { txid: string; brl: number }[]
 }
 
 export interface PricePair {

@@ -13,6 +13,7 @@ import Chart from './Chart'
 import AssetList from './AssetList'
 import AssetForm from './AssetForm'
 import DataActions from './DataActions'
+import PnlSheet from './PnlSheet'
 
 interface Props {
   data: VaultData
@@ -29,6 +30,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const abort = useRef<AbortController | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [editing, setEditing] = useState<Asset | 'new' | null>(null)
+  const [pnlId, setPnlId] = useState<string | null>(null)
   const dataRef = useRef(data)
   dataRef.current = data
   const alive = useRef(true)
@@ -40,7 +42,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   }, [])
 
   const hidden = data.settings.hideBalances
-  const vals = useMemo(() => data.assets.map((a) => valueAsset(a, data.prices)), [data.assets, data.prices])
+  const vals = useMemo(() => data.assets.map((a) => valueAsset(a, data.prices, data.history)), [data.assets, data.prices, data.history])
   const total = useMemo(() => totals(vals), [vals])
   const series = useMemo(() => buildSeries(data), [data])
 
@@ -231,6 +233,21 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
           onSave={saveAsset}
           onDelete={deleteAsset}
           onClose={() => setEditing(null)}
+          onShowPnl={(a) => {
+            setEditing(null)
+            setPnlId(a.id)
+          }}
+        />
+      )}
+      {pnlId && data.assets.some((a) => a.id === pnlId) && (
+        <PnlSheet
+          asset={data.assets.find((a) => a.id === pnlId) as Asset}
+          history={data.history}
+          hidden={hidden}
+          onPrices={(txPrices) =>
+            onChange({ ...dataRef.current, assets: dataRef.current.assets.map((a) => (a.id === pnlId ? { ...a, txPrices } : a)) })
+          }
+          onClose={() => setPnlId(null)}
         />
       )}
     </div>

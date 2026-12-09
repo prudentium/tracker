@@ -18,8 +18,8 @@ export async function fetchPrices(signal?: AbortSignal): Promise<Prices> {
   }
 }
 
-async function dailyBrl(id: string, signal?: AbortSignal): Promise<[string, number][]> {
-  const res = await fetch(`${CG}/coins/${id}/market_chart?vs_currency=brl&days=90&interval=daily`, {
+async function dailyBrl(id: string, days: number, signal?: AbortSignal): Promise<[string, number][]> {
+  const res = await fetch(`${CG}/coins/${id}/market_chart?vs_currency=brl&days=${days}&interval=daily`, {
     signal: withTimeout(signal, 15_000),
   })
   if (!res.ok) throw new Error(`CoinGecko respondeu ${res.status}`)
@@ -29,8 +29,17 @@ async function dailyBrl(id: string, signal?: AbortSignal): Promise<[string, numb
   return [...byDay.entries()]
 }
 
-/** Histórico de 90 dias (BRL) para estimar o patrimônio nos dias sem registro. */
-export async function fetchHistory(signal?: AbortSignal): Promise<PriceHistory> {
-  const [btcBrl, usdcBrl] = await Promise.all([dailyBrl('bitcoin', signal), dailyBrl('usd-coin', signal)])
+/**
+ * Séries diárias amplas em BRL, numa consulta por moeda: BTC de 365 dias (o
+ * teto da CoinGecko sem chave; o mempool.space não cota BRL) e USDC de 90.
+ * Nunca se pergunta o preço de uma data específica, que entregaria os dias
+ * de compra; o casamento é local. Pontos BTC já em cache são mantidos, então
+ * a série só cresce com o tempo em vez de perder o passado a cada ano.
+ */
+export async function fetchHistory(signal?: AbortSignal, previous?: PriceHistory): Promise<PriceHistory> {
+  const [fresh, usdcBrl] = await Promise.all([dailyBrl('bitcoin', 365, signal), dailyBrl('usd-coin', 90, signal)])
+  const byDay = new Map(previous?.btcBrl ?? [])
+  for (const [day, price] of fresh) byDay.set(day, price)
+  const btcBrl = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-4000)
   return { fetchedAt: new Date().toISOString(), btcBrl, usdcBrl }
 }

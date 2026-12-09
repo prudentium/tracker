@@ -51,8 +51,11 @@ export default function AssetList({ vals, totalBrl, hasPrices, hidden, onSelect 
                   {/* Sem preços ainda, L/P leria como perda de 100%. */}
                   {hasPrices && v.costBrl > 0 ? (
                     <span className={tone}>
-                      {h(signedBrl(v.pnlBrl))} ({fmtPct(v.pnlPct)})
+                      {h(signedBrl(v.pnlBrl))} ({fmtPct(v.pnlPct)}){v.pnlEstimated ? ' est.' : ''}
+                      {v.unpricedSats > 0 && <span className="text-muted"> · parte sem preço</span>}
                     </span>
+                  ) : hasPrices && v.unpricedSats > 0 ? (
+                    <span className="text-muted">L/P sem preço</span>
                   ) : hasPrices ? (
                     <span className="text-muted">{fmtPct(share).replace('+', '')} do total</span>
                   ) : (

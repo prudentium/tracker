@@ -14,7 +14,7 @@ const cell = (v: string | number) => {
 }
 
 export function buildCsv(data: VaultData): string {
-  const vals = data.assets.map((a) => valueAsset(a, data.prices))
+  const vals = data.assets.map((a) => valueAsset(a, data.prices, data.history))
   // Sem a origem dos ativos: xpub, descriptor e endereço não vão para um
   // arquivo em texto puro que pode acabar num e-mail ou planilha na nuvem.
   const header = [
@@ -26,7 +26,7 @@ export function buildCsv(data: VaultData): string {
     KIND_INFO[v.asset.kind].name,
     num(v.asset.quantity, 8),
     KIND_INFO[v.asset.kind].unit,
-    num(v.asset.avgPriceBrl),
+    num(v.avgPriceBrl),
     num(v.costBrl),
     num(v.valueBrl),
     num(v.valueUsd),
