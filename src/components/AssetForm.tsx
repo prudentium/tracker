@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { Check } from 'lucide-react'
+import { Calendar, Check } from 'lucide-react'
 import { isEvmAddress } from '../lib/base'
 import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
 import { fmtBrl, fmtQty, parseNumber, toLocalDate } from '../lib/format'
@@ -68,16 +68,31 @@ function DepixDate({
   today: string
 }) {
   return (
-    <label className="flex flex-col gap-1.5">
+    <label className="flex min-w-0 flex-col gap-1.5">
       <span className="text-sm text-muted">{label}</span>
-      <input
-        type="date"
-        autoComplete="off"
-        max={today}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="field w-full bg-background"
-      />
+      {/* Vazio, o campo de data do iOS não mostra texto nenhum: era um
+          retângulo preto sem dizer que dá para tocar. O rótulo e o
+          calendário ficam por cima sem receber toque, então tocar em
+          qualquer ponto abre o seletor nativo do próprio campo. */}
+      <span className="relative block w-full min-w-0">
+        <input
+          type="date"
+          autoComplete="off"
+          max={today}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="field block w-full max-w-full min-w-0 bg-background"
+        />
+        {!value && (
+          <span aria-hidden className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-muted">
+            Escolher o dia
+          </span>
+        )}
+        <Calendar
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 right-4 my-auto size-[18px] text-muted"
+        />
+      </span>
       <span className="text-xs leading-relaxed text-muted">
         {!cost
           ? '1 DePix é R$ 1. O app acha o câmbio desse dia no que já guardou, sem consultar ninguém.'
