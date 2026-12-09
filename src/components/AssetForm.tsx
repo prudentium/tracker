@@ -1,9 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { Check } from 'lucide-react'
 import { isEvmAddress } from '../lib/base'
 import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
 import { fmtQty, parseNumber } from '../lib/format'
 import { KIND_INFO, findDuplicateSource } from '../lib/portfolio'
 import type { Asset, AssetKind, ScriptType } from '../lib/types'
+import AssetIcon from './AssetIcon'
 import Modal from './Modal'
 
 interface Props {
@@ -103,21 +105,28 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose, 
   return (
     <Modal title={initial ? 'Editar ativo' : 'Novo ativo'} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4">
-        <label className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Tipo</span>
-          <select
-            value={kind}
-            disabled={!!initial}
-            onChange={(e) => setKind(e.target.value as AssetKind)}
-            className={input}
-          >
-            {KINDS.map((k) => (
-              <option key={k} value={k}>
-                {KIND_INFO[k].name}
-              </option>
+          {/* Lista com o disco de cada moeda: é onde o ícone mais ajuda a
+              escolher certo. Editando, o tipo não muda, então só ele. */}
+          <div role="radiogroup" aria-label="Tipo" className="flex flex-col divide-y divide-border overflow-hidden rounded-xl bg-surface-2">
+            {(initial ? [kind] : KINDS).map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={kind === k}
+                disabled={!!initial}
+                onClick={() => setKind(k)}
+                className="flex min-h-12 items-center gap-3 px-3 text-left text-[17px] active:bg-border/40"
+              >
+                <AssetIcon kind={k} size={32} />
+                <span className="flex-1">{KIND_INFO[k].name}</span>
+                {kind === k && <Check className="size-5 text-primary" aria-hidden />}
+              </button>
             ))}
-          </select>
-        </label>
+          </div>
+        </div>
 
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Nome</span>

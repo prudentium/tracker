@@ -2,6 +2,7 @@ import { AlertCircle, ChevronRight } from 'lucide-react'
 import { HIDDEN, fmtBrl, fmtPct, fmtQty, fmtSats, relativeTime, signedBrl } from '../lib/format'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { Asset } from '../lib/types'
+import AssetIcon from './AssetIcon'
 
 interface Props {
   vals: AssetValuation[]
@@ -39,8 +40,9 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
             <button
               type="button"
               onClick={() => onSelect(v.asset)}
-              className="flex min-h-16 w-full items-center gap-2 px-4 py-2.5 text-left active:bg-surface-2"
+              className="flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-left active:bg-surface-2"
             >
+              <AssetIcon kind={v.asset.kind} />
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex items-center gap-1.5 text-[17px] font-medium">
                   <span className="truncate">{v.asset.label}</span>
@@ -52,7 +54,7 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
                 </span>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-0.5">
-                <span className="tabular font-medium">{h(fmtBrl(v.valueBrl))}</span>
+                <span className="tabular text-[17px] font-medium">{h(fmtBrl(v.valueBrl))}</span>
                 {/* Oculto: nem percentual nem a cor do sinal. Sem preços, L/P
                     leria como perda de 100%. */}
                 {!hidden && hasPrices && v.costBrl > 0 && (

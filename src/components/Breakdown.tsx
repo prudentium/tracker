@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, ChevronRight } from 'lucide-react'
 import { HIDDEN, fmtBrl, fmtSats, fmtUsd } from '../lib/format'
 import { breakdown, type AssetValuation } from '../lib/portfolio'
+import AssetIcon from './AssetIcon'
 import Modal from './Modal'
 
 interface Props {
@@ -43,13 +44,13 @@ export default function Breakdown({ vals, hidden, onToggle }: Props) {
         {!hidden && total > 0 && (
           <>
             <span className="bg-primary" style={{ width: `${btcShare}%` }} />
-            <span className="flex-1 bg-[#64d2ff]" />
+            <span className="flex-1 bg-[#2775ca]" />
           </>
         )}
       </div>
       <div className="grid grid-cols-2 divide-x divide-border">
         <Stat title="Bitcoin" dot="bg-primary" value={h(fmtSats(b.btc.sats))} sub={h(fmtBrl(b.btc.brl))} />
-        <Stat title="Dólar e real" dot="bg-[#64d2ff]" value={h(fmtUsd(b.fiat.usd))} sub={h(fmtBrl(b.fiat.brl))} />
+        <Stat title="Dólar e real" dot="bg-[#2775ca]" value={h(fmtUsd(b.fiat.usd))} sub={h(fmtBrl(b.fiat.brl))} />
       </div>
       <button
         type="button"
@@ -72,10 +73,11 @@ export default function Breakdown({ vals, hidden, onToggle }: Props) {
                   type="button"
                   aria-pressed={on}
                   onClick={() => onToggle(v.asset.id)}
-                  className={`glass flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[15px] font-medium motion-safe:transition-transform motion-safe:active:scale-95 ${
+                  className={`glass flex min-h-11 items-center gap-1.5 rounded-full py-1 pr-4 pl-1.5 text-[15px] font-medium motion-safe:transition-transform motion-safe:active:scale-95 ${
                     on ? 'text-primary' : 'text-muted opacity-60'
                   }`}
                 >
+                  <AssetIcon kind={v.asset.kind} size={24} />
                   {on && <Check className="size-4" aria-hidden />}
                   {v.asset.label}
                 </button>
