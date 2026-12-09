@@ -103,10 +103,9 @@ button:not(:disabled):active {
 /*
  * O vidro do cabeçalho é uma camada separada, atrás do título e dos ícones,
  * e só liga com conteúdo rolado embaixo (ou com o progresso de atualização
- * aberto sobre ele). Ligado desde o topo, o desfoque de 22px alcançava o
- * conteúdo logo abaixo da borda — o conteúdo começa exatamente onde o
- * cabeçalho termina — e espalhava um halo cinza por ele sem nada ter rolado.
- * No topo é transparente e sem filtro, como a barra de navegação do iOS;
+ * aberto sobre ele). Antes o desfoque ficava ligado desde o topo, no próprio
+ * elemento do cabeçalho, e o título e os ícones apareciam com halo sem nada
+ * ter rolado. No topo é transparente e sem filtro, como no iOS;
  * título e ícones nunca estão dentro do elemento filtrado. O tingimento
  * um pouco mais fechado que o original mantém os dois legíveis quando
  * texto claro rola por baixo.
