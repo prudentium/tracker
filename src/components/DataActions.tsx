@@ -63,7 +63,7 @@ export default function DataActions({ data, session, onReplace, onChangePassword
         texto puro, mas não inclui endereços, xpubs nem descriptors.
       </p>
       <p className="text-xs leading-relaxed text-muted">
-        Privacidade: os saldos são consultados no mempool.space (ou no blockstream.info) e num
+        Privacidade: os saldos e o histórico de movimentos BTC são consultados no mempool.space (ou no blockstream.info) e num
         RPC público da Base, direto deste aparelho. Esses servidores veem o seu IP e podem
         ligar entre si os endereços consultados. O xpub em si nunca sai daqui: os endereços são
         derivados no aparelho.

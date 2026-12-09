@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   addressInSource,
+  chainPageCursor,
+  classifyTx,
+  mergeTxEvents,
+  needsHistoryFetch,
   fetchBtcBalance,
   looksLikeSecret,
   needsFullScan,
@@ -11,6 +15,7 @@ import {
   scanDone,
   usableScanCache,
   type ChainScanPlan,
+  type EsploraTx,
 } from './btc'
 
 // Vetores públicos dos BIPs, nunca chaves de ninguém.
@@ -172,6 +177,61 @@ describe('btc: varredura com cache', () => {
       name: 'AbortError',
     })
     expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('btc: histórico', () => {
+  const wallet = new Map([['bc1qminha', '0/0'], ['bc1qtroco', '1/0']])
+  const tx = (vin: [string, number][], vout: [string, number][], extra: Partial<EsploraTx> = {}): EsploraTx => ({
+    txid: 'a'.repeat(64),
+    vin: vin.map(([a, value]) => ({ prevout: { scriptpubkey_address: a, value } })),
+    vout: vout.map(([a, value]) => ({ scriptpubkey_address: a, value })),
+    status: { confirmed: true, block_height: 900_000, block_time: 1_700_000_000 },
+    ...extra,
+  })
+
+  it('classifica recebimento, envio com troco, consolidação e mistura', () => {
+    expect(classifyTx(tx([['fora', 10_100]], [['bc1qminha', 10_000]]), wallet)).toMatchObject({ kind: 'receive', netSats: 10_000, feeSats: 100 })
+    expect(classifyTx(tx([['bc1qminha', 10_000]], [['fora', 6_000], ['bc1qtroco', 3_900]]), wallet)).toMatchObject({ kind: 'send', netSats: -6_100, inSats: 3_900, refs: ['0/0', '1/0'] })
+    expect(classifyTx(tx([['bc1qminha', 10_000], ['bc1qtroco', 5_000]], [['bc1qminha', 14_800]]), wallet)).toMatchObject({ kind: 'self', netSats: -200 })
+    expect(classifyTx(tx([['bc1qminha', 10_000], ['fora', 10_000]], [['bc1qtroco', 9_900], ['outra', 9_900]]), wallet)).toMatchObject({ kind: 'mixed', netSats: -100 })
+    expect(classifyTx(tx([['fora', 10_000]], [['outra', 9_900]]), wallet)).toBeUndefined()
+  })
+
+  it('sem confirmação fica sem hora, e paginação só continua com página cheia', () => {
+    const pending = tx([['fora', 10_000]], [['bc1qminha', 9_900]], { status: { confirmed: false } })
+    expect(classifyTx(pending, wallet)).toMatchObject({ confirmed: false, time: undefined })
+    const page = Array.from({ length: 25 }, (_, i) => ({ ...tx([], []), txid: String(i).padStart(64, '0') }))
+    expect(chainPageCursor(page)).toBe(page[24].txid)
+    expect(chainPageCursor(page.slice(0, 24))).toBeUndefined()
+  })
+
+  it('pula endereço sem mudança, mas mempool e varredura completa sempre consultam', () => {
+    expect(needsHistoryFetch({ chain: 3, mempool: 0 }, 3, 0, false)).toBe(false)
+    expect(needsHistoryFetch({ chain: 3, mempool: 0 }, 4, 0, false)).toBe(true)
+    expect(needsHistoryFetch({ chain: 3, mempool: 1 }, 3, 1, false)).toBe(true)
+    expect(needsHistoryFetch({ chain: 3, mempool: 0 }, 3, 0, true)).toBe(true)
+    expect(needsHistoryFetch(undefined, 0, 0, false)).toBe(true)
+  })
+
+  it('reconsulta apaga RBF do cache sem tocar no resto, sem duplicar txid', () => {
+    const event = (txid: string, refs: string[]) => ({ txid, kind: 'receive' as const, netSats: 1, inSats: 1, outSats: 0, feeSats: 0, confirmed: true, refs })
+    const merged = mergeTxEvents([event('a'.repeat(64), ['0/0']), event('b'.repeat(64), ['0/1'])], new Set(['0/0']), [event('c'.repeat(64), ['0/0', '1/0'])])
+    expect(merged.map((e) => e.txid[0]).sort()).toEqual(['b', 'c'])
+  })
+
+  it('busca o histórico uma vez e pula o endereço que não mudou', async () => {
+    const addr = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'
+    const stats = { chain_stats: { funded_txo_sum: 10_000, spent_txo_sum: 0, tx_count: 1 }, mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0, tx_count: 0 } }
+    const movement = { ...tx([['fora', 10_100]], [[addr, 10_000]]) }
+    const fetchMock = vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (url.endsWith('/txs') ? [movement] : stats) }))
+    vi.stubGlobal('fetch', fetchMock)
+    const first = await fetchBtcBalance(addr)
+    expect(first.txHistory?.events).toHaveLength(1)
+    const second = await fetchBtcBalance(addr, undefined, { history: first.txHistory })
+    expect(second.txHistory?.events).toHaveLength(1)
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/txs'))).toHaveLength(1)
     vi.unstubAllGlobals()
   })
 })

@@ -146,3 +146,18 @@ describe('senha e upgrade', () => {
     expect((await unlockBlob('senha de teste longa', stored)).data.assets).toHaveLength(1)
   }, 60_000)
 })
+
+describe('normalize: histórico BTC', () => {
+  const history = {
+    source: 'xpub-falsa', script: 'wpkh',
+    counts: [{ ref: '0/0', chain: 1, mempool: 0 }],
+    events: [{ txid: 'a'.repeat(64), kind: 'receive', netSats: 10_000, inSats: 10_000, outSats: 0, feeSats: 100, confirmed: true, blockHeight: 900_000, time: 1_700_000_000, refs: ['0/0'] }],
+  }
+  const btc = (txHistory: unknown) => vault({ assets: [{ ...asset, kind: 'btc-onchain', source: 'xpub-falsa', txHistory }] })
+  it('aceita histórico válido e descarta o torto sem trancar o cofre', () => {
+    expect(normalize(btc(history)).assets[0].txHistory?.events).toHaveLength(1)
+    expect(normalize(btc({ ...history, events: [{ ...history.events[0], netSats: 1 }] })).assets[0].txHistory).toBeUndefined()
+    expect(normalize(btc({ ...history, events: [{ ...history.events[0], refs: ['bc1qendereco'] }] })).assets[0].txHistory).toBeUndefined()
+    expect(normalize(btc({ ...history, counts: [{ ref: '0/0', chain: -1, mempool: 0 }] })).assets[0].txHistory).toBeUndefined()
+  })
+})
