@@ -130,7 +130,8 @@ export async function refreshAll(data: VaultData): Promise<RefreshResult> {
   }
 
   let snapshots = data.snapshots
-  if (pricesRes) {
+  // Só registra o dia se preços e saldos vieram sem erro.
+  if (pricesRes && errors.length === 0) {
     const t = totals(assets.map((a) => valueAsset(a, pricesRes)))
     snapshots = upsertSnapshot(snapshots, { date: today, brl: t.brl, usd: t.usd, sats: Math.round(t.sats) })
   }

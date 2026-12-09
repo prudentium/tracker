@@ -3,14 +3,14 @@ import { Lock, Upload } from 'lucide-react'
 import { createSession, type CryptoSession } from '../lib/crypto'
 import { emptyVault, type VaultData } from '../lib/types'
 import { downloadFile, stamp } from '../lib/export'
-import { readRaw, readStoredBlob, saveVault, unlockBlob, vaultState, wipeVault } from '../lib/vault'
+import { readRaw, readStoredBlob, saveVault, unlockBlob, upgradeVault, vaultState, wipeVault } from '../lib/vault'
 import RestoreDialog from './RestoreDialog'
 
 interface Props {
   onUnlock: (s: CryptoSession, d: VaultData) => void
 }
 
-const MIN_LENGTH = 8
+const MIN_LENGTH = 12
 
 export default function Login({ onUnlock }: Props) {
   const [state, setState] = useState(vaultState)
@@ -35,7 +35,7 @@ export default function Login({ onUnlock }: Props) {
         const blob = readStoredBlob()
         if (!blob) throw new Error('Cofre não encontrado.')
         const { session, data } = await unlockBlob(password, blob)
-        onUnlock(session, data)
+        onUnlock(await upgradeVault(password, session, data), data)
       } else {
         if (vaultState() !== 'empty') throw new Error('Já existem dados neste aparelho. Recarregue o app.')
         const session = await createSession(password)
