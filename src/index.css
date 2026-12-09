@@ -100,14 +100,34 @@ button:not(:disabled):active {
     inset 0 -1px 0 rgb(255 255 255 / 0.05),
     0 12px 32px rgb(0 0 0 / 0.45);
 }
+/*
+ * O vidro do cabeçalho é uma camada separada, atrás do título e dos ícones,
+ * e só liga com conteúdo rolado embaixo (ou com o progresso de atualização
+ * aberto sobre ele). Ligado desde o topo, o desfoque de 22px alcançava o
+ * conteúdo logo abaixo da borda — o conteúdo começa exatamente onde o
+ * cabeçalho termina — e espalhava um halo cinza por ele sem nada ter rolado.
+ * No topo é transparente e sem filtro, como a barra de navegação do iOS;
+ * título e ícones nunca estão dentro do elemento filtrado. O tingimento
+ * um pouco mais fechado que o original mantém os dois legíveis quando
+ * texto claro rola por baixo.
+ */
 .glass-bar {
-  background: rgb(0 0 0 / 0.42);
+  pointer-events: none;
+  transition: background-color 0.18s ease-out;
+}
+.glass-bar-on {
+  background: rgb(0 0 0 / 0.55);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   backdrop-filter: blur(22px) saturate(180%);
 }
+@media (prefers-reduced-motion: reduce) {
+  .glass-bar {
+    transition: none;
+  }
+}
 @media (prefers-reduced-transparency: reduce) {
   .glass,
-  .glass-bar {
+  .glass-bar-on {
     background: #1c1c1e;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
