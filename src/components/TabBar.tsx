@@ -14,7 +14,7 @@ interface Props {
 }
 
 /**
- * Barra de abas embaixo, translúcida, acima da área segura do iPhone.
+ * Pílula flutuante de vidro sobre a rolagem, no espírito do iOS atual; o conteúdo passa por baixo, senão não há desfoque para ver.
  * As folhas são <dialog> (camada superior do navegador), então ficam acima
  * dela sem z-index. Trocar de aba não desliza: no iOS, aba troca e pronto.
  */
@@ -31,9 +31,15 @@ export default function TabBar({ tab, onTab }: Props) {
   return (
     <nav
       aria-label="Seções"
-      className="shrink-0 border-t border-border/60 bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur"
+      className="glass absolute inset-x-4 bottom-[calc(env(safe-area-inset-bottom)/2+10px)] z-20 mx-auto max-w-md rounded-full p-1.5"
     >
-      <div role="tablist" aria-label="Seções" onKeyDown={onKeyDown} className="mx-auto grid w-full max-w-xl grid-cols-3 px-2">
+      <div role="tablist" aria-label="Seções" onKeyDown={onKeyDown} className="relative grid grid-cols-3">
+        {/* Pílula da aba ativa deslizando, como no iOS; some no movimento reduzido. */}
+        <span
+          aria-hidden
+          className="absolute inset-y-0 w-1/3 rounded-full bg-white/12 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]"
+          style={{ transform: `translateX(${TABS.findIndex((t) => t.id === tab) * 100}%)` }}
+        />
         {TABS.map(({ id, label, Icon }) => {
           const active = tab === id
           return (
@@ -46,7 +52,7 @@ export default function TabBar({ tab, onTab }: Props) {
               aria-controls={`painel-${id}`}
               tabIndex={active ? 0 : -1}
               onClick={() => onTab(id)}
-              className={`flex min-h-14 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 ${active ? 'text-primary' : 'text-muted'}`}
+              className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-full ${active ? 'text-primary' : 'text-muted'}`}
             >
               <Icon className="size-6" aria-hidden strokeWidth={active ? 2.2 : 1.8} />
               <span className="text-[11px] leading-tight font-medium">{label}</span>

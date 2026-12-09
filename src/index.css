@@ -67,3 +67,49 @@ button:not(:disabled):active {
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/*
+ * Casca do app. No PWA instalado do iOS (viewport-fit=cover +
+ * black-translucent), 100dvh vem uma barra de estado mais curto que a tela
+ * e sobra uma faixa preta embaixo; 100vh é a tela inteira. Na aba do
+ * navegador é o contrário, dvh é o visível. Por isso a troca só no
+ * standalone.
+ */
+.app-shell {
+  height: 100dvh;
+}
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .app-shell {
+    height: 100vh;
+  }
+}
+
+/*
+ * Vidro: a web não tem o material da Apple, isto é a aproximação honesta —
+ * conteúdo rolando por baixo, desfoque com saturação, borda especular fina
+ * e brilho interno no topo. Sem conteúdo embaixo não há blur para ver, por
+ * isso cabeçalho e barra flutuam sobre a rolagem.
+ */
+.glass {
+  background: rgb(28 28 30 / 0.52);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    inset 0 -1px 0 rgb(255 255 255 / 0.05),
+    0 12px 32px rgb(0 0 0 / 0.45);
+}
+.glass-bar {
+  background: rgb(0 0 0 / 0.42);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-bar {
+    background: #1c1c1e;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
