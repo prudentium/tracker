@@ -7,8 +7,6 @@ interface Props {
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>
 }
 
-const input = 'h-12 rounded-xl border border-border bg-background px-4 outline-none focus:border-primary'
-
 /** Troca a senha do cofre neste aparelho, sem apagar nem redigitar nada. */
 export default function ChangePasswordDialog({ onClose, onChangePassword }: Props) {
   const [current, setCurrent] = useState('')
@@ -46,7 +44,7 @@ export default function ChangePasswordDialog({ onClose, onChangePassword }: Prop
             autoFocus
             value={current}
             onChange={(e) => setCurrent(e.target.value)}
-            className={input}
+            className="field bg-background"
           />
         </label>
         <label className="flex flex-col gap-1.5">
@@ -57,7 +55,7 @@ export default function ChangePasswordDialog({ onClose, onChangePassword }: Prop
             autoComplete="new-password"
             value={next}
             onChange={(e) => setNext(e.target.value)}
-            className={input}
+            className="field bg-background"
           />
         </label>
         <label className="flex flex-col gap-1.5">
@@ -67,7 +65,7 @@ export default function ChangePasswordDialog({ onClose, onChangePassword }: Prop
             autoComplete="new-password"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
-            className={input}
+            className="field bg-background"
           />
         </label>
         <p className="text-xs leading-relaxed text-muted">

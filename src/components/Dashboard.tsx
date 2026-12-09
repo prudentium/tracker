@@ -132,7 +132,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   useEffect(() => {
     const age = data.prices ? Date.now() - new Date(data.prices.updatedAt).getTime() : Infinity
     if (!data.settings.manualRefreshOnly && age > 10 * 60_000) refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   function saveAsset(asset: Asset) {
@@ -237,7 +236,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
 
               <Summary total={total} equivalentSats={b.equivalentSats} pricesAt={data.prices?.updatedAt} hidden={hidden} />
 
-
               {errors.length > 0 && (
                 <ul role="alert" className="flex flex-col gap-1 rounded-xl border border-loss/30 bg-loss/10 p-3 text-sm text-loss">
                   {errors.map((e) => (
@@ -255,13 +253,19 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                   <h2 id="assets-title" className="px-1 text-sm font-semibold text-muted">
                     Ativos
                   </h2>
+                  {/* Círculo de vidro no cabeçalho da seção, como os botões
+                      das barras do iOS: 44px de toque, + laranja. Não um
+                      botão flutuante laranja grande — competiria com a
+                      pílula de abas, taparia a lista e um disco laranja
+                      cheio já significa Bitcoin neste app. Adicionar é
+                      raro; não precisa ser o maior objeto da tela. */}
                   <button
                     type="button"
                     onClick={() => setEditing('new')}
-                    className="flex h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-primary"
+                    aria-label="Adicionar ativo"
+                    className="glass grid size-11 shrink-0 place-items-center rounded-full text-primary motion-safe:transition-transform motion-safe:active:scale-95"
                   >
-                    <Plus className="size-4" aria-hidden />
-                    Adicionar
+                    <Plus className="size-5" strokeWidth={2.5} aria-hidden />
                   </button>
                 </div>
                 <AssetList vals={vals} hasPrices={!!data.prices} hidden={hidden} onSelect={setEditing} />
@@ -345,6 +349,9 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     </div>
   )
 }
+// Ícone na cor do título, não cinza: traço fino cinza sobre preto lê como
+// fosco, ainda mais em captura comprimida. É contraste, não desfoque —
+// nenhum filtro toca o cabeçalho no topo (ver .glass-bar).
 function IconButton({
   label,
   onClick,
@@ -363,7 +370,7 @@ function IconButton({
       disabled={disabled}
       aria-label={label}
       title={label}
-      className="grid size-11 place-items-center rounded-xl text-muted hover:text-foreground disabled:opacity-50"
+      className="grid size-11 place-items-center rounded-xl text-foreground disabled:opacity-50"
     >
       {children}
     </button>

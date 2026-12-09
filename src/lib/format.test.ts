@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtPct, parseNumber, toLocalDate } from './format'
+import { fmtPct, fmtPctShort, parseNumber, signedBrlShort, toLocalDate } from './format'
 
 describe('parseNumber', () => {
   it('lê pt-BR e en com milhar e decimal', () => {
@@ -36,6 +36,14 @@ describe('parseNumber', () => {
 describe('format', () => {
   it('toLocalDate usa o dia local, não UTC', () => {
     expect(toLocalDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
+  })
+
+  it('L/P curto de lista não tem centavos nem casa extra', () => {
+    // Valores inventados, só para o formato.
+    expect(signedBrlShort(1234.56)).toBe('+R$\u00a01.235')
+    expect(signedBrlShort(-1234.56)).toBe('-R$\u00a01.235')
+    expect(fmtPctShort(0.1234)).toBe('+12,3%')
+    expect(fmtPctShort(NaN)).toBe('—')
   })
 
   it('fmtPct não mostra NaN', () => {

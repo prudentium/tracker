@@ -72,7 +72,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
                 }}
                 placeholder="Ex.: 1000000"
                 aria-label="Meta em sats"
-                className="h-12 min-w-0 flex-1 rounded-xl border border-border bg-background px-4 outline-none focus:border-primary"
+                className="field min-w-0 flex-1 bg-background"
               />
               <button type="button" onClick={save} className="h-12 rounded-xl bg-primary px-4 font-medium text-primary-foreground">
                 Salvar

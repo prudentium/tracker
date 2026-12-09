@@ -27,8 +27,6 @@ const SCRIPTS: { value: ScriptType; label: string }[] = [
   { value: 'tr', label: 'Taproot (bc1p…)' },
 ]
 
-const input = 'h-12 w-full rounded-xl border border-border bg-background px-4 outline-none focus:border-primary'
-
 export default function AssetForm({ initial, assets, onSave, onDelete, onClose, onShowPnl }: Props) {
   const [kind, setKind] = useState<AssetKind>(initial?.kind ?? 'btc-onchain')
   const [label, setLabel] = useState(initial?.label ?? '')
@@ -130,7 +128,7 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose, 
 
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Nome</span>
-          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={info.name} maxLength={40} className={input} />
+          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={info.name} maxLength={40} className="field w-full bg-background" />
         </label>
 
         {info.auto ? (
@@ -143,8 +141,7 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose, 
               spellCheck={false}
               autoCapitalize="off"
               autoCorrect="off"
-              className="w-full rounded-xl border border-border bg-background p-3 font-mono text-sm outline-none focus:border-primary"
-              style={{ fontSize: 16 }}
+              className="w-full rounded-xl border border-border bg-background p-3 font-mono outline-none focus:border-primary"
             />
             <span className="text-xs leading-relaxed text-muted">
               Apenas dados públicos. Nunca informe seed, chave privada ou blinding key.
@@ -153,14 +150,14 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose, 
         ) : (
           <label className="flex flex-col gap-1.5">
             <span className="text-sm text-muted">Quantidade ({info.unit})</span>
-            <input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0,00" className={input} />
+            <input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0,00" className="field w-full bg-background" />
           </label>
         )}
 
         {isXpub && (
           <label className="flex flex-col gap-1.5">
             <span className="text-sm text-muted">Tipo de endereço</span>
-            <select value={scriptType} onChange={(e) => setScriptType(e.target.value as ScriptType)} className={input}>
+            <select value={scriptType} onChange={(e) => setScriptType(e.target.value as ScriptType)} className="field w-full bg-background">
               {SCRIPTS.map((s) => (
                 <option key={s.value} value={s.value}>
                   {s.label}
@@ -185,7 +182,7 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose, 
 
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Preço médio pago por {info.unit} (R$)</span>
-          <input inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" className={input} />
+          <input inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" className="field w-full bg-background" />
           {kind === 'btc-onchain' && (
             <span className="text-xs leading-relaxed text-muted">
               Se preencher, este preço médio vence o histórico automático de entradas.
