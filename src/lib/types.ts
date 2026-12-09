@@ -69,8 +69,8 @@ export interface Asset {
   /** Preço médio pago por unidade, em USD (a régua do app). */
   avgPriceUsd?: number
   /**
-   * Dia da compra do DePix (YYYY-MM-DD), quando o custo veio dele. Some quando
-   * a média passa a misturar compras de dias diferentes: aí não há um dia só.
+   * Legado: dia da compra do DePix (YYYY-MM-DD), de quando caixa tinha custo.
+   * Preservado para backup antigo abrir inteiro; nada lê isto para L/P.
    */
   costDate?: string
   /** Entra no "equivalente em sats"? Ausente = sim. */
