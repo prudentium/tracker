@@ -5,6 +5,7 @@ import { relativeTime } from '../lib/format'
 import { buildSeries, refreshAll, totals, valueAsset } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
+import Breakdown from './Breakdown'
 import Chart from './Chart'
 import AssetList from './AssetList'
 import AssetForm from './AssetForm'
@@ -72,6 +73,12 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
     setEditing(null)
   }
 
+  const toggleEquivalent = (id: string) =>
+    onChange({
+      ...data,
+      assets: data.assets.map((a) => (a.id === id ? { ...a, inEquivalent: a.inEquivalent === false } : a)),
+    })
+
   const toggleHidden = () => onChange({ ...data, settings: { ...data.settings, hideBalances: !hidden } })
 
   return (
@@ -105,6 +112,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
             ))}
           </ul>
         )}
+
+        <Breakdown vals={vals} hidden={hidden} onToggle={toggleEquivalent} />
 
         <Chart points={series} hidden={hidden} />
 

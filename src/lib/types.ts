@@ -15,6 +15,8 @@ export interface Asset {
   quantity: number
   /** Preço médio pago por unidade, em BRL. */
   avgPriceBrl: number
+  /** Entra no "equivalente em sats"? Ausente = sim. */
+  inEquivalent?: boolean
   updatedAt?: string
   error?: string
   /** Quantidade de endereços consultados (xpub). */

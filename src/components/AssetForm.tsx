@@ -69,6 +69,7 @@ export default function AssetForm({ initial, onSave, onDelete, onClose }: Props)
       scriptType: kind === 'btc-onchain' && isXpub ? scriptType : undefined,
       quantity: qty,
       avgPriceBrl: avg,
+      inEquivalent: initial?.inEquivalent,
       updatedAt: info.auto && initial?.source === src ? initial.updatedAt : undefined,
       addressCount: info.auto && initial?.source === src ? initial.addressCount : undefined,
     })

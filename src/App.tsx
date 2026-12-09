@@ -11,6 +11,8 @@ export default function App() {
   // Fila de gravação: garante que gravações cifradas ocorram em ordem.
   const saving = useRef<Promise<unknown>>(Promise.resolve())
 
+  const [saveFailed, setSaveFailed] = useState(false)
+
   const unlock = useCallback((s: CryptoSession, d: VaultData) => {
     setSession(s)
     setData(d)
@@ -20,7 +22,10 @@ export default function App() {
     (next: VaultData) => {
       if (!session) return
       setData(next)
-      saving.current = saving.current.then(() => saveVault(session, next)).catch(() => {})
+      saving.current = saving.current
+        .then(() => saveVault(session, next))
+        .then(() => setSaveFailed(false))
+        .catch(() => setSaveFailed(true))
     },
     [session],
   )
@@ -31,5 +36,14 @@ export default function App() {
   }, [])
 
   if (!session || !data) return <Login onUnlock={unlock} />
-  return <Dashboard data={data} session={session} onChange={update} onReplace={unlock} onLock={lock} />
+  return (
+    <>
+      <Dashboard data={data} session={session} onChange={update} onReplace={unlock} onLock={lock} />
+      {saveFailed && (
+        <p role="alert" className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 rounded-xl bg-loss p-3 text-sm text-white">
+          Não foi possível salvar neste aparelho. Baixe um backup cifrado agora.
+        </p>
+      )}
+    </>
+  )
 }

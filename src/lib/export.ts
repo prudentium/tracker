@@ -14,7 +14,7 @@ export function buildCsv(data: VaultData): string {
   const vals = data.assets.map((a) => valueAsset(a, data.prices))
   const header = [
     'Ativo', 'Tipo', 'Origem', 'Quantidade', 'Unidade', 'Preço médio (BRL)',
-    'Custo (BRL)', 'Valor (BRL)', 'Valor (USD)', 'Sats', 'L/P (BRL)', 'L/P (%)',
+    'Custo (BRL)', 'Valor (BRL)', 'Valor (USD)', 'Equivalente (sats)', 'L/P (BRL)', 'L/P (%)',
   ]
   const rows = vals.map((v) => [
     v.asset.label,
