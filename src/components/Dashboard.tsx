@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, EyeOff, Lock, Plus, RefreshCw } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
 import { relativeTime } from '../lib/format'
-import { buildSeries, refreshAll, totals, valueAsset } from '../lib/portfolio'
+import { breakdown, buildSeries, refreshAll, totals, valueAsset } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
+import Goals from './Goals'
 import Chart from './Chart'
 import AssetList from './AssetList'
 import AssetForm from './AssetForm'
@@ -87,6 +88,12 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
       assets: data.assets.map((a) => (a.id === id ? { ...a, inEquivalent: a.inEquivalent === false } : a)),
     })
 
+  const setGoal = (n?: number) => onChange({ ...data, settings: { ...data.settings, goalSats: n } })
+  const markBackup = () => onChange({ ...dataRef.current, settings: { ...dataRef.current.settings, lastBackupAt: new Date().toISOString() } })
+  const backupAge = data.settings.lastBackupAt ? (Date.now() - new Date(data.settings.lastBackupAt).getTime()) / 864e5 : Infinity
+  const needsBackup = data.assets.length > 0 && backupAge > 7
+  const btcSats = breakdown(vals).btc.sats
+
   const toggleHidden = () => onChange({ ...data, settings: { ...data.settings, hideBalances: !hidden } })
 
   return (
@@ -107,6 +114,15 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
       </header>
 
       <main className="flex flex-1 flex-col gap-6 px-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        {needsBackup && (
+          <p role="status" className="rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm">
+            {data.settings.lastBackupAt
+              ? `Seu último backup foi há ${Math.floor(backupAge)} dias.`
+              : 'Você ainda não fez backup neste aparelho.'}{' '}
+            Role até "Dados" e baixe um backup cifrado.
+          </p>
+        )}
+
         <Summary total={total} hidden={hidden} />
 
         <p className="-mt-4 text-xs text-muted" aria-live="polite">
@@ -122,6 +138,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
         )}
 
         <Breakdown vals={vals} hidden={hidden} onToggle={toggleEquivalent} />
+
+        <Goals btcSats={btcSats} goal={data.settings.goalSats} snapshots={data.snapshots} hidden={hidden} onGoal={setGoal} />
 
         <Chart points={series} hidden={hidden} />
 
@@ -142,7 +160,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
           <AssetList vals={vals} totalBrl={total.brl} hidden={hidden} onSelect={setEditing} />
         </section>
 
-        <DataActions data={data} session={session} onReplace={onReplace} />
+        <DataActions data={data} session={session} onReplace={onReplace} onBackup={markBackup} />
       </main>
 
       {editing && (

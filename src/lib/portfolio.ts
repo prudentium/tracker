@@ -133,7 +133,13 @@ export async function refreshAll(data: VaultData): Promise<RefreshResult> {
   // Só registra o dia se preços e saldos vieram sem erro.
   if (pricesRes && errors.length === 0) {
     const t = totals(assets.map((a) => valueAsset(a, pricesRes)))
-    snapshots = upsertSnapshot(snapshots, { date: today, brl: t.brl, usd: t.usd, sats: Math.round(t.sats) })
+    snapshots = upsertSnapshot(snapshots, {
+      date: today,
+      brl: t.brl,
+      usd: t.usd,
+      sats: Math.round(t.sats),
+      btcSats: Math.round(breakdown(assets.map((a) => valueAsset(a, pricesRes))).btc.sats),
+    })
   }
 
   return { data: { ...data, assets, prices: pricesRes, history, snapshots }, errors }
@@ -179,4 +185,30 @@ export function buildSeries(data: VaultData): ChartPoint[] {
     points.push({ date, brl: btcQty * b + usdcQty * u + brlQty, estimated: true })
   }
   return points
+}
+
+export interface MonthGain {
+  month: string
+  sats: number
+}
+
+/**
+ * Variação mensal do bitcoin (sats) a partir dos registros diários.
+ * Compara o último registro de cada mês com o último do mês anterior; o primeiro mês
+ * só conta a partir do primeiro registro. Inclui qualquer mudança de saldo, não só compras.
+ */
+export function monthlyGains(snapshots: Snapshot[]): MonthGain[] {
+  const last = new Map<string, number>()
+  const first = new Map<string, number>()
+  for (const s of snapshots) {
+    if (s.btcSats === undefined) continue
+    const m = s.date.slice(0, 7)
+    if (!first.has(m)) first.set(m, s.btcSats)
+    last.set(m, s.btcSats)
+  }
+  const months = [...last.keys()].sort()
+  return months.map((m, i) => ({
+    month: m,
+    sats: last.get(m)! - (i === 0 ? first.get(m)! : last.get(months[i - 1])!),
+  }))
 }

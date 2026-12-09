@@ -9,15 +9,17 @@ interface Props {
   data: VaultData
   session: CryptoSession
   onReplace: (s: CryptoSession, d: VaultData) => void
+  onBackup: () => void
 }
 
 /** Exportar CSV, gerar backup cifrado e restaurar backup. */
-export default function DataActions({ data, session, onReplace }: Props) {
+export default function DataActions({ data, session, onReplace, onBackup }: Props) {
   const [restoring, setRestoring] = useState(false)
 
   async function backup() {
     const blob = await encryptJson(session, data)
     downloadFile(`carteira-backup-${stamp()}.json`, JSON.stringify(blob), 'application/json')
+    onBackup()
   }
 
   const csv = () => downloadFile(`carteira-${stamp()}.csv`, buildCsv(data), 'text/csv;charset=utf-8')
