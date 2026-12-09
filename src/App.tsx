@@ -35,11 +35,23 @@ export default function App() {
     setData(null)
   }, [])
 
-  // Bloqueia assim que o app vai para segundo plano.
+  // Bloqueia ao ir para segundo plano; com atraso configurável, confere o tempo ao voltar.
+  const dataRef = useRef(data)
+  dataRef.current = data
+  const hiddenAt = useRef<number | null>(null)
   useEffect(() => {
-    const onHide = () => document.visibilityState === 'hidden' && lock()
-    document.addEventListener('visibilitychange', onHide)
-    return () => document.removeEventListener('visibilitychange', onHide)
+    const onChange = () => {
+      const delayMs = (dataRef.current?.settings.lockDelayMin ?? 0) * 60_000
+      if (document.visibilityState === 'hidden') {
+        if (delayMs === 0) lock()
+        else hiddenAt.current = Date.now()
+      } else if (hiddenAt.current !== null) {
+        if (Date.now() - hiddenAt.current >= delayMs) lock()
+        hiddenAt.current = null
+      }
+    }
+    document.addEventListener('visibilitychange', onChange)
+    return () => document.removeEventListener('visibilitychange', onChange)
   }, [lock])
 
   if (!session || !data) return <Login onUnlock={unlock} />

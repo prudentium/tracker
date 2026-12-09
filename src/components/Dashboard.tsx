@@ -7,6 +7,7 @@ import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
 import Goals from './Goals'
+import LockSetting from './LockSetting'
 import Chart from './Chart'
 import AssetList from './AssetList'
 import AssetForm from './AssetForm'
@@ -159,6 +160,11 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
         </section>
 
         <Goals btcSats={btcSats} goal={data.settings.goalSats} snapshots={data.snapshots} hidden={hidden} onGoal={setGoal} />
+
+        <LockSetting
+          value={data.settings.lockDelayMin ?? 0}
+          onChange={(m) => onChange({ ...data, settings: { ...data.settings, lockDelayMin: m } })}
+        />
 
         <DataActions data={data} session={session} onReplace={onReplace} onBackup={markBackup} />
       </main>
