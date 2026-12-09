@@ -6,20 +6,24 @@ import type { VaultData } from './types'
 const num = (v: number, d = 2) => (Number.isFinite(v) ? v.toFixed(d).replace('.', ',') : '')
 
 const cell = (v: string | number) => {
-  const s = String(v)
-  return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  let s = String(v)
+  // Um nome começando com = + - @ (ou tab/CR) viraria fórmula na planilha.
+  // Números formatados ("-123,45") continuam números.
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(,\d+)?$/.test(s)) s = `'${s}`
+  return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 export function buildCsv(data: VaultData): string {
   const vals = data.assets.map((a) => valueAsset(a, data.prices))
+  // Sem a origem dos ativos: xpub, descriptor e endereço não vão para um
+  // arquivo em texto puro que pode acabar num e-mail ou planilha na nuvem.
   const header = [
-    'Ativo', 'Tipo', 'Origem', 'Quantidade', 'Unidade', 'Preço médio (BRL)',
+    'Ativo', 'Tipo', 'Quantidade', 'Unidade', 'Preço médio (BRL)',
     'Custo (BRL)', 'Valor (BRL)', 'Valor (USD)', 'Equivalente (sats)', 'L/P (BRL)', 'L/P (%)',
   ]
   const rows = vals.map((v) => [
     v.asset.label,
     KIND_INFO[v.asset.kind].name,
-    v.asset.source ?? 'manual',
     num(v.asset.quantity, 8),
     KIND_INFO[v.asset.kind].unit,
     num(v.asset.avgPriceBrl),
@@ -31,7 +35,7 @@ export function buildCsv(data: VaultData): string {
     num(v.pnlPct * 100),
   ])
   const t = totals(vals)
-  rows.push(['TOTAL', '', '', '', '', '', num(t.cost), num(t.brl), num(t.usd), Math.round(t.sats), num(t.pnl), num(t.pnlPct * 100)])
+  rows.push(['TOTAL', '', '', '', '', num(t.cost), num(t.brl), num(t.usd), Math.round(t.sats), num(t.pnl), num(t.pnlPct * 100)])
 
   const lines = [header, ...rows].map((r) => r.map(cell).join(';'))
   lines.push('', 'Data;Patrimônio (BRL);Patrimônio (USD);Sats')

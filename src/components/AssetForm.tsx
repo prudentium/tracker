@@ -56,7 +56,12 @@ export default function AssetForm({ initial, onSave, onDelete, onClose }: Props)
         return setError(err instanceof Error ? err.message : 'Origem inválida')
       }
     }
-    const qty = info.auto ? (initial?.source === src ? initial.quantity : 0) : parseNumber(quantity)
+    const script = kind === 'btc-onchain' && isXpub ? scriptType : undefined
+    // O saldo guardado só continua valendo se a origem e o tipo de endereço
+    // forem os mesmos; trocar só o tipo deriva outros endereços.
+    const unchanged =
+      !!initial && initial.source === src && (initial.scriptType ?? 'auto') === (script ?? 'auto')
+    const qty = info.auto ? (unchanged && initial ? initial.quantity : 0) : parseNumber(quantity)
     if (!info.auto && (!Number.isFinite(qty) || qty < 0)) return setError('Quantidade inválida')
     const avg = avgPrice.trim() ? parseNumber(avgPrice) : 0
     if (!Number.isFinite(avg) || avg < 0) return setError('Preço médio inválido')
@@ -66,12 +71,12 @@ export default function AssetForm({ initial, onSave, onDelete, onClose }: Props)
       kind,
       label: label.trim().slice(0, 40) || info.name,
       source: info.auto ? src : undefined,
-      scriptType: kind === 'btc-onchain' && isXpub ? scriptType : undefined,
+      scriptType: script,
       quantity: qty,
       avgPriceBrl: avg,
       inEquivalent: initial?.inEquivalent,
-      updatedAt: info.auto && initial?.source === src ? initial.updatedAt : undefined,
-      addressCount: info.auto && initial?.source === src ? initial.addressCount : undefined,
+      updatedAt: info.auto && unchanged ? initial?.updatedAt : undefined,
+      addressCount: info.auto && unchanged ? initial?.addressCount : undefined,
     })
   }
 

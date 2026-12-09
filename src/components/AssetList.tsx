@@ -6,11 +6,12 @@ import type { Asset } from '../lib/types'
 interface Props {
   vals: AssetValuation[]
   totalBrl: number
+  hasPrices: boolean
   hidden: boolean
   onSelect: (a: Asset) => void
 }
 
-export default function AssetList({ vals, totalBrl, hidden, onSelect }: Props) {
+export default function AssetList({ vals, totalBrl, hasPrices, hidden, onSelect }: Props) {
   if (vals.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm leading-relaxed text-muted">
@@ -47,12 +48,15 @@ export default function AssetList({ vals, totalBrl, hidden, onSelect }: Props) {
               <div className="flex shrink-0 flex-col items-end gap-0.5">
                 <span className="tabular font-medium">{h(fmtBrl(v.valueBrl))}</span>
                 <span className="tabular text-xs">
-                  {v.costBrl > 0 ? (
+                  {/* Sem preços ainda, L/P leria como perda de 100%. */}
+                  {hasPrices && v.costBrl > 0 ? (
                     <span className={tone}>
                       {h(signedBrl(v.pnlBrl))} ({fmtPct(v.pnlPct)})
                     </span>
-                  ) : (
+                  ) : hasPrices ? (
                     <span className="text-muted">{fmtPct(share).replace('+', '')} do total</span>
+                  ) : (
+                    <span className="text-muted">—</span>
                   )}
                 </span>
               </div>
