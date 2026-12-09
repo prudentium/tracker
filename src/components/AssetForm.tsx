@@ -14,7 +14,6 @@ interface Props {
   onSave: (a: Asset) => void
   onDelete: (id: string) => void
   onClose: () => void
-  onShowPnl?: (a: Asset) => void
 }
 
 const KINDS = Object.keys(KIND_INFO) as AssetKind[]
@@ -27,7 +26,7 @@ const SCRIPTS: { value: ScriptType; label: string }[] = [
   { value: 'tr', label: 'Taproot (bc1p…)' },
 ]
 
-export default function AssetForm({ initial, assets, onSave, onDelete, onClose, onShowPnl }: Props) {
+export default function AssetForm({ initial, assets, onSave, onDelete, onClose }: Props) {
   const [kind, setKind] = useState<AssetKind>(initial?.kind ?? 'btc-onchain')
   const [label, setLabel] = useState(initial?.label ?? '')
   const [source, setSource] = useState(initial?.source ?? '')
@@ -190,15 +189,6 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose, 
           )}
         </label>
 
-        {initial?.kind === 'btc-onchain' && onShowPnl && (
-          <button
-            type="button"
-            onClick={() => onShowPnl(initial)}
-            className="h-12 rounded-xl border border-border text-sm font-medium text-primary"
-          >
-            Entradas e preços do L/P
-          </button>
-        )}
 
         {error && (
           <p role="alert" className="text-sm text-loss">
