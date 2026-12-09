@@ -5,6 +5,9 @@
  */
 
 export const PBKDF2_ITERATIONS = 600_000
+/** Teto generoso para o futuro, mas um backup hostil não trava o app por minutos. */
+export const MAX_PBKDF2_ITERATIONS = 5_000_000
+export const MIN_PASSWORD_LENGTH = 12
 
 export interface EncryptedBlob {
   app: 'carteira'
@@ -99,16 +102,36 @@ export async function decryptJson<T>(
   return { session: { key, salt, iterations: blob.iterations }, value: JSON.parse(dec.decode(plain)) as T }
 }
 
+/** Base64 canônico (como o btoa produz) devolvendo o número de bytes, ou null. */
+function b64Bytes(x: unknown): number | null {
+  if (typeof x !== 'string' || x.length === 0 || x.length % 4 !== 0) return null
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(x)) return null
+  try {
+    const bytes = fromB64(x)
+    // Re-codificar rejeita padding e bits finais fora do formato canônico.
+    return toB64(bytes) === x ? bytes.length : null
+  } catch {
+    return null
+  }
+}
+
 export function isEncryptedBlob(x: unknown): x is EncryptedBlob {
   const b = x as EncryptedBlob
+  if (!b || typeof b !== 'object') return false
+  const dataBytes = typeof b.data === 'string' && b.data.length <= 10_000_000 ? b64Bytes(b.data) : null
   return (
-    !!b &&
     b.app === 'carteira' &&
     b.v === 1 &&
-    typeof b.salt === 'string' &&
-    typeof b.iv === 'string' &&
-    typeof b.data === 'string' &&
+    b.kdf === 'PBKDF2-SHA256' &&
+    b.cipher === 'AES-256-GCM' &&
+    // Salt de 16 e IV de 12 são os únicos tamanhos que o app já produziu.
+    b64Bytes(b.salt) === 16 &&
+    b64Bytes(b.iv) === 12 &&
+    // No mínimo a tag do GCM (16 bytes) mais algum conteúdo.
+    dataBytes !== null &&
+    dataBytes > 16 &&
     Number.isInteger(b.iterations) &&
-    b.iterations >= 100_000
+    b.iterations >= 100_000 &&
+    b.iterations <= MAX_PBKDF2_ITERATIONS
   )
 }

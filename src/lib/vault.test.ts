@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PBKDF2_ITERATIONS, createSession } from './crypto'
+import { emptyVault, type VaultData } from './types'
+import { changeVaultPassword, normalize, readStoredBlob, saveVault, unlockBlob, upgradeVault } from './vault'
+
+const store = new Map<string, string>()
+beforeEach(() => {
+  store.clear()
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  })
+})
+
+const asset = { id: 'a1', kind: 'lightning', label: 'Teste', quantity: 0.001, avgPriceBrl: 500_000 }
+const vault = (extra: Record<string, unknown> = {}) => ({
+  version: 1,
+  assets: [asset],
+  snapshots: [{ date: '2026-12-08', brl: 500, usd: 90, sats: 100_000, btcSats: 100_000 }],
+  settings: { hideBalances: true, goalSats: 1_000_000, lockDelayMin: 5 },
+  ...extra,
+})
+
+describe('normalize', () => {
+  it('aceita cofre atual e cofre antigo sem campos novos', () => {
+    expect(normalize(vault()).settings.lockDelayMin).toBe(5)
+    // Primeira versão: sem meta, sem atraso, sem btcSats, sem inEquivalent.
+    const old = normalize({
+      version: 1,
+      assets: [asset],
+      snapshots: [{ date: '2026-12-08', brl: 500, usd: 90, sats: 100_000 }],
+      settings: { hideBalances: false },
+    })
+    expect(old.assets).toHaveLength(1)
+    expect(old.settings).toEqual({ hideBalances: false })
+    expect(normalize({ assets: [] })).toEqual(emptyVault())
+  })
+
+  it('descarta campos desconhecidos e cache de preços torto, sem trancar o cofre', () => {
+    const d = normalize(
+      vault({
+        futuro: { qualquer: 'coisa' },
+        prices: { btc: { brl: 500_000 }, usdc: { brl: 5 }, updatedAt: '2026-12-09T00:00:00.000Z' },
+        history: { fetchedAt: 'ontem', btcBrl: [], usdcBrl: [] },
+      }),
+    )
+    expect(d).not.toHaveProperty('futuro')
+    expect(d.prices).toBeUndefined()
+    expect(d.history).toBeUndefined()
+    expect(d.assets).toHaveLength(1)
+  })
+
+  it('rejeita ativo inválido', () => {
+    for (const bad of [
+      { ...asset, kind: 'doge' },
+      { ...asset, quantity: -1 },
+      { ...asset, quantity: Number.NaN },
+      { ...asset, quantity: Number.POSITIVE_INFINITY },
+      { ...asset, avgPriceBrl: '500' },
+      { ...asset, scriptType: 'multisig' },
+      { ...asset, id: '' },
+      { ...asset, addressCount: 1.5 },
+    ]) {
+      expect(() => normalize(vault({ assets: [bad] }))).toThrow('inválidos')
+    }
+    expect(() => normalize(vault({ assets: [asset, asset] }))).toThrow('inválidos')
+  })
+
+  it('rejeita ajustes e registros inválidos', () => {
+    expect(() => normalize(vault({ settings: { hideBalances: false, lockDelayMin: 60 * 24 } }))).toThrow()
+    expect(() => normalize(vault({ settings: { hideBalances: 'sim' } }))).toThrow()
+    expect(() => normalize(vault({ settings: { hideBalances: false, goalSats: -5 } }))).toThrow()
+    expect(() => normalize(vault({ snapshots: [{ date: '2026-02-31', brl: 1, usd: 1, sats: 1 }] }))).toThrow()
+    expect(() => normalize(vault({ snapshots: [{ date: '2026-12-08', brl: -1, usd: 1, sats: 1 }] }))).toThrow()
+    expect(() => normalize(vault({ snapshots: 'muitos' }))).toThrow()
+    expect(() => normalize({ version: 2, assets: [] })).toThrow('não reconhecido')
+    expect(() => normalize(null)).toThrow('não reconhecido')
+  })
+})
+
+describe('senha e upgrade', () => {
+  const data = (): VaultData => normalize(vault())
+
+  it('troca a senha e só a nova abre', async () => {
+    const session = await createSession('senha antiga longa')
+    await saveVault(session, data())
+
+    const next = await changeVaultPassword('senha antiga longa', 'senha nova bem longa', data())
+    expect(next.iterations).toBe(PBKDF2_ITERATIONS)
+
+    const stored = readStoredBlob()
+    if (!stored) throw new Error('sem cofre')
+    expect((await unlockBlob('senha nova bem longa', stored)).data.assets).toHaveLength(1)
+    await expect(unlockBlob('senha antiga longa', stored)).rejects.toThrow('Senha incorreta')
+  }, 60_000)
+
+  it('senha atual errada ou nova curta não altera nada', async () => {
+    const session = await createSession('senha antiga longa')
+    const before = await saveVault(session, data())
+
+    await expect(changeVaultPassword('senha errada longa', 'senha nova bem longa', data())).rejects.toThrow()
+    await expect(changeVaultPassword('senha antiga longa', 'curta', data())).rejects.toThrow('12')
+    expect(readStoredBlob()).toEqual(before)
+  }, 60_000)
+
+  it('upgrade recifra sessão antiga e grava blob que abre', async () => {
+    const session = await createSession('senha de teste longa')
+    const upgraded = await upgradeVault('senha de teste longa', { ...session, iterations: 100_000 }, data())
+    expect(upgraded.iterations).toBe(PBKDF2_ITERATIONS)
+    const stored = readStoredBlob()
+    if (!stored) throw new Error('sem cofre')
+    expect(stored.iterations).toBe(PBKDF2_ITERATIONS)
+    expect((await unlockBlob('senha de teste longa', stored)).data.assets).toHaveLength(1)
+  }, 60_000)
+})

@@ -18,10 +18,11 @@ interface Props {
   session: CryptoSession
   onChange: (d: VaultData) => void
   onReplace: (s: CryptoSession, d: VaultData) => void
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>
   onLock: () => void
 }
 
-export default function Dashboard({ data, session, onChange, onReplace, onLock }: Props) {
+export default function Dashboard({ data, session, onChange, onReplace, onChangePassword, onLock }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
   const [editing, setEditing] = useState<Asset | 'new' | null>(null)
@@ -167,7 +168,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
           onChange={(m) => onChange({ ...data, settings: { ...data.settings, lockDelayMin: m } })}
         />
 
-        <DataActions data={data} session={session} onReplace={onReplace} onBackup={markBackup} />
+        <DataActions data={data} session={session} onReplace={onReplace} onChangePassword={onChangePassword} onBackup={markBackup} />
       </main>
 
       {editing && (

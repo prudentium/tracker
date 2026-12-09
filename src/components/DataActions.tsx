@@ -1,20 +1,24 @@
 import { useState } from 'react'
-import { Download, FileSpreadsheet, Upload } from 'lucide-react'
+import { Download, FileSpreadsheet, KeyRound, Upload } from 'lucide-react'
 import { encryptJson, type CryptoSession } from '../lib/crypto'
 import { buildCsv, downloadFile, stamp } from '../lib/export'
 import type { VaultData } from '../lib/types'
+import ChangePasswordDialog from './ChangePasswordDialog'
 import RestoreDialog from './RestoreDialog'
 
 interface Props {
   data: VaultData
   session: CryptoSession
   onReplace: (s: CryptoSession, d: VaultData) => void
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>
   onBackup: () => void
 }
 
 /** Exportar CSV, gerar backup cifrado e restaurar backup. */
-export default function DataActions({ data, session, onReplace, onBackup }: Props) {
+export default function DataActions({ data, session, onReplace, onChangePassword, onBackup }: Props) {
   const [restoring, setRestoring] = useState(false)
+  const [changingPassword, setChangingPassword] = useState(false)
+  const [passwordChanged, setPasswordChanged] = useState(false)
 
   async function backup() {
     const blob = await encryptJson(session, data)
@@ -44,7 +48,16 @@ export default function DataActions({ data, session, onReplace, onBackup }: Prop
           <Upload className="size-4 text-muted" aria-hidden />
           Restaurar backup
         </button>
+        <button type="button" onClick={() => setChangingPassword(true)} className={btn}>
+          <KeyRound className="size-4 text-muted" aria-hidden />
+          Trocar senha
+        </button>
       </div>
+      {passwordChanged && (
+        <p role="status" className="text-sm text-gain">
+          Senha trocada. Baixe um backup novo: os antigos continuam com a senha antiga.
+        </p>
+      )}
       <p className="text-xs leading-relaxed text-muted">
         O backup é cifrado com a sua senha atual. Para restaurar, você precisará dela. O CSV é
         texto puro, mas não inclui endereços, xpubs nem descriptors.
@@ -55,6 +68,15 @@ export default function DataActions({ data, session, onReplace, onBackup }: Prop
         ligar entre si os endereços consultados. O xpub em si nunca sai daqui: os endereços são
         derivados no aparelho.
       </p>
+      {changingPassword && (
+        <ChangePasswordDialog
+          onClose={() => setChangingPassword(false)}
+          onChangePassword={async (current, next) => {
+            await onChangePassword(current, next)
+            setPasswordChanged(true)
+          }}
+        />
+      )}
       {restoring && (
         <RestoreDialog
           onClose={() => setRestoring(false)}
