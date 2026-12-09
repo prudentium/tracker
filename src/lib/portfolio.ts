@@ -43,12 +43,15 @@ export interface AssetValuation {
 }
 
 /**
- * Valor e L/P de um ativo, em dólar: uma régua só, para o USDC não "mexer"
- * com o câmbio e o DePix variar de verdade. Preço médio em US$ informado à
- * mão vence sempre. Preço médio antigo em real não tem data, então não
- * converte em silêncio nem deixa o automático assumir por cima: o L/P pausa
- * até o preço em dólar ser informado (ou o antigo descartado). Sem preço
- * médio, BTC on-chain usa o custo das entradas (ver pl.ts).
+ * Valor e L/P de um ativo, em dólar: uma régua só. L/P é só do BTC
+ * (on-chain, L-BTC e Lightning): USDC e DePix são caixa, entram no
+ * patrimônio, na alocação e no gráfico, mas custo de caixa era burocracia
+ * por centavos de câmbio. Custo de caixa já guardado no cofre fica guardado
+ * e ignorado aqui, nunca apagado em silêncio. No BTC, preço médio em US$
+ * informado à mão vence sempre; preço antigo em real não tem data, então
+ * não converte em silêncio nem deixa o automático assumir por cima: o L/P
+ * pausa até o preço em dólar ser informado (ou o antigo descartado). Sem
+ * preço médio, BTC on-chain usa o custo das entradas (ver pl.ts).
  */
 export function valueAsset(asset: Asset, prices?: Prices, history?: PriceHistory): AssetValuation {
   const price = prices ? unitPrice(asset.kind, prices) : { brl: 0, usd: 0 }
@@ -56,6 +59,9 @@ export function valueAsset(asset: Asset, prices?: Prices, history?: PriceHistory
   const valueUsd = asset.quantity * price.usd
   const sats = prices && prices.btc.usd > 0 ? (valueUsd / prices.btc.usd) * 1e8 : 0
   const base = { asset, valueBrl, valueUsd, sats, pnlEstimated: false, unpricedSats: 0 }
+  if (!KIND_INFO[asset.kind].btcBased) {
+    return { ...base, costUsd: 0, pnlUsd: 0, pnlPct: NaN, avgPriceUsd: 0 }
+  }
   if ((asset.avgPriceUsd ?? 0) > 0) {
     const costUsd = asset.quantity * (asset.avgPriceUsd ?? 0)
     const pnlUsd = valueUsd - costUsd
@@ -88,11 +94,14 @@ export function totals(vals: AssetValuation[]) {
     { brl: 0, usd: 0, sats: 0 },
   )
   // Lucro/prejuízo compara só a parte com custo conhecido (e já cotada).
+  // Caixa fora de propósito não é parcial: parcial é só faltar custo de
+  // BTC, ou haver sats sem preço.
   const priced = vals.filter((v) => v.costUsd > 0 && v.valueUsd > 0)
   const cost = priced.reduce((s, v) => s + v.costUsd, 0)
   const pnl = priced.reduce((s, v) => s + v.pnlUsd, 0)
   const partial =
-    priced.length < vals.filter((v) => v.asset.quantity > 0).length || vals.some((v) => v.unpricedSats > 0)
+    priced.length < vals.filter((v) => KIND_INFO[v.asset.kind].btcBased && v.asset.quantity > 0).length ||
+    vals.some((v) => v.unpricedSats > 0)
   const estimated = priced.some((v) => v.pnlEstimated)
   return { ...t, cost, pnl, pnlPct: cost > 0 ? pnl / cost : NaN, partial, estimated }
 }

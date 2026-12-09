@@ -15,7 +15,7 @@ interface Props {
  * O número da home, e só ele: lente dólar/sats e L/P numa
  * pílula curta. A ressalva inteira mora no detalhe do L/P; aqui fica
  * "est." e "parcial" separados — estimado é preço do dia da entrada,
- * parcial é faltar custo de alguma parte — com o nome acessível dizendo o resto.
+ * parcial é faltar custo de BTC (caixa fica fora do L/P de propósito) — com o nome acessível dizendo o resto.
  */
 export default function Summary({ total, equivalentSats, pricesAt, hidden }: Props) {
   const [lens, setLens] = useState<'usd' | 'sats'>('usd')

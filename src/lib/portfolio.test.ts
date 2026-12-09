@@ -51,16 +51,50 @@ describe('portfolio: valuation', () => {
     expect(unitPrice('usdc-base', prices)).toEqual(prices.usdc)
   })
 
-  it('L/P total só compara ativos com preço médio e cotação', () => {
+  it('caixa entra no patrimônio, mas L/P é só do BTC e caixa não é parcial', () => {
     const vals = [
       valueAsset(asset({ id: '1', quantity: 0.5, avgPriceUsd: 80_000 }), prices),
       valueAsset(asset({ id: '2', kind: 'usdc-base', quantity: 1000 }), prices),
+      valueAsset(asset({ id: '3', kind: 'depix', quantity: 5000 }), prices),
     ]
     const t = totals(vals)
-    expect(t.brl).toBe(255_000)
+    // Patrimônio inteiro, caixa incluído; custo e L/P só do BTC.
+    expect(t.brl).toBe(260_000)
+    expect(t.usd).toBe(52_000)
     expect(t.cost).toBe(40_000)
     expect(t.pnl).toBe(10_000)
-    expect(t.partial).toBe(true)
+    expect(t.partial).toBe(false)
+  })
+
+  it('custo de caixa já guardado é ignorado, não vira L/P nem parcial', () => {
+    const depix = valueAsset(
+      asset({ id: '1', kind: 'depix', quantity: 5000, avgPriceUsd: 0.25, costDate: '2026-01-10' }),
+      prices,
+    )
+    const usdc = valueAsset(asset({ id: '2', kind: 'usdc-base', quantity: 1000, avgPriceUsd: 0.9 }), prices)
+    for (const v of [depix, usdc]) {
+      expect(v.valueUsd).toBeGreaterThan(0)
+      expect(v.costUsd).toBe(0)
+      expect(v.pnlPct).toBeNaN()
+      expect(v.avgPriceUsd).toBe(0)
+    }
+    // O dado continua no ativo; só o cálculo ignora.
+    expect(depix.asset.avgPriceUsd).toBe(0.25)
+    expect(depix.asset.costDate).toBe('2026-01-10')
+    expect(totals([depix, usdc]).partial).toBe(false)
+  })
+
+  it('parcial é só faltar custo de BTC ou haver sats sem preço', () => {
+    const comCusto = valueAsset(asset({ id: '1', quantity: 0.5, avgPriceUsd: 80_000 }), prices)
+    const caixa = valueAsset(asset({ id: '2', kind: 'depix', quantity: 5000 }), prices)
+    const lbtcSemCusto = valueAsset(asset({ id: '3', kind: 'lbtc', quantity: 0.1 }), prices)
+    expect(totals([comCusto, caixa]).partial).toBe(false)
+    expect(totals([comCusto, caixa, lbtcSemCusto]).partial).toBe(true)
+    expect(totals([{ ...comCusto, unpricedSats: 1000 }, caixa]).partial).toBe(true)
+    // L-BTC e Lightning com custo entram no L/P como BTC que são.
+    const ln = valueAsset(asset({ id: '4', kind: 'lightning', quantity: 0.1, avgPriceUsd: 50_000 }), prices)
+    expect(ln.costUsd).toBe(5000)
+    expect(totals([comCusto, ln, caixa]).partial).toBe(false)
   })
 
   it('sem cotação, total não mostra perda de 100%', () => {

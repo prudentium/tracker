@@ -156,28 +156,3 @@ export function weightedAvgPrice(oldQty: number, oldAvg: number, newQty: number,
   if (oldQty <= 0) return diffPrice
   return (oldQty * oldAvg + (newQty - oldQty) * diffPrice) / newQty
 }
-
-/** Custo de 1 DePix (R$ 1) em dólar no dia da compra, ou por que não há. */
-export type DepixCost =
-  | { usd: number; fx: number; fxDate: string }
-  | { error: 'invalida' | 'futura' | 'sem-cambio' }
-
-/**
- * Ninguém sabe de cabeça quanto foi 1 DePix em dólar no dia da compra; o dia,
- * sim. O câmbio sai da série ampla USDC/BRL já guardada no aparelho, casada
- * aqui dentro: nenhuma consulta por data, nenhum terceiro fica sabendo o dia.
- * Vale a mesma regra do resto do L/P — ponto mais recente até 3 dias antes,
- * com a data dele devolvida para a tela dizer qual câmbio usou. Fora da série
- * ou em buraco maior, não inventa câmbio.
- */
-export function depixCostOn(usdcBrl: [string, number][] = [], date: string, today = toLocalDate(new Date())): DepixCost {
-  const parsed = new Date(`${date}T00:00:00Z`)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
-    return { error: 'invalida' }
-  }
-  if (date > today) return { error: 'futura' }
-  let best: [string, number] | undefined
-  for (const p of usdcBrl) if (p[0] <= date && p[1] > 0 && (!best || p[0] > best[0])) best = p
-  if (!best || (Date.parse(date) - Date.parse(best[0])) / 864e5 > 3) return { error: 'sem-cambio' }
-  return { usd: 1 / best[1], fx: best[1], fxDate: best[0] }
-}

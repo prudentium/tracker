@@ -1,11 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { Calendar, Check } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { isEvmAddress } from '../lib/base'
 import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
-import { fmtBrl, fmtQty, parseNumber, toLocalDate } from '../lib/format'
-import { depixCostOn, weightedAvgPrice, type DepixCost } from '../lib/pl'
+import { fmtBrl, fmtQty, parseNumber } from '../lib/format'
+import { weightedAvgPrice } from '../lib/pl'
 import { KIND_INFO, findDuplicateSource, unitPrice } from '../lib/portfolio'
-import type { Asset, AssetKind, PriceHistory, Prices, ScriptType } from '../lib/types'
+import type { Asset, AssetKind, Prices, ScriptType } from '../lib/types'
 import AssetIcon from './AssetIcon'
 import Modal from './Modal'
 
@@ -14,8 +14,6 @@ interface Props {
   assets: Asset[]
   /** Preços já em cache, só para pré-preencher; nenhuma consulta nova. */
   prices?: Prices
-  /** Séries amplas já em cache; a data do DePix é casada aqui, sem consulta. */
-  history?: PriceHistory
   onSave: (a: Asset) => void
   onDelete: (id: string) => void
   onClose: () => void
@@ -34,77 +32,10 @@ const SCRIPTS: { value: ScriptType; label: string }[] = [
 /** O que foi o aumento da quantidade manual. O app não adivinha. */
 type Increase = 'compra' | 'transferencia' | 'manter'
 
-/** 2026-12-09 -> 09/12/2026, sem fuso no meio. */
-const fmtDay = (d: string) => d.split('-').reverse().join('/')
-
-const depixError = (c: DepixCost, hasSeries: boolean) =>
-  'usd' in c
-    ? ''
-    : c.error === 'futura'
-      ? 'Esse dia ainda não chegou.'
-      : c.error === 'invalida'
-        ? 'Data inválida.'
-        : hasSeries
-          ? 'O câmbio guardado não chega a esse dia (ele cobre cerca de um ano).'
-          : 'Ainda não há câmbio guardado. Atualize o app e tente de novo.'
-
-/** Número para campo editável: centavos no grande, casas no DePix. */
+/** Número para campo editável: centavos no grande, casas no pequeno. */
 const inputNumber = (v: number) => String(Number(v.toFixed(v >= 1 ? 2 : 6))).replace('.', ',')
 
-/** Dia da compra do DePix, com o câmbio que será usado dito na tela. */
-function DepixDate({
-  label,
-  value,
-  onChange,
-  cost,
-  hasSeries,
-  today,
-}: {
-  label: string
-  value: string
-  onChange: (v: string) => void
-  cost?: DepixCost
-  hasSeries: boolean
-  today: string
-}) {
-  return (
-    <label className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-sm text-muted">{label}</span>
-      {/* Vazio, o campo de data do iOS não mostra texto nenhum: era um
-          retângulo preto sem dizer que dá para tocar. O rótulo e o
-          calendário ficam por cima sem receber toque, então tocar em
-          qualquer ponto abre o seletor nativo do próprio campo. */}
-      <span className="relative block w-full min-w-0">
-        <input
-          type="date"
-          autoComplete="off"
-          max={today}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="field block w-full max-w-full min-w-0 bg-background"
-        />
-        {!value && (
-          <span aria-hidden className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-muted">
-            Escolher o dia
-          </span>
-        )}
-        <Calendar
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0 right-4 my-auto size-[18px] text-muted"
-        />
-      </span>
-      <span className="text-xs leading-relaxed text-muted">
-        {!cost
-          ? '1 DePix é R$ 1. O app acha o câmbio desse dia no que já guardou, sem consultar ninguém.'
-          : 'usd' in cost
-            ? `Câmbio de ${fmtDay(cost.fxDate)}: ${fmtBrl(cost.fx)} por dólar.`
-            : depixError(cost, hasSeries)}
-      </span>
-    </label>
-  )
-}
-
-export default function AssetForm({ initial, assets, prices, history, onSave, onDelete, onClose }: Props) {
+export default function AssetForm({ initial, assets, prices, onSave, onDelete, onClose }: Props) {
   const [kind, setKind] = useState<AssetKind>(initial?.kind ?? 'btc-onchain')
   const [label, setLabel] = useState(initial?.label ?? '')
   const [source, setSource] = useState(initial?.source ?? '')
@@ -119,10 +50,6 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
     initial && prices ? inputNumber(unitPrice(initial.kind, prices).usd) : '',
   )
   const [oldCost, setOldCost] = useState('')
-  // DePix: o dia da compra, não US$ por unidade, que ninguém sabe de cabeça.
-  const [costDate, setCostDate] = useState(initial?.costDate ?? '')
-  const [diffDate, setDiffDate] = useState('')
-  const [clearCost, setClearCost] = useState(false)
   const [error, setError] = useState('')
 
   // Trocar o tipo sozinho não é alteração: não há o que perder. Campo
@@ -133,11 +60,8 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
       scriptType !== (initial.scriptType ?? 'auto') ||
       quantity !== String(initial.quantity).replace('.', ',') ||
       avgPrice !== (initial.avgPriceUsd ? String(initial.avgPriceUsd).replace('.', ',') : '') ||
-      costDate !== (initial.costDate ?? '') ||
-      !!diffDate ||
-      clearCost ||
       dropLegacy
-    : !!(label.trim() || source.trim() || quantity.trim() || avgPrice.trim() || costDate)
+    : !!(label.trim() || source.trim() || quantity.trim() || avgPrice.trim())
 
   const info = KIND_INFO[kind]
   const isXpub = kind === 'btc-onchain' && /^[xyz]pub/.test(source.trim())
@@ -152,22 +76,13 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
   // de sempre vale para tudo e nada é perguntado.
   const parsedQty = parseNumber(quantity)
   const baseAvg = avgPrice.trim() ? parseNumber(avgPrice) : 0
-  const manualEdit = !!initial && !info.auto && (initial.avgPriceUsd ?? 0) > 0
+  // L/P é só do BTC: caixa (USDC, DePix) não tem custo nem painel de aumento.
+  const manualEdit = !!initial && !info.auto && info.btcBased && (initial.avgPriceUsd ?? 0) > 0
   const increased =
     manualEdit && !!initial && Number.isFinite(parsedQty) && parsedQty > initial.quantity && baseAvg > 0
   const decreased = manualEdit && !!initial && Number.isFinite(parsedQty) && parsedQty < initial.quantity
-  const isDepix = kind === 'depix'
-  const today = toLocalDate(new Date())
-  const baseCost = costDate ? depixCostOn(history?.usdcBrl, costDate, today) : undefined
-  const diffCost = diffDate ? depixCostOn(history?.usdcBrl, diffDate, today) : undefined
   const diffText = increase === 'compra' ? buyPrice : oldCost
-  const diffPrice = isDepix
-    ? diffCost && 'usd' in diffCost
-      ? diffCost.usd
-      : NaN
-    : diffText.trim()
-      ? parseNumber(diffText)
-      : NaN
+  const diffPrice = diffText.trim() ? parseNumber(diffText) : NaN
   const newAvg =
     increased && initial
       ? increase === 'manter'
@@ -199,34 +114,15 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
       !!initial && initial.source === src && (initial.scriptType ?? 'auto') === (script ?? 'auto')
     const qty = info.auto ? (unchanged && initial ? initial.quantity : 0) : parseNumber(quantity)
     if (!info.auto && (!Number.isFinite(qty) || qty < 0)) return setError('Quantidade inválida')
-    let avg = avgPrice.trim() ? parseNumber(avgPrice) : 0
+    // Caixa não edita custo: o que já estava guardado fica guardado e
+    // ignorado, nunca apagado em silêncio ao salvar outra coisa.
+    let avg = info.btcBased ? (avgPrice.trim() ? parseNumber(avgPrice) : 0) : (initial?.avgPriceUsd ?? 0)
     if (!Number.isFinite(avg) || avg < 0) return setError('Preço médio inválido')
-    let savedCostDate: string | undefined
     if (increased && initial) {
       if (increase !== 'manter' && (!Number.isFinite(diffPrice) || diffPrice <= 0)) {
-        if (isDepix) {
-          return setError(
-            diffCost ? depixError(diffCost, !!history?.usdcBrl.length) : 'Informe o dia dessa parte',
-          )
-        }
         return setError(increase === 'compra' ? 'Informe o preço dessa compra' : 'Informe o custo antigo dessa parte')
       }
       avg = increase === 'manter' ? avg : weightedAvgPrice(initial.quantity, avg, qty, diffPrice)
-      // Correção mantém o dia; compra nova mistura dias e a média é a verdade.
-      savedCostDate = increase === 'manter' ? initial.costDate : undefined
-    } else if (isDepix) {
-      if (clearCost || (initial?.costDate && !costDate)) {
-        avg = 0
-      } else if (costDate) {
-        if (!baseCost || !('usd' in baseCost)) {
-          return setError(baseCost ? depixError(baseCost, !!history?.usdcBrl.length) : 'Data inválida.')
-        }
-        avg = baseCost.usd
-        savedCostDate = costDate
-      } else {
-        // Custo guardado sem data continua valendo, até ser removido.
-        avg = initial?.avgPriceUsd ?? 0
-      }
     }
 
     const duplicate = info.auto
@@ -253,7 +149,7 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
       // Legado em real preservado, salvo descarte explícito; nunca convertido.
       avgPriceBrl: dropLegacy ? 0 : (initial?.avgPriceBrl ?? 0),
       avgPriceUsd: avg > 0 ? avg : undefined,
-      costDate: avg > 0 ? savedCostDate : undefined,
+      costDate: info.btcBased ? undefined : initial?.costDate,
       inEquivalent: initial?.inEquivalent,
       updatedAt: info.auto && unchanged ? initial?.updatedAt : undefined,
       addressCount: info.auto && unchanged ? initial?.addressCount : undefined,
@@ -373,17 +269,7 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
                     </button>
                   ))}
                 </div>
-                {increase !== 'manter' && isDepix && (
-                  <DepixDate
-                    label={increase === 'compra' ? 'Dia dessa compra' : 'Dia da compra original'}
-                    value={diffDate}
-                    onChange={setDiffDate}
-                    cost={diffCost}
-                    hasSeries={!!history?.usdcBrl.length}
-                    today={today}
-                  />
-                )}
-                {increase !== 'manter' && !isDepix && (
+                {increase !== 'manter' && (
                   <label className="flex flex-col gap-1.5">
                     <span className="text-sm text-muted">
                       {increase === 'compra'
@@ -443,33 +329,7 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
           </p>
         )}
 
-        {isDepix && !increased && (
-          <div className="flex flex-col gap-1.5">
-            <DepixDate
-              label="Dia da compra (opcional, para o L/P)"
-              value={costDate}
-              onChange={(v) => {
-                setCostDate(v)
-                setClearCost(false)
-              }}
-              cost={baseCost}
-              hasSeries={!!history?.usdcBrl.length}
-              today={today}
-            />
-            {initial && (initial.avgPriceUsd ?? 0) > 0 && !initial.costDate && !costDate && !clearCost && (
-              <span className="text-xs leading-relaxed text-muted">
-                Há um custo guardado sem data. Informe o dia para refazer, ou{' '}
-                <button type="button" onClick={() => setClearCost(true)} className="text-primary underline">
-                  remova o custo
-                </button>
-                .
-              </span>
-            )}
-            {clearCost && <span className="text-xs text-muted">O custo será removido ao salvar.</span>}
-          </div>
-        )}
-        {isDepix && increased && <p className="text-xs text-muted">A nova média sai da resposta acima.</p>}
-        {!isDepix && (
+        {info.btcBased && (
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Preço médio pago por {info.unit} (US$)</span>
           <input autoComplete="off" inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" disabled={increased} className="field w-full bg-background disabled:opacity-50" />

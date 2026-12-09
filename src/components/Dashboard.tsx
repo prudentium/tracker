@@ -342,7 +342,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
           initial={editing === 'new' ? undefined : editing}
           assets={data.assets}
           prices={data.prices}
-          history={data.history}
           onSave={saveAsset}
           onDelete={deleteAsset}
           onClose={() => setEditing(null)}

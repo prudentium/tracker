@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { btcCostBasis, depixCostOn, migrateTxPrices, priceOn, weightedAvgPrice } from './pl'
+import { btcCostBasis, migrateTxPrices, priceOn, weightedAvgPrice } from './pl'
 import { totals, valueAsset } from './portfolio'
 import type { Asset, BtcTxEvent, Prices } from './types'
 import { normalize } from './vault'
@@ -163,31 +163,5 @@ describe('pl: média ponderada manual', () => {
     expect(weightedAvgPrice(2, 150, 1, 999)).toBe(150)
     expect(weightedAvgPrice(2, 150, 2, 999)).toBe(150)
     expect(weightedAvgPrice(0, 150, 1, 200)).toBe(200)
-  })
-})
-
-describe('pl: custo do DePix pelo dia da compra', () => {
-  // Câmbio inventado: R$ 5 por dólar num dia, R$ 4 em outro.
-  const fx: [string, number][] = [
-    ['2026-01-10', 5],
-    ['2026-02-10', 4],
-  ]
-  it('1 DePix é R$ 1 dividido pelo câmbio guardado daquele dia', () => {
-    expect(depixCostOn(fx, '2026-01-10', '2026-12-09')).toEqual({ usd: 0.2, fx: 5, fxDate: '2026-01-10' })
-    // Até 3 dias de buraco usa o ponto anterior, dizendo qual foi.
-    expect(depixCostOn(fx, '2026-01-12', '2026-12-09')).toEqual({ usd: 0.2, fx: 5, fxDate: '2026-01-10' })
-    // Compras em dias diferentes misturam pela média ponderada de sempre.
-    const a = depixCostOn(fx, '2026-01-10', '2026-12-09')
-    const b = depixCostOn(fx, '2026-02-10', '2026-12-09')
-    if (!('usd' in a) || !('usd' in b)) throw new Error('sem câmbio')
-    expect(weightedAvgPrice(100, a.usd, 200, b.usd)).toBeCloseTo(0.225)
-  })
-
-  it('fora da série, buraco grande, futuro e data torta não inventam câmbio', () => {
-    expect(depixCostOn(fx, '2025-01-10', '2026-12-09')).toEqual({ error: 'sem-cambio' })
-    expect(depixCostOn(fx, '2026-01-20', '2026-12-09')).toEqual({ error: 'sem-cambio' })
-    expect(depixCostOn([], '2026-01-10', '2026-12-09')).toEqual({ error: 'sem-cambio' })
-    expect(depixCostOn(fx, '2026-12-10', '2026-12-09')).toEqual({ error: 'futura' })
-    expect(depixCostOn(fx, '2026-02-31', '2026-12-09')).toEqual({ error: 'invalida' })
   })
 })
