@@ -66,7 +66,9 @@ export default function DataActions({ data, session, onReplace, onChangePassword
         Privacidade: os saldos e o histórico de movimentos BTC são consultados no mempool.space (ou no blockstream.info) e num
         RPC público da Base, direto deste aparelho. Esses servidores veem o seu IP e podem
         ligar entre si os endereços consultados. O xpub em si nunca sai daqui: os endereços são
-        derivados no aparelho.
+        derivados no aparelho. Os preços vêm da CoinGecko em séries amplas, nunca por data de
+        compra: o casamento com as suas entradas acontece aqui, e as correções de preço ficam só
+        no cofre.
       </p>
       {changingPassword && (
         <ChangePasswordDialog

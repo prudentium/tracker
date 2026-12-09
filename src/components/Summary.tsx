@@ -19,7 +19,7 @@ export default function Summary({ total, hidden }: Props) {
       </p>
       {total.cost > 0 && (
         <p className={`tabular mt-1 text-sm ${tone}`}>
-          {h(signedBrl(total.pnl))} ({fmtPct(total.pnlPct)}) <span className="text-muted">{total.partial ? 'nos ativos com preço médio' : 'sobre o custo'}</span>
+          {h(signedBrl(total.pnl))} ({fmtPct(total.pnlPct)}) <span className="text-muted">{total.estimated ? 'estimado, ' : ''}{total.partial ? 'na parte com preço' : 'sobre o custo'}</span>
         </p>
       )}
     </section>

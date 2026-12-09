@@ -12,6 +12,7 @@ interface Props {
   onSave: (a: Asset) => void
   onDelete: (id: string) => void
   onClose: () => void
+  onShowPnl?: (a: Asset) => void
 }
 
 const KINDS = Object.keys(KIND_INFO) as AssetKind[]
@@ -26,7 +27,7 @@ const SCRIPTS: { value: ScriptType; label: string }[] = [
 
 const input = 'h-12 w-full rounded-xl border border-border bg-background px-4 outline-none focus:border-primary'
 
-export default function AssetForm({ initial, assets, onSave, onDelete, onClose }: Props) {
+export default function AssetForm({ initial, assets, onSave, onDelete, onClose, onShowPnl }: Props) {
   const [kind, setKind] = useState<AssetKind>(initial?.kind ?? 'btc-onchain')
   const [label, setLabel] = useState(initial?.label ?? '')
   const [source, setSource] = useState(initial?.source ?? '')
@@ -94,6 +95,8 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
       addressCount: info.auto && unchanged ? initial?.addressCount : undefined,
       scanCache: info.auto && unchanged ? initial?.scanCache : undefined,
       txHistory: info.auto && unchanged ? initial?.txHistory : undefined,
+      // Correção de preço não é cache: sobrevive até à troca de origem.
+      txPrices: initial?.txPrices,
     })
   }
 
@@ -174,7 +177,22 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Preço médio pago por {info.unit} (R$)</span>
           <input inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" className={input} />
+          {kind === 'btc-onchain' && (
+            <span className="text-xs leading-relaxed text-muted">
+              Se preencher, este preço médio vence o histórico automático de entradas.
+            </span>
+          )}
         </label>
+
+        {initial?.kind === 'btc-onchain' && onShowPnl && (
+          <button
+            type="button"
+            onClick={() => onShowPnl(initial)}
+            className="h-12 rounded-xl border border-border text-sm font-medium text-primary"
+          >
+            Entradas e preços do L/P
+          </button>
+        )}
 
         {error && (
           <p role="alert" className="text-sm text-loss">

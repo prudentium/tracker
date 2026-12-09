@@ -2,8 +2,9 @@ import { fetchUsdcBalance } from './base'
 import { addressInSource, fetchBtcBalance, parseBtcSource } from './btc'
 import { isAbortError } from './net'
 import { toLocalDate } from './format'
+import { btcCostBasis } from './pl'
 import { fetchHistory, fetchPrices } from './prices'
-import type { Asset, AssetKind, PricePair, Prices, Snapshot, VaultData } from './types'
+import type { Asset, AssetKind, PriceHistory, PricePair, Prices, Snapshot, VaultData } from './types'
 
 export const KIND_INFO: Record<
   AssetKind,
@@ -32,16 +33,43 @@ export interface AssetValuation {
   costBrl: number
   pnlBrl: number
   pnlPct: number
+  /** Preço médio efetivo do custo usado, para a tela e o CSV. */
+  avgPriceBrl: number
+  /** L/P usa preço de dia de entrada ainda sem correção manual. */
+  pnlEstimated: boolean
+  /** Sats BTC fora do L/P por falta de preço. */
+  unpricedSats: number
 }
 
-export function valueAsset(asset: Asset, prices?: Prices): AssetValuation {
+/**
+ * Valor e L/P de um ativo. Preço médio informado à mão vence sempre: é a
+ * correção simples, e nunca é descartado em silêncio. Sem ele, BTC on-chain
+ * com histórico usa o custo das entradas (ver pl.ts), comparando só os sats
+ * com preço; os demais ativos ficam sem L/P até terem preço médio.
+ */
+export function valueAsset(asset: Asset, prices?: Prices, history?: PriceHistory): AssetValuation {
   const price = prices ? unitPrice(asset.kind, prices) : { brl: 0, usd: 0 }
   const valueBrl = asset.quantity * price.brl
   const valueUsd = asset.quantity * price.usd
   const sats = prices && prices.btc.brl > 0 ? (valueBrl / prices.btc.brl) * 1e8 : 0
-  const costBrl = asset.quantity * asset.avgPriceBrl
-  const pnlBrl = valueBrl - costBrl
-  return { asset, valueBrl, valueUsd, sats, costBrl, pnlBrl, pnlPct: costBrl > 0 ? pnlBrl / costBrl : NaN }
+  const base = { asset, valueBrl, valueUsd, sats, pnlEstimated: false, unpricedSats: 0 }
+  if (asset.avgPriceBrl > 0 || asset.kind !== 'btc-onchain') {
+    const costBrl = asset.quantity * asset.avgPriceBrl
+    const pnlBrl = valueBrl - costBrl
+    return { ...base, costBrl, pnlBrl, pnlPct: costBrl > 0 ? pnlBrl / costBrl : NaN, avgPriceBrl: asset.avgPriceBrl }
+  }
+  const basis = btcCostBasis(asset, history?.btcBrl)
+  if (!basis) return { ...base, costBrl: 0, pnlBrl: 0, pnlPct: NaN, avgPriceBrl: 0 }
+  const pnlBrl = (basis.pricedSats / 1e8) * price.brl - basis.costBrl
+  return {
+    ...base,
+    costBrl: basis.costBrl,
+    pnlBrl,
+    pnlPct: basis.costBrl > 0 ? pnlBrl / basis.costBrl : NaN,
+    avgPriceBrl: basis.pricedSats > 0 ? basis.costBrl / (basis.pricedSats / 1e8) : 0,
+    pnlEstimated: basis.estimated,
+    unpricedSats: basis.unpricedSats,
+  }
 }
 
 export function totals(vals: AssetValuation[]) {
@@ -53,12 +81,14 @@ export function totals(vals: AssetValuation[]) {
     }),
     { brl: 0, usd: 0, sats: 0 },
   )
-  // Lucro/prejuízo compara só ativos com preço médio informado (e já cotados).
+  // Lucro/prejuízo compara só a parte com custo conhecido (e já cotada).
   const priced = vals.filter((v) => v.costBrl > 0 && v.valueBrl > 0)
   const cost = priced.reduce((s, v) => s + v.costBrl, 0)
   const pnl = priced.reduce((s, v) => s + v.pnlBrl, 0)
-  const partial = priced.length < vals.filter((v) => v.asset.quantity > 0).length
-  return { ...t, cost, pnl, pnlPct: cost > 0 ? pnl / cost : NaN, partial }
+  const partial =
+    priced.length < vals.filter((v) => v.asset.quantity > 0).length || vals.some((v) => v.unpricedSats > 0)
+  const estimated = priced.some((v) => v.pnlEstimated)
+  return { ...t, cost, pnl, pnlPct: cost > 0 ? pnl / cost : NaN, partial, estimated }
 }
 
 /** Separa o que é bitcoin de verdade do que é dólar/real. */
@@ -191,8 +221,9 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
 
   let history = data.history
   const today = toLocalDate(new Date())
-  if (!history || toLocalDate(new Date(history.fetchedAt)) !== today) {
-    history = await fetchHistory(options.signal).catch(() => data.history)
+  // Série curta é a antiga, de 90 dias: busca a ampla mesmo no mesmo dia.
+  if (!history || toLocalDate(new Date(history.fetchedAt)) !== today || history.btcBrl.length < 300) {
+    history = await fetchHistory(options.signal, data.history).catch(() => data.history)
   }
   if (options.signal?.aborted) {
     return { data: { ...data, assets, prices: pricesRes, history }, errors: [], cancelled: true }
