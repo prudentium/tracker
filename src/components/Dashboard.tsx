@@ -156,12 +156,12 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const toggleHidden = () => onChange({ ...data, settings: { ...data.settings, hideBalances: !hidden } })
 
   return (
-    // Casca fixa: cabeçalho e barra de abas fora da rolagem, cada um com a
-    // sua área segura. O conteúdo não passa mais sob a Dynamic Island, e o
-    // cabeçalho não depende de sticky dentro de flex, que falhava no Safari.
-    <div className="flex h-dvh flex-col">
-      <header className="shrink-0 bg-background/90 pt-[env(safe-area-inset-top)] backdrop-blur">
-        <div className="mx-auto flex w-full max-w-xl items-center justify-between px-4 py-2">
+    // Casca de tela cheia (ver .app-shell: dvh no PWA do iOS sobra faixa
+    // preta). Cabeçalho e pílula flutuam em vidro sobre a rolagem, com a
+    // área segura de cada um; o conteúdo começa abaixo da Dynamic Island.
+    <div className="app-shell relative flex flex-col overflow-hidden">
+      <header className="glass-bar absolute inset-x-0 top-0 z-20 pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-12 w-full max-w-xl items-center justify-between px-4">
           <h1 className="text-[17px] font-semibold">{TABS.find((t) => t.id === tab)?.label}</h1>
           <nav className="flex items-center" aria-label="Ações">
             <IconButton label={hidden ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={toggleHidden}>
@@ -196,13 +196,13 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         onScroll={(e) => {
           scrollTops.current[view] = e.currentTarget.scrollTop
         }}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="min-h-0 flex-1 overflow-y-auto pt-[calc(env(safe-area-inset-top)+3rem)]"
       >
         <div
           role="tabpanel"
           id={`painel-${tab}`}
           aria-labelledby={`tab-${tab}`}
-          className="mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pb-8"
+          className="mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pb-32"
         >
           {tab === 'carteira' && (
             <>
@@ -229,7 +229,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
               <Summary total={total} hidden={hidden} />
 
               {!refreshing && (
-                <p className="-mt-4 flex min-h-11 items-center text-xs text-muted">
+                <p className="-mt-5 text-xs text-muted">
                   Preços atualizados {relativeTime(data.prices?.updatedAt)}
                 </p>
               )}
@@ -242,7 +242,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                 </ul>
               )}
 
-              <Chart points={series} hidden={hidden} />
+              <Chart points={series} assets={data.assets} hidden={hidden} />
 
               <Breakdown vals={vals} hidden={hidden} onToggle={toggleEquivalent} />
 

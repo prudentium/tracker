@@ -1,6 +1,6 @@
 import type { PriceHistory, Prices } from './types'
 import { toLocalDate } from './format'
-import { withTimeout } from './net'
+import { isAbortError, sleep, withTimeout } from './net'
 
 const CG = 'https://api.coingecko.com/api/v3'
 
@@ -19,7 +19,7 @@ export async function fetchPrices(signal?: AbortSignal): Promise<Prices> {
 }
 
 async function dailyBrl(id: string, days: number, signal?: AbortSignal): Promise<[string, number][]> {
-  const res = await fetch(`${CG}/coins/${id}/market_chart?vs_currency=brl&days=${days}&interval=daily`, {
+  const res = await fetch(`${CG}/coins/${id}/market_chart?vs_currency=brl&days=${days}`, {
     signal: withTimeout(signal, 15_000),
   })
   if (!res.ok) throw new Error(`CoinGecko respondeu ${res.status}`)
@@ -37,7 +37,18 @@ async function dailyBrl(id: string, days: number, signal?: AbortSignal): Promise
  * a série só cresce com o tempo em vez de perder o passado a cada ano.
  */
 export async function fetchHistory(signal?: AbortSignal, previous?: PriceHistory): Promise<PriceHistory> {
-  const [fresh, usdcBrl] = await Promise.all([dailyBrl('bitcoin', 365, signal), dailyBrl('usd-coin', 90, signal)])
+  // Sequencial e independente, nunca Promise.all: sem chave a CoinGecko
+  // limita por IP e devolve 429 com facilidade, e antes uma falha do USDC
+  // derrubava a série ampla do BTC junto, em silêncio. Era isso que deixava
+  // o cache antigo de 90 dias vivo para sempre: entradas além de cerca de
+  // três meses ficavam sem preço. BTC vem primeiro; USDC que falha mantém o
+  // cache. Sem interval=daily: acima de 90 dias a fonte já devolve diário.
+  const fresh = await dailyBrl('bitcoin', 365, signal)
+  await sleep(1200, signal)
+  const usdcBrl = await dailyBrl('usd-coin', 90, signal).catch((e) => {
+    if (isAbortError(e)) throw e
+    return previous?.usdcBrl ?? []
+  })
   const byDay = new Map(previous?.btcBrl ?? [])
   for (const [day, price] of fresh) byDay.set(day, price)
   const btcBrl = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-4000)

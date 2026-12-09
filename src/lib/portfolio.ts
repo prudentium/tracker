@@ -220,10 +220,15 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
   for (const a of assets) if (a.error && auto.some((x) => x.id === a.id)) errors.push(`${a.label}: ${a.error}`)
 
   let history = data.history
+  let historyError: string | undefined
   const today = toLocalDate(new Date())
   // Série curta é a antiga, de 90 dias: busca a ampla mesmo no mesmo dia.
   if (!history || toLocalDate(new Date(history.fetchedAt)) !== today || history.btcBrl.length < 300) {
-    history = await fetchHistory(options.signal, data.history).catch(() => data.history)
+    history = await fetchHistory(options.signal, data.history).catch((e: Error) => {
+      // Falha dita, não engolida: série curta sem aviso vira "sem preço" misterioso.
+      if (!isAbortError(e)) historyError = `Histórico de preços: ${e.message}. Atualize de novo em um minuto.`
+      return data.history
+    })
   }
   if (options.signal?.aborted) {
     return { data: { ...data, assets, prices: pricesRes, history }, errors: [], cancelled: true }
@@ -242,6 +247,7 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
     })
   }
 
+  if (historyError) errors.push(historyError)
   return { data: { ...data, assets, prices: pricesRes, history, snapshots }, errors, cancelled: false }
 }
 

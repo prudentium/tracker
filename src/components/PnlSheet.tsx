@@ -64,8 +64,12 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
             </p>
             {basis.unpricedSats > 0 && (
               <p className="text-muted">
-                {h(fmtSats(basis.unpricedSats))} sem preço, fora do L/P. A série gratuita em reais
-                volta 365 dias; entrada mais antiga precisa do preço à mão, tocando nela.
+                {h(fmtSats(basis.unpricedSats))} sem preço, fora do L/P.
+                {history?.btcBrl.length
+                  ? ` A série de preços neste aparelho vai de ${new Date(`${history.btcBrl[0][0]}T12:00:00`).toLocaleDateString('pt-BR')} até hoje${history.btcBrl.length < 300 ? ', mais curta que o ano esperado: atualize os saldos para buscar a série ampla' : ''}.`
+                  : ' Ainda não há série de preços neste aparelho: atualize os saldos.'}{' '}
+                Entrada anterior à série precisa do preço à mão, tocando nela. A lista abaixo é
+                todo o histórico confirmado, não só o período com preço.
               </p>
             )}
             {basis.incomplete && (
