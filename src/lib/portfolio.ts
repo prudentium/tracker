@@ -110,6 +110,20 @@ export function breakdown(vals: AssetValuation[]) {
   }
 }
 
+/**
+ * Snapshot só de carteira inteira e fresca: preços vindos, nenhum erro e
+ * todo ativo automático consultado nesta rodada. Sem isto, ativo ainda sem
+ * saldo ou falha parcial vira um registro baixo que depois parece queda.
+ */
+export function canRecordSnapshot(assets: Asset[], prices: Prices | undefined, errors: string[]): boolean {
+  return (
+    !!prices &&
+    errors.length === 0 &&
+    assets.length > 0 &&
+    assets.every((a) => !KIND_INFO[a.kind].auto || (!!a.source && !!a.updatedAt && !a.error))
+  )
+}
+
 function upsertSnapshot(list: Snapshot[], snap: Snapshot): Snapshot[] {
   const rest = list.filter((s) => s.date !== snap.date)
   return [...rest, snap].sort((a, b) => a.date.localeCompare(b.date)).slice(-400)
@@ -235,8 +249,7 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
   }
 
   let snapshots = data.snapshots
-  // Só registra o dia se preços e saldos vieram sem erro.
-  if (pricesRes && errors.length === 0) {
+  if (pricesRes && canRecordSnapshot(assets, pricesRes, errors)) {
     const t = totals(assets.map((a) => valueAsset(a, pricesRes)))
     snapshots = upsertSnapshot(snapshots, {
       date: today,

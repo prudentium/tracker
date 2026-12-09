@@ -1,4 +1,5 @@
 import { Settings, Target, Wallet } from 'lucide-react'
+import { pillClass, usePillDrag } from './Segmented'
 
 export type Tab = 'carteira' | 'acumulo' | 'ajustes'
 
@@ -19,6 +20,8 @@ interface Props {
  * dela sem z-index. Trocar de aba não desliza: no iOS, aba troca e pronto.
  */
 export default function TabBar({ tab, onTab }: Props) {
+  const index = TABS.findIndex((t) => t.id === tab)
+  const { ref, handlers, dragging, pillStyle } = usePillDrag(TABS.length, index, (i) => onTab(TABS[i].id))
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
     e.preventDefault()
@@ -33,13 +36,9 @@ export default function TabBar({ tab, onTab }: Props) {
       aria-label="Seções"
       className="glass absolute inset-x-4 bottom-[calc(env(safe-area-inset-bottom)/2+10px)] z-20 mx-auto max-w-md rounded-full p-1.5"
     >
-      <div role="tablist" aria-label="Seções" onKeyDown={onKeyDown} className="relative grid grid-cols-3">
-        {/* Pílula da aba ativa deslizando, como no iOS; some no movimento reduzido. */}
-        <span
-          aria-hidden
-          className="absolute inset-y-0 w-1/3 rounded-full bg-white/12 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]"
-          style={{ transform: `translateX(${TABS.findIndex((t) => t.id === tab) * 100}%)` }}
-        />
+      <div ref={ref} {...handlers} role="tablist" aria-label="Seções" onKeyDown={onKeyDown} className="relative grid touch-pan-y grid-cols-3">
+        {/* Pílula da aba ativa: desliza no toque e acompanha o dedo no arrasto. */}
+        <span aria-hidden className={pillClass(dragging)} style={pillStyle} />
         {TABS.map(({ id, label, Icon }) => {
           const active = tab === id
           return (
