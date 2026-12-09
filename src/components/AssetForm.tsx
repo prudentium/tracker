@@ -3,14 +3,17 @@ import { Check } from 'lucide-react'
 import { isEvmAddress } from '../lib/base'
 import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
 import { fmtBrl, fmtQty, parseNumber } from '../lib/format'
-import { KIND_INFO, findDuplicateSource } from '../lib/portfolio'
-import type { Asset, AssetKind, ScriptType } from '../lib/types'
+import { weightedAvgPrice } from '../lib/pl'
+import { KIND_INFO, findDuplicateSource, unitPrice } from '../lib/portfolio'
+import type { Asset, AssetKind, Prices, ScriptType } from '../lib/types'
 import AssetIcon from './AssetIcon'
 import Modal from './Modal'
 
 interface Props {
   initial?: Asset
   assets: Asset[]
+  /** Preços já em cache, só para pré-preencher; nenhuma consulta nova. */
+  prices?: Prices
   onSave: (a: Asset) => void
   onDelete: (id: string) => void
   onClose: () => void
@@ -26,7 +29,13 @@ const SCRIPTS: { value: ScriptType; label: string }[] = [
   { value: 'tr', label: 'Taproot (bc1p…)' },
 ]
 
-export default function AssetForm({ initial, assets, onSave, onDelete, onClose }: Props) {
+/** O que foi o aumento da quantidade manual. O app não adivinha. */
+type Increase = 'compra' | 'transferencia' | 'manter'
+
+/** Número para campo editável: centavos no grande, casas no DePix. */
+const inputNumber = (v: number) => String(Number(v.toFixed(v >= 1 ? 2 : 6))).replace('.', ',')
+
+export default function AssetForm({ initial, assets, prices, onSave, onDelete, onClose }: Props) {
   const [kind, setKind] = useState<AssetKind>(initial?.kind ?? 'btc-onchain')
   const [label, setLabel] = useState(initial?.label ?? '')
   const [source, setSource] = useState(initial?.source ?? '')
@@ -34,6 +43,13 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
   const [quantity, setQuantity] = useState(initial ? String(initial.quantity).replace('.', ',') : '')
   const [avgPrice, setAvgPrice] = useState(initial?.avgPriceUsd ? String(initial.avgPriceUsd).replace('.', ',') : '')
   const [dropLegacy, setDropLegacy] = useState(false)
+  const [increase, setIncrease] = useState<Increase>('compra')
+  // Compra pré-preenchida com o preço de agora já em cache; transferência
+  // começa vazia de propósito, porque o custo antigo só o dono sabe.
+  const [buyPrice, setBuyPrice] = useState(() =>
+    initial && prices ? inputNumber(unitPrice(initial.kind, prices).usd) : '',
+  )
+  const [oldCost, setOldCost] = useState('')
   const [error, setError] = useState('')
 
   // Trocar o tipo sozinho não é alteração: não há o que perder. Campo
@@ -53,6 +69,27 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
     () => (kind === 'btc-onchain' && source.trim() && !/^(bc1|[13])/.test(source.trim()) ? previewFirstAddress(source, scriptType) : null),
     [kind, source, scriptType],
   )
+
+  // Preço médio manual envelhece: compra nova herdava em silêncio o preço
+  // velho. Aumentou e já havia média em dólar, o formulário pergunta o que
+  // foi a diferença. Diminuir mantém a média. Sem média guardada, o campo
+  // de sempre vale para tudo e nada é perguntado.
+  const parsedQty = parseNumber(quantity)
+  const baseAvg = avgPrice.trim() ? parseNumber(avgPrice) : 0
+  const manualEdit = !!initial && !info.auto && (initial.avgPriceUsd ?? 0) > 0
+  const increased =
+    manualEdit && !!initial && Number.isFinite(parsedQty) && parsedQty > initial.quantity && baseAvg > 0
+  const decreased = manualEdit && !!initial && Number.isFinite(parsedQty) && parsedQty < initial.quantity
+  const diffText = increase === 'compra' ? buyPrice : oldCost
+  const diffPrice = diffText.trim() ? parseNumber(diffText) : NaN
+  const newAvg =
+    increased && initial
+      ? increase === 'manter'
+        ? baseAvg
+        : Number.isFinite(diffPrice) && diffPrice > 0
+          ? weightedAvgPrice(initial.quantity, baseAvg, parsedQty, diffPrice)
+          : NaN
+      : NaN
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -76,8 +113,14 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
       !!initial && initial.source === src && (initial.scriptType ?? 'auto') === (script ?? 'auto')
     const qty = info.auto ? (unchanged && initial ? initial.quantity : 0) : parseNumber(quantity)
     if (!info.auto && (!Number.isFinite(qty) || qty < 0)) return setError('Quantidade inválida')
-    const avg = avgPrice.trim() ? parseNumber(avgPrice) : 0
+    let avg = avgPrice.trim() ? parseNumber(avgPrice) : 0
     if (!Number.isFinite(avg) || avg < 0) return setError('Preço médio inválido')
+    if (increased && initial) {
+      if (increase !== 'manter' && (!Number.isFinite(diffPrice) || diffPrice <= 0)) {
+        return setError(increase === 'compra' ? 'Informe o preço dessa compra' : 'Informe o custo antigo dessa parte')
+      }
+      avg = increase === 'manter' ? avg : weightedAvgPrice(initial.quantity, avg, qty, diffPrice)
+    }
 
     const duplicate = info.auto
       ? findDuplicateSource(assets, { id: initial?.id ?? '', kind, source: src, scriptType: script })
@@ -190,10 +233,70 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
             </span>
           </label>
         ) : (
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm text-muted">Quantidade ({info.unit})</span>
-            <input autoComplete="off" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0,00" className="field w-full bg-background" />
-          </label>
+          <>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-sm text-muted">Quantidade ({info.unit})</span>
+              <input autoComplete="off" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0,00" className="field w-full bg-background" />
+              {decreased && <span className="text-xs text-muted">Diminuir não muda o preço médio.</span>}
+            </label>
+            {increased && initial && (
+              <div className="flex flex-col gap-3 rounded-xl bg-surface-2 p-3">
+                <span className="text-sm">
+                  Aumentou {fmtQty(parsedQty - initial.quantity)} {info.unit}. O que foi?
+                </span>
+                <div role="radiogroup" aria-label="O que foi o aumento" className="flex flex-col">
+                  {(
+                    [
+                      ['compra', 'Compra nova'],
+                      ['transferencia', 'Transferência minha, já era meu'],
+                      ['manter', 'Só corrigir, manter a média'],
+                    ] as [Increase, string][]
+                  ).map(([value, text]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={increase === value}
+                      onClick={() => setIncrease(value)}
+                      className="flex min-h-11 items-center gap-2 text-left text-[15px]"
+                    >
+                      <span className="flex-1">{text}</span>
+                      {increase === value && <Check className="size-5 text-primary" aria-hidden />}
+                    </button>
+                  ))}
+                </div>
+                {increase !== 'manter' && (
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-sm text-muted">
+                      {increase === 'compra'
+                        ? `Preço pago por ${info.unit} nessa compra (US$)`
+                        : `Custo antigo por ${info.unit} (US$)`}
+                    </span>
+                    <input
+                      autoComplete="off"
+                      inputMode="decimal"
+                      value={diffText}
+                      onChange={(e) => (increase === 'compra' ? setBuyPrice(e.target.value) : setOldCost(e.target.value))}
+                      placeholder="0,00"
+                      className="field w-full bg-background"
+                    />
+                    <span className="text-xs leading-relaxed text-muted">
+                      {increase === 'compra'
+                        ? prices
+                          ? 'Pré-preenchido com o preço de agora. Ajuste se comprou em outro dia.'
+                          : 'Só o preço dessa parte, não a média inteira.'
+                        : 'O preço de quando comprou, não o de hoje. O app não sabe de onde veio.'}
+                    </span>
+                  </label>
+                )}
+                {Number.isFinite(newAvg) && (
+                  <span className="text-sm text-muted">
+                    Nova média: US$ {fmtQty(newAvg, 6)} por {info.unit}
+                  </span>
+                )}
+              </div>
+            )}
+          </>
         )}
 
         {isXpub && (
@@ -224,7 +327,8 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
 
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Preço médio pago por {info.unit} (US$)</span>
-          <input autoComplete="off" inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" className="field w-full bg-background" />
+          <input autoComplete="off" inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" disabled={increased} className="field w-full bg-background disabled:opacity-50" />
+          {increased && <span className="text-xs text-muted">A nova média sai da resposta acima.</span>}
           {kind === 'btc-onchain' && (
             <span className="text-xs leading-relaxed text-muted">
               Se preencher, este preço médio vence o histórico automático de entradas.

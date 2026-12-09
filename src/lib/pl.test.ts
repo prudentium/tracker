@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { btcCostBasis, migrateTxPrices, priceOn } from './pl'
+import { btcCostBasis, migrateTxPrices, priceOn, weightedAvgPrice } from './pl'
 import { totals, valueAsset } from './portfolio'
 import type { Asset, BtcTxEvent, Prices } from './types'
 import { normalize } from './vault'
@@ -147,5 +147,21 @@ describe('pl: na carteira', () => {
     // Migração grava o dólar ao lado, nunca apaga o real.
     expect(migrateTxPrices(old, fx).txPrices).toEqual([{ txid: txid(2), brl: 1_400_000, usd: 280_000 }])
     expect(migrateTxPrices(old, []).txPrices).toEqual(old.txPrices)
+  })
+})
+
+describe('pl: média ponderada manual', () => {
+  it('só a diferença ganha preço novo; o custo antigo fica', () => {
+    // 1 unidade a 100 + 1 a 200 = média 150, não 200 nem 100.
+    expect(weightedAvgPrice(1, 100, 2, 200)).toBe(150)
+    expect(weightedAvgPrice(3, 100, 4, 200)).toBe(125)
+    // Transferência própria é a mesma conta com o custo antigo informado.
+    expect(weightedAvgPrice(1, 100, 2, 80)).toBe(90)
+  })
+
+  it('diminuir mantém a média e partir do zero usa o preço da diferença', () => {
+    expect(weightedAvgPrice(2, 150, 1, 999)).toBe(150)
+    expect(weightedAvgPrice(2, 150, 2, 999)).toBe(150)
+    expect(weightedAvgPrice(0, 150, 1, 200)).toBe(200)
   })
 })

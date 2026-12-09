@@ -144,3 +144,15 @@ export function migrateTxPrices(asset: Asset, usdcBrl: [string, number][] = []):
   })
   return changed ? { ...asset, txPrices } : asset
 }
+
+/**
+ * Média ponderada quando a quantidade manual aumenta: o custo antigo fica,
+ * só a diferença ganha o preço informado (compra nova ou custo antigo de
+ * uma transferência própria). Diminuir não muda a média, como manda o
+ * custo médio. Sem quantidade antiga, a média é o preço da diferença.
+ */
+export function weightedAvgPrice(oldQty: number, oldAvg: number, newQty: number, diffPrice: number): number {
+  if (newQty <= oldQty) return oldAvg
+  if (oldQty <= 0) return diffPrice
+  return (oldQty * oldAvg + (newQty - oldQty) * diffPrice) / newQty
+}
