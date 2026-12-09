@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Lock, Upload } from 'lucide-react'
 import { createSession, type CryptoSession } from '../lib/crypto'
 import { emptyVault, type VaultData } from '../lib/types'
-import { hasVault, readStoredBlob, saveVault, unlockBlob, wipeVault } from '../lib/vault'
+import { downloadFile, stamp } from '../lib/export'
+import { readRaw, readStoredBlob, saveVault, unlockBlob, vaultState, wipeVault } from '../lib/vault'
 import RestoreDialog from './RestoreDialog'
 
 interface Props {
@@ -12,7 +13,9 @@ interface Props {
 const MIN_LENGTH = 8
 
 export default function Login({ onUnlock }: Props) {
-  const [exists, setExists] = useState(hasVault)
+  const [state, setState] = useState(vaultState)
+  const exists = state !== 'empty'
+  const corrupt = state === 'corrupt'
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
@@ -34,6 +37,7 @@ export default function Login({ onUnlock }: Props) {
         const { session, data } = await unlockBlob(password, blob)
         onUnlock(session, data)
       } else {
+        if (vaultState() !== 'empty') throw new Error('Já existem dados neste aparelho. Recarregue o app.')
         const session = await createSession(password)
         const data = emptyVault()
         await saveVault(session, data)
@@ -48,7 +52,7 @@ export default function Login({ onUnlock }: Props) {
   function reset() {
     if (!confirm_('Apagar todos os dados deste aparelho? Isso não pode ser desfeito.')) return
     wipeVault()
-    setExists(false)
+    setState('empty')
     setPassword('')
     setError('')
   }
@@ -59,12 +63,23 @@ export default function Login({ onUnlock }: Props) {
         <img src="./icons/icon-192.png" alt="" className="size-16 rounded-2xl" />
         <h1 className="text-2xl font-semibold">Carteira</h1>
         <p className="text-sm leading-relaxed text-muted text-pretty">
-          {exists
+          {corrupt
+            ? 'Há dados salvos neste aparelho que não foi possível ler. Nada foi alterado. Exporte o conteúdo antes de qualquer outra ação.'
+            : exists
             ? 'Digite sua senha para desbloquear.'
             : 'Crie uma senha. Ela cifra seus dados neste aparelho e nunca é salva. Se esquecer, os dados serão perdidos.'}
         </p>
       </header>
 
+      {corrupt ? (
+        <button
+          type="button"
+          onClick={() => downloadFile(`carteira-bruto-${stamp()}.json`, readRaw() ?? '', 'application/json')}
+          className="h-12 rounded-xl bg-primary font-medium text-primary-foreground"
+        >
+          Exportar conteúdo bruto
+        </button>
+      ) : (
       <form onSubmit={submit} className="flex flex-col gap-3">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Senha</span>
@@ -103,6 +118,7 @@ export default function Login({ onUnlock }: Props) {
           {busy ? 'Processando…' : exists ? 'Desbloquear' : 'Criar cofre'}
         </button>
       </form>
+      )}
 
       <div className="flex flex-col items-center gap-2">
         <button
@@ -115,7 +131,7 @@ export default function Login({ onUnlock }: Props) {
         </button>
         {exists && (
           <button type="button" onClick={reset} className="h-11 px-3 text-sm text-loss/80">
-            Esqueci a senha (apagar dados)
+            {corrupt ? 'Apagar dados ilegíveis' : 'Esqueci a senha (apagar dados)'}
           </button>
         )}
       </div>

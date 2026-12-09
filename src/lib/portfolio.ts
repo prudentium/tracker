@@ -49,12 +49,34 @@ export function totals(vals: AssetValuation[]) {
       brl: acc.brl + v.valueBrl,
       usd: acc.usd + v.valueUsd,
       sats: acc.sats + v.sats,
-      cost: acc.cost + v.costBrl,
     }),
-    { brl: 0, usd: 0, sats: 0, cost: 0 },
+    { brl: 0, usd: 0, sats: 0 },
   )
-  const pnl = t.brl - t.cost
-  return { ...t, pnl, pnlPct: t.cost > 0 ? pnl / t.cost : NaN }
+  // Lucro/prejuízo compara só ativos com preço médio informado (e já cotados).
+  const priced = vals.filter((v) => v.costBrl > 0 && v.valueBrl > 0)
+  const cost = priced.reduce((s, v) => s + v.costBrl, 0)
+  const pnl = priced.reduce((s, v) => s + v.pnlBrl, 0)
+  const partial = priced.length < vals.filter((v) => v.asset.quantity > 0).length
+  return { ...t, cost, pnl, pnlPct: cost > 0 ? pnl / cost : NaN, partial }
+}
+
+/** Separa o que é bitcoin de verdade do que é dólar/real. */
+export function breakdown(vals: AssetValuation[]) {
+  const btc = vals.filter((v) => KIND_INFO[v.asset.kind].btcBased)
+  const fiat = vals.filter((v) => !KIND_INFO[v.asset.kind].btcBased)
+  const sum = (list: AssetValuation[], f: (v: AssetValuation) => number) => list.reduce((s, v) => s + f(v), 0)
+  return {
+    btc: {
+      sats: sum(btc, (v) => v.asset.quantity * 1e8),
+      brl: sum(btc, (v) => v.valueBrl),
+      usd: sum(btc, (v) => v.valueUsd),
+    },
+    fiat: { brl: sum(fiat, (v) => v.valueBrl), usd: sum(fiat, (v) => v.valueUsd) },
+    equivalentSats: sum(
+      vals.filter((v) => v.asset.inEquivalent !== false),
+      (v) => v.sats,
+    ),
+  }
 }
 
 function upsertSnapshot(list: Snapshot[], snap: Snapshot): Snapshot[] {

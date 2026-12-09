@@ -1,4 +1,4 @@
-import { HIDDEN, fmtBrl, fmtPct, fmtSats, fmtUsd, signedBrl } from '../lib/format'
+import { HIDDEN, fmtBrl, fmtPct, fmtUsd, signedBrl } from '../lib/format'
 import type { totals } from '../lib/portfolio'
 
 interface Props {
@@ -16,12 +16,10 @@ export default function Summary({ total, hidden }: Props) {
       <p className="tabular text-4xl font-semibold tracking-tight">{h(fmtBrl(total.brl))}</p>
       <p className="tabular flex flex-wrap gap-x-3 text-sm text-muted">
         <span>{h(fmtUsd(total.usd))}</span>
-        <span aria-hidden>·</span>
-        <span>{h(fmtSats(total.sats))}</span>
       </p>
       {total.cost > 0 && (
         <p className={`tabular mt-1 text-sm ${tone}`}>
-          {h(signedBrl(total.pnl))} ({fmtPct(total.pnlPct)}) <span className="text-muted">sobre o custo</span>
+          {h(signedBrl(total.pnl))} ({fmtPct(total.pnlPct)}) <span className="text-muted">{total.partial ? 'só nos ativos com preço médio' : 'sobre o custo'}</span>
         </p>
       )}
     </section>

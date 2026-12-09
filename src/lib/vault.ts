@@ -17,7 +17,13 @@ export function readStoredBlob(): EncryptedBlob | null {
   }
 }
 
-export const hasVault = () => readStoredBlob() !== null
+export const readRaw = () => localStorage.getItem(STORAGE_KEY)
+
+/** 'corrupt' = há algo salvo que não conseguimos ler. Nunca gravar por cima. */
+export function vaultState(): 'empty' | 'ok' | 'corrupt' {
+  if (readRaw() === null) return 'empty'
+  return readStoredBlob() ? 'ok' : 'corrupt'
+}
 
 export async function saveVault(session: CryptoSession, data: VaultData) {
   const blob = await encryptJson(session, data)
@@ -38,14 +44,17 @@ export function wipeVault() {
   localStorage.removeItem(STORAGE_KEY)
 }
 
-/** Garante que dados antigos/incompletos tenham todos os campos esperados. */
+/** Completa campos ausentes. Formato irreconhecível gera erro em vez de virar cofre vazio. */
 function normalize(v: Partial<VaultData>): VaultData {
+  if (!v || !Array.isArray(v.assets) || (v.version !== undefined && v.version !== 1)) {
+    throw new Error('Formato de dados não reconhecido. Nada foi alterado.')
+  }
   const base = emptyVault()
   return {
     ...base,
     ...v,
     version: 1,
-    assets: Array.isArray(v.assets) ? v.assets : [],
+    assets: v.assets,
     snapshots: Array.isArray(v.snapshots) ? v.snapshots : [],
     settings: { ...base.settings, ...(v.settings ?? {}) },
   }
