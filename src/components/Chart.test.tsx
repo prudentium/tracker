@@ -15,7 +15,7 @@ describe('gráfico e acúmulo na tela', () => {
   it('SVG próprio com slider acessível e sem ponte sobre o buraco', () => {
     const html = renderToStaticMarkup(<Chart points={points} assets={[]} hidden={false} />)
     expect(html).toContain('role="slider"')
-    expect(html).toContain('Estimado')
+    expect(html).toContain('Estimado · saldo de hoje a preços antigos')
     // Um trecho de linha só (dias 3-4); o dia 1 isolado é marcador.
     expect(html.match(/<path[^>]*stroke="var\(--color-primary\)"/g)).toHaveLength(1)
     expect(html).toContain('<circle')

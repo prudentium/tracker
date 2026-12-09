@@ -22,11 +22,11 @@ export default function DataActions({ data, session, onReplace, onChangePassword
 
   async function backup() {
     const blob = await encryptJson(session, data)
-    downloadFile(`carteira-backup-${stamp()}.json`, JSON.stringify(blob), 'application/json')
+    downloadFile(`vigia-backup-${stamp()}.json`, JSON.stringify(blob), 'application/json')
     onBackup()
   }
 
-  const csv = () => downloadFile(`carteira-${stamp()}.csv`, buildCsv(data), 'text/csv;charset=utf-8')
+  const csv = () => downloadFile(`vigia-${stamp()}.csv`, buildCsv(data), 'text/csv;charset=utf-8')
 
   const btn = 'flex h-12 items-center gap-3 px-4 text-left text-sm active:bg-surface-2'
 

@@ -80,7 +80,11 @@ export default function AssetDetail({ val, hasPrices, hidden, onBack, onEdit, on
             {asset.label}
           </h2>
           <p className="text-sm text-muted">
-            {info.name} · {info.auto ? `atualizado ${relativeTime(asset.updatedAt)}` : 'manual'}
+            {asset.label === info.name
+              ? info.auto
+                ? `Atualizado ${relativeTime(asset.updatedAt)}`
+                : 'Manual'
+              : `${info.name} · ${info.auto ? `atualizado ${relativeTime(asset.updatedAt)}` : 'manual'}`}
           </p>
         </div>
         <div className="flex flex-col gap-1">

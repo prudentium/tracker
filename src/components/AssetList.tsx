@@ -41,6 +41,7 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
         const info = KIND_INFO[v.asset.kind]
         const tone = v.pnlUsd > 0 ? 'text-gain' : v.pnlUsd < 0 ? 'text-loss' : 'text-muted'
         const qty = info.btcBased ? fmtSats(v.asset.quantity * 1e8) : `${fmtQty(v.asset.quantity, 2)} ${info.unit}`
+        const tags = [v.pnlEstimated && 'est.', v.unpricedSats > 0 && 'parcial'].filter(Boolean).join(' · ')
         const stale =
           info.auto && (!v.asset.updatedAt || Date.now() - new Date(v.asset.updatedAt).getTime() > 3_600_000)
         return (
@@ -68,7 +69,7 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
                 {!hidden && hasPrices && v.costUsd > 0 && (
                   <span className={`tabular shrink-0 text-xs whitespace-nowrap ${tone}`}>
                     {signedUsdShort(v.pnlUsd)} · {fmtPctShort(v.pnlPct)}
-                    {(v.pnlEstimated || v.unpricedSats > 0) && <span className="opacity-70"> est.</span>}
+                    {tags && <span className="opacity-70"> {tags}</span>}
                   </span>
                 )}
                 {!hidden && hasPrices && v.costUsd === 0 && v.unpricedSats > 0 && (
