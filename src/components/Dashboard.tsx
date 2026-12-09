@@ -56,7 +56,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
       snapshots: r.data.snapshots,
       assets: current.assets.map((a) => {
         const fresh = byId.get(a.id)
-        return fresh && fresh.source === a.source
+        return fresh && fresh.source === a.source && fresh.scriptType === a.scriptType
           ? { ...a, quantity: fresh.quantity, updatedAt: fresh.updatedAt, error: fresh.error, addressCount: fresh.addressCount }
           : a
       }),
@@ -106,7 +106,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
             {hidden ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
           </IconButton>
           <IconButton label="Atualizar saldos" onClick={refresh} disabled={refreshing}>
-            <RefreshCw className={`size-5 ${refreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`size-5 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
           </IconButton>
           <IconButton label="Bloquear" onClick={onLock}>
             <Lock className="size-5" />
@@ -156,7 +156,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onLock }
               Adicionar
             </button>
           </div>
-          <AssetList vals={vals} totalBrl={total.brl} hidden={hidden} onSelect={setEditing} />
+          <AssetList vals={vals} totalBrl={total.brl} hasPrices={!!data.prices} hidden={hidden} onSelect={setEditing} />
         </section>
 
         <Goals btcSats={btcSats} goal={data.settings.goalSats} snapshots={data.snapshots} hidden={hidden} onGoal={setGoal} />

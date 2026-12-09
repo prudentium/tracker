@@ -19,13 +19,26 @@ const month = (m: string) => {
 export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Props) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
+  const [error, setError] = useState('')
   const h = (s: string) => (hidden ? HIDDEN : s)
   const gains = monthlyGains(snapshots).slice(-6)
   const pct = goal ? Math.min(1, btcSats / goal) : 0
 
   function save() {
+    // Campo vazio apaga a meta; texto inválido mantém a meta anterior.
+    if (!text.trim()) {
+      onGoal(undefined)
+      setError('')
+      setEditing(false)
+      return
+    }
     const n = Math.round(Number(text.replace(/\./g, '').replace(',', '.')))
-    onGoal(Number.isFinite(n) && n > 0 ? n : undefined)
+    if (!Number.isFinite(n) || n <= 0) {
+      setError('Informe uma meta em sats maior que zero.')
+      return
+    }
+    onGoal(n)
+    setError('')
     setEditing(false)
   }
 
@@ -37,6 +50,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
           type="button"
           onClick={() => {
             setText(goal ? String(goal) : '')
+            setError('')
             setEditing(!editing)
           }}
           className="flex h-11 items-center px-3 text-[17px] text-primary"
@@ -47,18 +61,29 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
 
       <div className="flex flex-col gap-3 rounded-xl bg-surface p-4">
         {editing && (
-          <div className="flex gap-2">
-            <input
-              inputMode="numeric"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Ex.: 1000000"
-              className="h-12 min-w-0 flex-1 rounded-xl border border-border bg-background px-4 outline-none focus:border-primary"
-            />
-            <button type="button" onClick={save} className="h-12 rounded-xl bg-primary px-4 font-medium text-primary-foreground">
-              Salvar
-            </button>
-          </div>
+          <>
+            <div className="flex gap-2">
+              <input
+                inputMode="numeric"
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value)
+                  setError('')
+                }}
+                placeholder="Ex.: 1000000"
+                aria-label="Meta em sats"
+                className="h-12 min-w-0 flex-1 rounded-xl border border-border bg-background px-4 outline-none focus:border-primary"
+              />
+              <button type="button" onClick={save} className="h-12 rounded-xl bg-primary px-4 font-medium text-primary-foreground">
+                Salvar
+              </button>
+            </div>
+            {error && (
+              <p role="alert" className="text-sm text-loss">
+                {error}
+              </p>
+            )}
+          </>
         )}
         {goal ? (
           <>
