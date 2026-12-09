@@ -64,6 +64,7 @@ export default function Breakdown({ vals, hidden, onToggle }: Props) {
 
       {open && (
         <Modal title="Equivalente em sats" onClose={() => setOpen(false)}>
+          <p className="mb-3 text-sm text-muted">Ativos marcados, convertidos ao preço de agora.</p>
           <div className="flex flex-wrap gap-2">
             {vals.map((v) => {
               const on = v.asset.inEquivalent !== false

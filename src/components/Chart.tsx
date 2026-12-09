@@ -115,7 +115,7 @@ export default function Chart({ points, assets, hidden }: Props) {
                 <p className="text-xs text-muted">{fullDay(Date.parse(`${chosen.date}T12:00:00`))}</p>
               </>
             ) : (
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
                 {showRecorded && (
                   <span className="flex items-center gap-1.5">
                     <span aria-hidden className="h-0.5 w-4 rounded bg-primary" /> Registrado
@@ -123,7 +123,7 @@ export default function Chart({ points, assets, hidden }: Props) {
                 )}
                 <span className="flex items-center gap-1.5">
                   <span aria-hidden className={`w-4 border-t-2 border-dashed ${showRecorded ? 'border-muted' : 'border-primary'}`} />
-                  Estimado · quantidades de hoje
+                  Estimado · saldo de hoje a preços antigos
                 </span>
               </p>
             )}

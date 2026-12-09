@@ -72,7 +72,7 @@ export default function Login({ onUnlock }: Props) {
       {corrupt ? (
         <button
           type="button"
-          onClick={() => downloadFile(`carteira-bruto-${stamp()}.json`, readRaw() ?? '', 'application/json')}
+          onClick={() => downloadFile(`vigia-bruto-${stamp()}.json`, readRaw() ?? '', 'application/json')}
           className="h-12 rounded-xl bg-primary font-medium text-primary-foreground"
         >
           Exportar conteúdo bruto

@@ -26,6 +26,14 @@ describe('AssetList', () => {
     expect(html).not.toContain('200,40')
   })
 
+  it('parcial sem estimativa não vira est.', () => {
+    const html = renderToStaticMarkup(
+      <AssetList vals={[{ ...val, pnlEstimated: false, unpricedSats: 500 }]} hasPrices hidden={false} onSelect={() => {}} />,
+    )
+    expect(html).toContain('parcial')
+    expect(html).not.toContain('est.')
+  })
+
   it('modo oculto continua sem valor, quantidade nem L/P', () => {
     const html = renderToStaticMarkup(<AssetList vals={[val]} hasPrices hidden onSelect={() => {}} />)
     expect(html).toContain('BTC on-chain')

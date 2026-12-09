@@ -1,11 +1,11 @@
 /*
- * Service worker da Carteira.
+ * Service worker do Vigia.
  * - Faz cache apenas de arquivos do próprio app (mesma origem).
  * - Nunca faz cache de chamadas às APIs externas (preços/saldos).
  * - Navegação: network-first com fallback para o index.html em cache (funciona offline).
  * - Assets: stale-while-revalidate.
  */
-const CACHE = 'carteira-v1'
+const CACHE = 'vigia-v2'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png']
 
 self.addEventListener('install', (event) => {

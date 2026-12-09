@@ -14,7 +14,8 @@ interface Props {
 /**
  * O número da home, e só ele: lente dólar/sats e L/P numa
  * pílula curta. A ressalva inteira mora no detalhe do L/P; aqui fica
- * "est.", com o nome acessível dizendo o resto.
+ * "est." e "parcial" separados — estimado é preço do dia da entrada,
+ * parcial é faltar custo de alguma parte — com o nome acessível dizendo o resto.
  */
 export default function Summary({ total, equivalentSats, pricesAt, hidden }: Props) {
   const [lens, setLens] = useState<'usd' | 'sats'>('usd')
@@ -22,6 +23,7 @@ export default function Summary({ total, equivalentSats, pricesAt, hidden }: Pro
   const tone =
     total.pnl > 0 ? 'bg-gain/12 text-gain' : total.pnl < 0 ? 'bg-loss/12 text-loss' : 'bg-surface text-muted'
   const caveat = [total.estimated && 'estimado', total.partial && 'só na parte com preço'].filter(Boolean).join(', ')
+  const tags = [total.estimated && 'est.', total.partial && 'parcial'].filter(Boolean).join(' · ')
 
   return (
     <section aria-label="Patrimônio total" className="flex flex-col gap-1 pt-3">
@@ -60,7 +62,7 @@ export default function Summary({ total, equivalentSats, pricesAt, hidden }: Pro
               title={caveat || undefined}
             >
               {signedUsd(total.pnl)} · {fmtPct(total.pnlPct)}
-              {caveat && <span className="opacity-70"> est.<span className="sr-only"> ({caveat})</span></span>}
+              {tags && <span className="opacity-70"> {tags}<span className="sr-only"> ({caveat})</span></span>}
             </span>
           ))}
       </div>

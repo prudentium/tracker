@@ -78,6 +78,15 @@ describe('AssetDetail', () => {
     expect(html).not.toContain('Origem pública')
   })
 
+  it('subtítulo não repete o título; apelido mantém o tipo', () => {
+    const padrao = render({ ...val, asset: { ...val.asset, label: 'BTC on-chain' } })
+    expect(padrao).toContain('Atualizado agora')
+    expect(padrao).not.toContain('BTC on-chain ·')
+    expect(render(val)).toContain('BTC on-chain · atualizado')
+    const manual = render({ ...val, asset: { id: 'm', kind: 'lightning', label: 'Lightning', quantity: 0.001, avgPriceBrl: 0 } })
+    expect(manual).toContain('>Manual<')
+  })
+
   it('máscara e ordem: sem confirmação primeiro, depois recente', () => {
     expect(maskSource('curto')).toBe('••••')
     expect(maskSource('1234567890abcdefghij')).toBe('12345678…efghij')
