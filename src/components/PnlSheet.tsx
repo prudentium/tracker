@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { HIDDEN, fmtBrl, fmtSats, parseNumber } from '../lib/format'
 import { btcCostBasis, type PricedReceive } from '../lib/pl'
 import type { Asset, PriceHistory } from '../lib/types'
+import AssetIcon from './AssetIcon'
 import Modal from './Modal'
 
 interface Props {
@@ -46,7 +47,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
   }
 
   return (
-    <Modal title={`L/P de ${asset.label}`} onClose={onClose}>
+    <Modal title={`L/P de ${asset.label}`} icon={<AssetIcon kind={asset.kind} size={32} />} onClose={onClose}>
       {!basis ? (
         <p className="text-sm leading-relaxed text-muted">
           Ainda não há histórico de movimentos deste ativo. Atualize os saldos e volte aqui: as

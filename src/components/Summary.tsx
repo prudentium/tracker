@@ -31,8 +31,23 @@ export default function Summary({ total, equivalentSats, pricesAt, hidden }: Pro
         </p>
         <Segmented value={lens} onChange={setLens} label="Moeda do total" options={[['brl', 'R$'], ['sats', 'sats']]} />
       </div>
-      <p className="tabular text-[clamp(2.25rem,11vw,2.875rem)] leading-[1.08] font-bold tracking-tight">
-        {h(lens === 'brl' ? fmtBrl(total.brl) : fmtSats(equivalentSats))}
+      {/* SF do sistema, sem webfont: a elegância é escala e peso. 600, não
+          700 (negrito grande floresce sobre preto), tracking apertado, e a
+          moeda menor e quieta — o número é a notícia, ela é o rótulo. */}
+      <p className="tabular text-[clamp(2.25rem,11vw,2.75rem)] leading-[1.05] font-semibold tracking-[-0.02em]">
+        {hidden ? (
+          HIDDEN
+        ) : lens === 'brl' ? (
+          <>
+            <span className="text-[0.58em] font-medium text-muted">R$ </span>
+            {fmtBrl(total.brl).replace(/^R\$\s*/, '')}
+          </>
+        ) : (
+          <>
+            {fmtSats(equivalentSats).replace(/ sats$/, '')}
+            <span className="text-[0.58em] font-medium text-muted"> sats</span>
+          </>
+        )}
       </p>
       <div className="tabular flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
         <span className="text-muted">{h(lens === 'brl' ? fmtUsd(total.usd) : fmtBrl(total.brl))}</span>
