@@ -68,6 +68,13 @@ describe('normalize', () => {
     expect(d.snapshots[0].usd).toBe(90)
   })
 
+  it('data de custo do DePix é aditiva: antigo abre, torta é descartada', () => {
+    const depix = { id: 'd1', kind: 'depix', label: 'DePix', quantity: 100, avgPriceBrl: 0, avgPriceUsd: 0.2 }
+    expect(normalize(vault({ assets: [{ ...depix, costDate: '2026-01-10' }] })).assets[0].costDate).toBe('2026-01-10')
+    expect(normalize(vault({ assets: [depix] })).assets[0].costDate).toBeUndefined()
+    expect(normalize(vault({ assets: [{ ...depix, costDate: 'ontem' }] })).assets[0].costDate).toBeUndefined()
+  })
+
   it('rejeita ativo inválido', () => {
     for (const bad of [
       { ...asset, kind: 'doge' },

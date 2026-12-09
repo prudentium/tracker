@@ -130,10 +130,12 @@ export default function AssetDetail({ val, hasPrices, hidden, onBack, onEdit, on
           ) : (
             <p className="text-sm text-muted">
               {asset.avgPriceBrl > 0
-                ? `Preço médio antigo de ${fmtBrl(asset.avgPriceBrl)}, sem data. Informe o preço em dólar em Editar para o L/P voltar.`
+                ? `Preço médio antigo de ${fmtBrl(asset.avgPriceBrl)}, sem data. ${asset.kind === 'depix' ? 'Informe o dia da compra' : 'Informe o preço em dólar'} em Editar para o L/P voltar.`
                 : asset.kind === 'btc-onchain'
                   ? 'Ainda sem entradas com preço. Atualize os saldos.'
-                  : 'Sem custo conhecido. O preço médio fica em Editar.'}
+                  : asset.kind === 'depix'
+                    ? 'Sem custo conhecido. O dia da compra fica em Editar.'
+                    : 'Sem custo conhecido. O preço médio fica em Editar.'}
             </p>
           )}
           {asset.kind === 'btc-onchain' && (

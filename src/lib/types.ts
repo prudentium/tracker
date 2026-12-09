@@ -68,6 +68,11 @@ export interface Asset {
   avgPriceBrl: number
   /** Preço médio pago por unidade, em USD (a régua do app). */
   avgPriceUsd?: number
+  /**
+   * Dia da compra do DePix (YYYY-MM-DD), quando o custo veio dele. Some quando
+   * a média passa a misturar compras de dias diferentes: aí não há um dia só.
+   */
+  costDate?: string
   /** Entra no "equivalente em sats"? Ausente = sim. */
   inEquivalent?: boolean
   updatedAt?: string
