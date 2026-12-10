@@ -6,8 +6,8 @@
  * uma entrada on-chain como vinda do Liquid é dizer de onde ela veio, e
  * o custo é carregado do que já foi registrado — nunca adivinhado.
  */
-import { toLocalDate } from './format'
-import { isInflow } from './pl'
+import { fmtQty, toLocalDate } from './format'
+import { isInflow, weightedAvgPrice } from './pl'
 import type { Asset, LbtcPurchase, LiquidLink } from './types'
 
 /** Teto de registros por ativo: folga para anos de compras, sem pesar o cofre. */
@@ -28,10 +28,96 @@ export function realCostUsdPerBtc(depixPaid: number, sats: number, fxBrlPerUsd: 
   return depixPaid / fxBrlPerUsd / (sats / 1e8)
 }
 
-/** Monta o registro da compra. `real` só quando houve DePix pago. */
-export function lbtcPurchase(date: string, sats: number, usdPerBtc: number, depix?: number): LbtcPurchase {
+/**
+ * Monta o registro da compra. `real` só quando houve DePix pago. A data é
+ * a escolhida — ou ausente, quando não é conhecida. Nunca se preenche
+ * hoje em silêncio: compra sem data fica sem data.
+ */
+export function lbtcPurchase(date: string | undefined, sats: number, usdPerBtc: number, depix?: number): LbtcPurchase {
   const paid = depix !== undefined && depix > 0 ? depix : undefined
-  return { date, sats, ...(paid !== undefined ? { depix: paid } : {}), usdPerBtc, real: paid !== undefined }
+  return { ...(date ? { date } : {}), sats, ...(paid !== undefined ? { depix: paid } : {}), usdPerBtc, real: paid !== undefined }
+}
+
+/**
+ * O que foi a entrada de sats no L-BTC. O app não adivinha: o mesmo gesto
+ * vale criando ou aumentando. `abertura` é o saldo que já existia, sem
+ * data e sem compra inventada; `manter` só corrige a quantidade.
+ */
+export type LbtcEntryReason = 'compra' | 'transferencia' | 'abertura' | 'manter'
+
+export interface LbtcEntryInput {
+  reason: LbtcEntryReason
+  /** Sats que entraram (a quantidade inteira na criação, a diferença no aumento). */
+  entrySats: number
+  /** Quantidade guardada em BTC (0 na criação). */
+  oldQuantityBtc: number
+  /** Preço médio guardado em USD (0 sem médio). */
+  oldAvgUsd: number
+  /** Preço do campo em USD: compra, custo antigo ou médio da abertura. */
+  fieldPriceUsd: number
+  /** DePix pago na compra; 0 é mercado na entrada. */
+  depixPaid: number
+  /** Saldo DePix guardado; ausente sem ativo DePix. */
+  depixBalance?: number
+  /** Câmbio R$ por US$ do dia da compra (ou de hoje, sem data); ausente sem câmbio guardado. */
+  fxBrlPerUsd?: number
+  /** YYYY-MM-DD da compra; ausente quando a data não é conhecida. */
+  date?: string
+}
+
+export type LbtcEntryPlan =
+  | { avgPriceUsd?: number; purchase?: LbtcPurchase; depixSpent?: number }
+  | { error: string }
+
+/**
+ * Planeja uma entrada de sats no L-BTC — criando ou aumentando, o mesmo
+ * gesto. Compra vira registro (com data ou sem data, nunca hoje
+ * inventado); transferência carrega o custo antigo; abertura é só o saldo
+ * com o médio do campo; só corrigir não toca na média. DePix pago vira
+ * custo real e débito no mesmo salvar.
+ */
+export function planLbtcEntry(input: LbtcEntryInput): LbtcEntryPlan {
+  const { reason, entrySats, oldQuantityBtc, oldAvgUsd, fieldPriceUsd, depixPaid, depixBalance, fxBrlPerUsd, date } = input
+  if (!Number.isInteger(entrySats) || entrySats <= 0) return { error: 'Quantidade inválida' }
+  const newQty = oldQuantityBtc + entrySats / 1e8
+  if (reason === 'manter') return { avgPriceUsd: oldAvgUsd > 0 ? oldAvgUsd : undefined }
+  if (reason === 'abertura') {
+    return { avgPriceUsd: Number.isFinite(fieldPriceUsd) && fieldPriceUsd > 0 ? fieldPriceUsd : undefined }
+  }
+  if (reason === 'transferencia') {
+    if (!Number.isFinite(fieldPriceUsd) || fieldPriceUsd <= 0) {
+      // No aumento, o custo antigo é obrigatório; na criação, sem ele o
+      // médio fica sem valor, em vez de inventar preço.
+      return oldQuantityBtc > 0 ? { error: 'Informe o custo antigo dessa parte' } : {}
+    }
+    return { avgPriceUsd: weightedAvgPrice(oldQuantityBtc, oldAvgUsd, newQty, fieldPriceUsd) }
+  }
+  // Compra nova.
+  if (!Number.isFinite(depixPaid)) return { error: 'DePix pago inválido' }
+  if (depixPaid > 0) {
+    const real = realCostUsdPerBtc(depixPaid, entrySats, fxBrlPerUsd ?? Number.NaN)
+    if (real === undefined) {
+      return {
+        error:
+          fxBrlPerUsd === undefined
+            ? 'Sem câmbio guardado para esse dia. Atualize os preços e tente de novo, ou apague o DePix pago para usar o mercado do dia.'
+            : 'DePix pago inválido',
+      }
+    }
+    if (depixBalance !== undefined && depixPaid > depixBalance) {
+      return { error: `DePix pago maior que o saldo DePix (${fmtQty(depixBalance, 2)}).` }
+    }
+    return {
+      avgPriceUsd: weightedAvgPrice(oldQuantityBtc, oldAvgUsd, newQty, real),
+      purchase: lbtcPurchase(date, entrySats, real, depixPaid),
+      depixSpent: depixPaid,
+    }
+  }
+  if (!Number.isFinite(fieldPriceUsd) || fieldPriceUsd <= 0) return { error: 'Informe o preço dessa compra' }
+  return {
+    avgPriceUsd: weightedAvgPrice(oldQuantityBtc, oldAvgUsd, newQty, fieldPriceUsd),
+    purchase: lbtcPurchase(date, entrySats, fieldPriceUsd),
+  }
 }
 
 /**
