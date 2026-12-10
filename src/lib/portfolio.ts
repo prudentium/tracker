@@ -144,6 +144,38 @@ function upsertSnapshot(list: Snapshot[], snap: Snapshot): Snapshot[] {
   return [...rest, snap].sort((a, b) => a.date.localeCompare(b.date)).slice(-400)
 }
 
+function snapshotFor(assets: Asset[], prices: Prices, date: string): Snapshot {
+  const vals = assets.map((a) => valueAsset(a, prices))
+  const t = totals(vals)
+  return {
+    date,
+    brl: t.brl,
+    usd: t.usd,
+    sats: Math.round(t.sats),
+    btcSats: Math.round(breakdown(vals).btc.sats),
+  }
+}
+
+/**
+ * Atualiza o registro de hoje depois de uma edição manual, sem pedir nada a
+ * mais: só se preços e todo saldo automático também forem de hoje. Com preço
+ * ou saldo de ontem, o número seria uma mistura de dias com cara de registro
+ * de hoje; aí não grava, e a próxima atualização completa registra.
+ */
+export function recordTodaySnapshot(data: VaultData, now = new Date()): VaultData {
+  const today = toLocalDate(now)
+  const sameDay = (iso?: string) => !!iso && toLocalDate(new Date(iso)) === today
+  if (
+    !data.prices ||
+    !sameDay(data.prices.updatedAt) ||
+    !canRecordSnapshot(data.assets, data.prices, []) ||
+    !data.assets.every((a) => !KIND_INFO[a.kind].auto || sameDay(a.updatedAt))
+  ) {
+    return data
+  }
+  return { ...data, snapshots: upsertSnapshot(data.snapshots, snapshotFor(data.assets, data.prices, today)) }
+}
+
 export interface RefreshResult {
   data: VaultData
   errors: string[]
@@ -267,14 +299,7 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
 
   let snapshots = data.snapshots
   if (pricesRes && canRecordSnapshot(assets, pricesRes, errors)) {
-    const t = totals(assets.map((a) => valueAsset(a, pricesRes)))
-    snapshots = upsertSnapshot(snapshots, {
-      date: today,
-      brl: t.brl,
-      usd: t.usd,
-      sats: Math.round(t.sats),
-      btcSats: Math.round(breakdown(assets.map((a) => valueAsset(a, pricesRes))).btc.sats),
-    })
+    snapshots = upsertSnapshot(snapshots, snapshotFor(assets, pricesRes, today))
   }
 
   if (historyError) errors.push(historyError)
@@ -332,49 +357,39 @@ export interface ChartPoint {
   date: string
   /** Patrimônio registrado naquele dia, com os ativos daquele dia. */
   recorded: number | null
-  /** Quantidades de hoje ao preço daquele dia; não é o patrimônio que houve. */
-  estimated: number | null
 }
 
 /**
- * Últimos 90 dias, um ponto por dia, com registrado e estimado em séries
- * separadas. Ligar as duas numa linha só fazia compra ou ativo adicionado
- * virar vale ou degrau falso na costura. Dia sem dado é `null`, então o
- * buraco ocupa o seu lugar no eixo em vez de ser comprimido. Preço histórico
- * só é exigido do que a carteira tem: sem DePix, faltar câmbio não abre buraco.
+ * Últimos 90 dias, um ponto por dia, só com o que foi registrado. O estimado
+ * saiu: quantidades de hoje a preços antigos desenhavam o preço do BTC com
+ * cara de patrimônio que houve — compra não virava degrau e ativo novo
+ * parecia existir há três meses. Dia sem registro é `null`, então o buraco
+ * ocupa o seu lugar no eixo em vez de ser comprimido ou interpolado. As
+ * séries de preço continuam no cofre para o L/P; só o gráfico não as usa.
  */
 export function buildSeries(data: VaultData): ChartPoint[] {
   const snaps = new Map(data.snapshots.map((s) => [s.date, s.usd]))
-  const btcHist = new Map(data.history?.btcUsd ?? [])
-  const fxHist = new Map(data.history?.usdcBrl ?? [])
-
-  let btcQty = 0
-  let usdcQty = 0
-  let brlQty = 0
-  for (const a of data.assets) {
-    if (KIND_INFO[a.kind].btcBased) btcQty += a.quantity
-    else if (a.kind === 'usdc-base') usdcQty += a.quantity
-    else brlQty += a.quantity
-  }
-
-  const estimate = (date: string): number | null => {
-    if (btcQty === 0 && usdcQty === 0 && brlQty === 0) return null
-    const b = btcHist.get(date)
-    const fx = fxHist.get(date)
-    if ((btcQty > 0 && b === undefined) || (brlQty > 0 && fx === undefined)) return null
-    // USDC estimado a US$ 1: é a régua. O preço atual continua cotado; um
-    // depeg passado não aparece no estimado, em troca de não pedir uma
-    // terceira série à CoinGecko sem chave.
-    return btcQty * (b ?? 0) + usdcQty + (fx ? brlQty / fx : 0)
-  }
-
   const points: ChartPoint[] = []
   const now = new Date()
   for (let i = 89; i >= 0; i--) {
     const date = toLocalDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i))
-    points.push({ date, recorded: snaps.get(date) ?? null, estimated: estimate(date) })
+    points.push({ date, recorded: snaps.get(date) ?? null })
   }
   return points
+}
+
+/**
+ * Janela do gráfico registrado: os dias pedidos, sem o vazio antes do
+ * primeiro registro — história curta não é um ponto perdido na borda de
+ * três meses em branco. Buracos depois do primeiro registro ficam, até
+ * hoje. Mínimo de uma semana de eixo, para um registro só não virar quatro
+ * rótulos do mesmo dia. Sem registro nenhum, vazio.
+ */
+export function recordedWindow(points: ChartPoint[], days: number): ChartPoint[] {
+  const window = points.slice(-days)
+  const first = window.findIndex((p) => p.recorded !== null)
+  if (first < 0) return []
+  return window.slice(Math.min(first, Math.max(0, window.length - 7)))
 }
 
 /**
@@ -382,5 +397,5 @@ export function buildSeries(data: VaultData): ChartPoint[] {
  * movimento pequeno. Série chata ganha folga proporcional ao próprio valor.
  */
 export function chartDomain(points: ChartPoint[]): [number, number] {
-  return paddedDomain(points.flatMap((p) => [p.recorded, p.estimated]))
+  return paddedDomain(points.map((p) => p.recorded))
 }

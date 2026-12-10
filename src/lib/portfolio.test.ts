@@ -6,6 +6,8 @@ import {
   chartDomain,
   findDuplicateSource,
   normalizeSource,
+  recordTodaySnapshot,
+  recordedWindow,
   refreshAll,
   totals,
   unitPrice,
@@ -135,88 +137,75 @@ describe('portfolio: série e ganhos', () => {
   })
 
   const on = (points: ReturnType<typeof buildSeries>, date: string) => points.find((p) => p.date === date)
-  const history = (btcUsd: [string, number][], usdcBrl: [string, number][] = []) => ({
-    fetchedAt: '2026-12-09T12:00:00.000Z',
-    btcBrl: [] as [string, number][],
-    btcUsd,
-    usdcBrl,
-  })
 
-  it('registrado e estimado são séries separadas, sem costura', () => {
-    // Compra depois do snapshot: o estimado (quantidades de hoje) fica bem
-    // acima do registrado, e nenhum dos dois contamina o outro.
+  it('só o registrado: saldo de hoje e série de preços não viram história', () => {
     const points = buildSeries(
       vault({
         assets: [asset({ quantity: 1 })],
         snapshots: [{ date: '2026-12-08', brl: 999, usd: 123, sats: 0 }],
-        history: history([
-          ['2026-12-07', 490_000],
-          ['2026-12-08', 500_000],
-          ['2026-12-09', 510_000],
-        ]),
+        history: {
+          fetchedAt: '2026-12-09T12:00:00.000Z',
+          btcBrl: [],
+          btcUsd: [
+            ['2026-12-07', 490_000],
+            ['2026-12-08', 500_000],
+            ['2026-12-09', 510_000],
+          ],
+          usdcBrl: [],
+        },
       }),
     )
     expect(points).toHaveLength(90)
-    expect(on(points, '2026-12-07')).toEqual({ date: '2026-12-07', recorded: null, estimated: 490_000 })
-    expect(on(points, '2026-12-08')).toEqual({ date: '2026-12-08', recorded: 123, estimated: 500_000 })
-    expect(on(points, '2026-12-09')).toEqual({ date: '2026-12-09', recorded: null, estimated: 510_000 })
+    expect(on(points, '2026-12-07')).toEqual({ date: '2026-12-07', recorded: null })
+    expect(on(points, '2026-12-08')).toEqual({ date: '2026-12-08', recorded: 123 })
+    expect(on(points, '2026-12-09')).toEqual({ date: '2026-12-09', recorded: null })
   })
 
-  it('dia sem dado é buraco no seu lugar, não dia omitido', () => {
+  it('dia sem registro é buraco no seu lugar, não dia omitido', () => {
     const points = buildSeries(
       vault({
-        assets: [asset({ quantity: 1 })],
         snapshots: [
-          { date: '2026-12-05', brl: 100, usd: 0, sats: 0 },
-          { date: '2026-12-09', brl: 110, usd: 0, sats: 0 },
+          { date: '2026-12-05', brl: 100, usd: 20, sats: 0 },
+          { date: '2026-12-09', brl: 110, usd: 22, sats: 0 },
         ],
-        history: history([
-          ['2026-12-05', 500_000],
-          ['2026-12-09', 510_000],
-        ]),
       }),
     )
     expect(points.map((p) => p.date)).toContain('2026-12-07')
-    expect(on(points, '2026-12-07')).toEqual({ date: '2026-12-07', recorded: null, estimated: null })
-    // Entre snapshots não há registrado inventado.
+    expect(on(points, '2026-12-07')).toEqual({ date: '2026-12-07', recorded: null })
     expect(on(points, '2026-12-06')?.recorded).toBeNull()
   })
 
-  it('estimativa soma BTC, USDC e DePix, e só exige preço do que há', () => {
-    const all = buildSeries(
+  it('janela curta corta o vazio antes, guarda buracos e o mínimo de uma semana', () => {
+    const points = buildSeries(
       vault({
-        assets: [
-          asset({ id: '1', quantity: 0.5 }),
-          asset({ id: '2', kind: 'usdc-base', quantity: 1000 }),
-          asset({ id: '3', kind: 'depix', quantity: 2000 }),
+        snapshots: [
+          { date: '2026-12-05', brl: 0, usd: 20, sats: 0 },
+          { date: '2026-12-09', brl: 0, usd: 22, sats: 0 },
         ],
-        history: history([['2026-12-09', 500_000]], [['2026-12-09', 5]]),
       }),
     )
-    // 0,5 BTC + USDC a US$ 1 + DePix pelo câmbio do dia.
-    expect(on(all, '2026-12-09')?.estimated).toBe(251_400)
-    // Só BTC: faltar a série do USDC não abre buraco.
-    const btcOnly = buildSeries(vault({ assets: [asset({ quantity: 1 })], history: history([['2026-12-09', 500_000]]) }))
-    expect(on(btcOnly, '2026-12-09')?.estimated).toBe(500_000)
-    // Com DePix e sem câmbio, o dia fica sem estimativa. USDC não exige série.
-    const missing = buildSeries(
+    const w = recordedWindow(points, 90)
+    expect(w).toHaveLength(7)
+    expect(w.at(-1)?.date).toBe('2026-12-09')
+    expect(w.filter((p) => p.recorded !== null)).toHaveLength(2)
+    // História longa: começa no primeiro registro da janela, não antes.
+    const old = buildSeries(
       vault({
-        assets: [asset({ id: '1', quantity: 1 }), asset({ id: '2', kind: 'depix', quantity: 10 })],
-        history: history([['2026-12-09', 500_000]]),
+        snapshots: [
+          { date: '2026-10-20', brl: 0, usd: 10, sats: 0 },
+          { date: '2026-12-09', brl: 0, usd: 22, sats: 0 },
+        ],
       }),
     )
-    expect(on(missing, '2026-12-09')?.estimated).toBeNull()
+    expect(recordedWindow(old, 90)[0].date).toBe('2026-10-20')
+    expect(recordedWindow(old, 30)).toHaveLength(7)
+    expect(recordedWindow(buildSeries(vault({})), 90)).toEqual([])
   })
 
-  it('um snapshot só, nenhum snapshot e carteira vazia', () => {
+  it('um snapshot só, nenhum snapshot e fora da janela de 90 dias', () => {
     const single = buildSeries(vault({ snapshots: [{ date: '2026-12-09', brl: 999, usd: 42, sats: 0 }] }))
-    expect(single.filter((p) => p.recorded !== null)).toEqual([{ date: '2026-12-09', recorded: 42, estimated: null }])
-    const none = buildSeries(vault({ assets: [asset({ quantity: 1 })], history: history([['2026-12-09', 500_000]]) }))
-    expect(none.every((p) => p.recorded === null)).toBe(true)
-    expect(buildSeries(vault({})).every((p) => p.recorded === null && p.estimated === null)).toBe(true)
-  })
-
-  it('fora da janela de 90 dias não entra', () => {
+    expect(single.filter((p) => p.recorded !== null)).toEqual([{ date: '2026-12-09', recorded: 42 }])
+    expect(buildSeries(vault({})).every((p) => p.recorded === null)).toBe(true)
     const points = buildSeries(vault({ snapshots: [{ date: '2026-01-01', brl: 1, usd: 0, sats: 0 }] }))
     expect(points).toHaveLength(90)
     expect(points.every((p) => p.recorded === null)).toBe(true)
@@ -225,17 +214,39 @@ describe('portfolio: série e ganhos', () => {
   })
 
   it('domínio tem folga e não desce abaixo de zero', () => {
-    const pts = (recorded: number | null, estimated: number | null) => [{ date: '2026-12-09', recorded, estimated }]
-    expect(chartDomain(pts(null, null))).toEqual([0, 1])
+    expect(chartDomain([{ date: '2026-12-09', recorded: null }])).toEqual([0, 1])
     const [lo, hi] = chartDomain([
-      { date: '2026-12-08', recorded: 100, estimated: null },
-      { date: '2026-12-09', recorded: null, estimated: 200 },
+      { date: '2026-12-08', recorded: 100 },
+      { date: '2026-12-09', recorded: 200 },
     ])
     expect(lo).toBeLessThan(100)
     expect(hi).toBeGreaterThan(200)
-    // Série chata não vira linha colada na borda; valor pequeno não fica negativo.
-    expect(chartDomain(pts(1000, 1000))).toEqual([950, 1050])
-    expect(chartDomain(pts(0, 10))[0]).toBe(0)
+    expect(chartDomain([{ date: '2026-12-09', recorded: 1000 }])).toEqual([950, 1050])
+    expect(chartDomain([{ date: '2026-12-09', recorded: 0 }, { date: '2026-12-10', recorded: 10 }])[0]).toBe(0)
+  })
+
+  it('edição manual atualiza o dia só com preços e automáticos de hoje', () => {
+    const now = new Date(2026, 11, 9, 18, 0, 0)
+    const today = new Date(2026, 11, 9, 9, 0, 0).toISOString()
+    const yesterday = new Date(2026, 11, 8, 9, 0, 0).toISOString()
+    const base = vault({
+      assets: [
+        asset({ id: '1', source: 'bc1qexemplo', quantity: 0.5, updatedAt: today }),
+        asset({ id: '2', kind: 'lbtc', quantity: 0.1 }),
+      ],
+      prices: { ...prices, updatedAt: today },
+      snapshots: [{ date: '2026-12-09', brl: 1, usd: 1, sats: 1 }],
+    })
+    const fresh = recordTodaySnapshot(base, now)
+    expect(fresh.snapshots).toHaveLength(1)
+    expect(fresh.snapshots[0].usd).toBe(60_000)
+    expect(fresh.snapshots[0].btcSats).toBe(60_000_000)
+    // Preço de ontem, saldo automático de ontem ou erro: nada de mistura de dias.
+    expect(recordTodaySnapshot({ ...base, prices: { ...prices, updatedAt: yesterday } }, now).snapshots[0].usd).toBe(1)
+    const staleAuto = { ...base, assets: [{ ...base.assets[0], updatedAt: yesterday }, base.assets[1]] }
+    expect(recordTodaySnapshot(staleAuto, now).snapshots[0].usd).toBe(1)
+    const failed = { ...base, assets: [{ ...base.assets[0], error: 'falhou' }, base.assets[1]] }
+    expect(recordTodaySnapshot(failed, now).snapshots[0].usd).toBe(1)
   })
 })
 

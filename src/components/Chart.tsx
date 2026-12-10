@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { fmtUsd, fmtSats } from '../lib/format'
-import { chartDomain, type ChartPoint } from '../lib/portfolio'
+import { chartDomain, recordedWindow, type ChartPoint } from '../lib/portfolio'
 import { btcSatsTimeline, timelineRange } from '../lib/timeline'
 import type { Asset } from '../lib/types'
 import ScrubChart from './ScrubChart'
@@ -19,29 +19,30 @@ const fullDay = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: 'n
 const signedSats = (v: number) => `${v > 0 ? '+' : ''}${fmtSats(v)}`
 
 /**
- * Dois gráficos, duas verdades, um gesto. Geral: estimado com as quantidades
- * de hoje; o registrado só entra com uma semana de registros — antes disso
- * eram pontos soltos (o primeiro, de uma carteira ainda incompleta, longe
- * da linha) esticando o eixo sem dizer nada. BTC on-chain: saldo confirmado
- * exato, em degraus, todo o histórico.
+ * Dois gráficos, duas verdades, um gesto — e nenhuma estimativa. BTC
+ * on-chain: saldo confirmado exato, em degraus, todo o histórico, porque a
+ * rede sabe as datas. Patrimônio: só os registros diários automáticos, um
+ * por dia em que o app atualizou inteiro. Curto no começo e crescendo
+ * sozinho, sem formulário de movimentações: enquanto há menos de uma semana
+ * de registros, a home abre no BTC, que já tem história; o Geral mostra os
+ * pontos desde o primeiro, sem fingir linha onde há buraco.
  *
  * Deslizar o dedo escolhe o dia ou o movimento e a leitura acima do gráfico
- * acompanha, sempre nomeando o que é registrado e o que é estimado. Dia sem
- * dado lê "sem dado", não um valor interpolado. SVG próprio (ver
- * ScrubChart): o Recharts inteiro viajava no bundle por este gráfico.
+ * acompanha. Dia sem registro lê isso mesmo, não um valor interpolado. SVG
+ * próprio (ver ScrubChart): o Recharts inteiro viajava no bundle por este
+ * gráfico.
  */
 export default function Chart({ points, assets, hidden }: Props) {
   const timeline = useMemo(() => btcSatsTimeline(assets), [assets])
-  const [view, setView] = useState<'geral' | 'btc'>('geral')
+  const recordCount = points.filter((p) => p.recorded !== null).length
+  // História registrada ainda curta: abre no gráfico que já sabe o passado.
+  const [view, setView] = useState<'geral' | 'btc'>(() => (timeline.length > 0 && recordCount < 7 ? 'btc' : 'geral'))
   const [btcRange, setBtcRange] = useState<'3m' | '1a' | 'tudo'>('tudo')
   const [geralRange, setGeralRange] = useState<'1m' | '3m'>('3m')
   const [selected, setSelected] = useState<number | null>(null)
   const showBtc = view === 'btc' && timeline.length > 0
-  const showRecorded = points.filter((p) => p.recorded !== null).length >= 7
-  const plotted = (showRecorded ? points : points.map((p) => ({ ...p, recorded: null }))).slice(
-    geralRange === '1m' ? -30 : -90,
-  )
-  const hasData = plotted.some((p) => p.recorded !== null || p.estimated !== null)
+  const plotted = recordedWindow(points, geralRange === '1m' ? 30 : 90)
+  const plottedCount = plotted.filter((p) => p.recorded !== null).length
   const sats = timelineRange(timeline, btcRange === '3m' ? 90 : btcRange === '1a' ? 365 : undefined)
   const maxSats = Math.max(...sats.map((p) => p.sats), 1)
 
@@ -50,13 +51,7 @@ export default function Chart({ points, assets, hidden }: Props) {
     set(v)
   }
 
-  const geralText = (p: ChartPoint) => {
-    const parts = [
-      p.recorded !== null ? `Registrado ${fmtUsd(p.recorded)}` : undefined,
-      p.estimated !== null ? `Estimado ${fmtUsd(p.estimated)}` : undefined,
-    ].filter(Boolean)
-    return parts.length ? parts.join(' · ') : 'Sem dado neste dia'
-  }
+  const geralText = (p: ChartPoint) => (p.recorded !== null ? fmtUsd(p.recorded) : 'Sem registro neste dia')
   const chosen = selected === null ? undefined : plotted[selected]
   const movement = selected === null ? undefined : sats[selected]
 
@@ -106,7 +101,7 @@ export default function Chart({ points, assets, hidden }: Props) {
             <Segmented value={btcRange} onChange={change(setBtcRange)} label="Período" options={[['3m', '3M'], ['1a', '1A'], ['tudo', 'Tudo']]} />
           </div>
         </>
-      ) : hasData ? (
+      ) : plotted.length > 0 ? (
         <>
           <div className="tabular flex min-h-11 flex-col justify-center px-1">
             {chosen ? (
@@ -115,38 +110,19 @@ export default function Chart({ points, assets, hidden }: Props) {
                 <p className="text-xs text-muted">{fullDay(Date.parse(`${chosen.date}T12:00:00`))}</p>
               </>
             ) : (
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
-                {showRecorded && (
-                  <span className="flex items-center gap-1.5">
-                    <span aria-hidden className="h-0.5 w-4 rounded bg-primary" /> Registrado
-                  </span>
-                )}
-                <span className="flex items-center gap-1.5">
-                  <span aria-hidden className={`w-4 border-t-2 border-dashed ${showRecorded ? 'border-muted' : 'border-primary'}`} />
-                  Estimado · saldo de hoje a preços antigos
-                </span>
+              <p className="text-xs text-muted">
+                {plottedCount} {plottedCount === 1 ? 'registro' : 'registros'} · um por dia, sozinho
               </p>
             )}
           </div>
           <ScrubChart
             xs={plotted.map((p) => Date.parse(`${p.date}T12:00:00`))}
-            series={[
-              {
-                values: plotted.map((p) => p.estimated),
-                color: showRecorded ? 'var(--color-muted)' : 'var(--color-primary)',
-                dashed: true,
-                fill: 0.08,
-                fillColor: 'var(--color-primary)',
-              },
-              ...(showRecorded
-                ? [{ values: plotted.map((p) => p.recorded), color: 'var(--color-primary)', dots: true }]
-                : []),
-            ]}
+            series={[{ values: plotted.map((p) => p.recorded), color: 'var(--color-primary)', dots: true, fill: 0.08 }]}
             yDomain={chartDomain(plotted)}
             formatTick={day}
             selected={selected}
             onSelect={setSelected}
-            label="Patrimônio registrado e estimado. Setas escolhem o dia."
+            label="Patrimônio registrado dia a dia. Setas escolhem o dia."
             valueText={chosen ? `${fullDay(Date.parse(`${chosen.date}T12:00:00`))}: ${geralText(chosen)}` : 'Nenhum dia escolhido'}
           />
           <div className="flex justify-center">
@@ -154,7 +130,12 @@ export default function Chart({ points, assets, hidden }: Props) {
           </div>
         </>
       ) : (
-        <div className="grid h-48 place-items-center rounded-xl border border-dashed border-border text-sm text-muted">Sem dados ainda</div>
+        <div className="grid h-48 place-items-center rounded-xl border border-dashed border-border px-6 text-center">
+          <p className="text-sm text-muted">
+            Nenhum registro ainda
+            <span className="mt-1 block text-xs">O primeiro nasce na próxima atualização completa.</span>
+          </p>
+        </div>
       )}
     </section>
   )

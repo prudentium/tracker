@@ -31,8 +31,9 @@ No ar em [prudentium.github.io/tracker](https://prudentium.github.io/tracker/).
 - Lucro/prejuízo híbrido: o histórico on-chain vem sozinho, os preços das
   entradas são estimados por uma série ampla e podem ser corrigidos à mão.
   Entrada sem preço fica marcada como tal — nenhum número é inventado.
-- Gráfico honesto: dias registrados e estimados não se misturam, e a linha
-  do BTC mostra os sats confirmados ao longo do tempo.
+- Gráfico honesto: o BTC on-chain mostra os sats confirmados ao longo do
+  tempo, e o patrimônio é só o que foi registrado dia a dia — curto no
+  começo, sem estimativa com cara de história.
 - Meta de acúmulo, modo oculto, backup cifrado e CSV sem endereços nem
   origens.
 - Atualização rápida, com progresso e cancelamento — ou só ao tocar em
