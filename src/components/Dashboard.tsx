@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
-import { debitDepix, linkLiquidTransfer, unlinkLiquidTransfer } from '../lib/liquid'
+import { applyLbtcSave, debitDepix, linkLiquidTransfer, unlinkLiquidTransfer } from '../lib/liquid'
 import { breakdown, KIND_INFO, onchainAverage, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
@@ -153,7 +153,11 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
 
   function saveAsset(asset: Asset, extra?: { depixSpent?: number }) {
     const exists = data.assets.some((a) => a.id === asset.id)
-    let assets = exists ? data.assets.map((a) => (a.id === asset.id ? asset : a)) : [...data.assets, asset]
+    const old = exists ? data.assets.find((a) => a.id === asset.id) : undefined
+    // L-BTC: diminuir consome os lotes mais antigos primeiro, e o médio
+    // passa a ser o custo do que restou — nunca a média de tudo que passou.
+    const saved = old ? applyLbtcSave(old, asset) : asset
+    let assets = exists ? data.assets.map((a) => (a.id === asset.id ? saved : a)) : [...data.assets, saved]
     // Compra de L-BTC com DePix: o débito sai no mesmo salvar que a subida
     // do L-BTC, então o patrimônio nunca conta os mesmos sats duas vezes
     // nem o DePix gasto continua lá.
