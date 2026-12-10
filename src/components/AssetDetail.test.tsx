@@ -48,13 +48,15 @@ const render = (v: AssetValuation, hidden = false) =>
   )
 
 describe('AssetDetail', () => {
-  it('mostra L/P honesto, movimentos do cache e origem mascarada', () => {
+  it('sem seção de L/P: valor, movimentos do cache, origem mascarada e o botão da folha', () => {
     const html = render(val)
-    expect(html).toContain('estimado')
-    expect(html).toContain('fora do L/P')
     expect(html).toContain('Entrada')
     expect(html).toContain('Entradas e preços')
     expect(html).toContain('Editar ativo')
+    expect(html).not.toContain('L/P')
+    expect(html).not.toContain('estimado')
+    expect(html).not.toContain('médio')
+    expect(html).not.toContain('fora do L/P')
     expect(html).not.toContain(val.asset.source as string)
   })
 
@@ -64,7 +66,7 @@ describe('AssetDetail', () => {
     expect(html).not.toMatch(/1\.000|sats|%|Movimentos|>Entrada<|text-gain/)
   })
 
-  it('manual sem custo não inventa L/P nem histórico', () => {
+  it('manual sem L/P nem histórico: só valor e quantidade', () => {
     const manual: AssetValuation = {
       ...val,
       asset: { id: 'm', kind: 'lightning', label: 'Bolso', quantity: 0.001, avgPriceBrl: 0 },
@@ -74,7 +76,9 @@ describe('AssetDetail', () => {
       unpricedSats: 0,
     }
     const html = render(manual)
-    expect(html).toContain('Sem custo conhecido')
+    expect(html).toContain('Bolso')
+    expect(html).not.toContain('L/P')
+    expect(html).not.toContain('Sem custo conhecido')
     expect(html).not.toContain('Movimentos')
     expect(html).not.toContain('Origem pública')
   })
