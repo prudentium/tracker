@@ -171,16 +171,25 @@ function upsertSnapshot(list: Snapshot[], snap: Snapshot): Snapshot[] {
   return [...rest, snap].sort((a, b) => a.date.localeCompare(b.date)).slice(-400)
 }
 
-function snapshotFor(assets: Asset[], prices: Prices, date: string): Snapshot {
+/**
+ * O registro do dia, ou nada se a conta sair dos limites do cofre: preço ou
+ * quantidade absurdos não podem fazer a gravação inteira ser recusada por
+ * causa de um registro.
+ */
+function snapshotFor(assets: Asset[], prices: Prices, date: string): Snapshot | undefined {
   const vals = assets.map((a) => valueAsset(a, prices))
   const t = totals(vals)
-  return {
+  const snap = {
     date,
     brl: t.brl,
     usd: t.usd,
     sats: Math.round(t.sats),
     btcSats: Math.round(breakdown(vals).btc.sats),
   }
+  const within = (n: number, max: number) => Number.isFinite(n) && n >= 0 && n <= max
+  return within(snap.brl, 1e15) && within(snap.usd, 1e15) && within(snap.sats, 1e18) && within(snap.btcSats, 1e18)
+    ? snap
+    : undefined
 }
 
 /**
@@ -200,7 +209,8 @@ export function recordTodaySnapshot(data: VaultData, now = new Date()): VaultDat
   ) {
     return data
   }
-  return { ...data, snapshots: upsertSnapshot(data.snapshots, snapshotFor(data.assets, data.prices, today)) }
+  const snap = snapshotFor(data.assets, data.prices, today)
+  return snap ? { ...data, snapshots: upsertSnapshot(data.snapshots, snap) } : data
 }
 
 export interface RefreshResult {
@@ -248,14 +258,17 @@ async function refreshAsset(a: Asset, options: RefreshOptions, onScanned: (n: nu
         scanCache: r.scanCache,
         txHistory: r.txHistory,
         updatedAt: new Date().toISOString(),
-        error: undefined,
+        // Saldo novo com histórico velho é dito, e o erro também segura o
+        // registro do dia, que só nasce de rodada inteira e fresca.
+        error: r.historyError ? `Histórico: ${r.historyError}` : undefined,
       }
     }
     const q = await fetchUsdcBalance(a.source, options.signal)
     return { ...a, quantity: q, updatedAt: new Date().toISOString(), error: undefined }
   } catch (e) {
     if (isAbortError(e) || options.signal?.aborted) throw new DOMException('Cancelado', 'AbortError')
-    return { ...a, error: e instanceof Error ? e.message : 'Falha ao atualizar' }
+    // Erro gravado tem teto: texto de fora nunca encosta no limite do cofre.
+    return { ...a, error: (e instanceof Error ? e.message : 'Falha ao atualizar').slice(0, 300) }
   }
 }
 
@@ -312,11 +325,15 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
   const today = toLocalDate(new Date())
   // Sem série em dólar (cofre de antes da moeda única) ou curta: busca mesmo no mesmo dia.
   if (!history || toLocalDate(new Date(history.fetchedAt)) !== today || (history.btcUsd?.length ?? 0) < 300) {
-    history = await fetchHistory(options.signal, data.history).catch((e: Error) => {
+    const fetched = await fetchHistory(options.signal, data.history).catch((e: Error) => {
       // Falha dita, não engolida: série curta sem aviso vira "sem preço" misterioso.
       if (!isAbortError(e)) historyError = `Histórico de preços: ${e.message}. Atualize de novo em um minuto.`
-      return data.history
+      return undefined
     })
+    if (fetched) {
+      history = fetched.history
+      if (fetched.fxError) historyError = `Câmbio do histórico: ${fetched.fxError}. O câmbio em cache ficou.`
+    }
   }
   if (options.signal?.aborted) {
     return { data: { ...data, assets, prices: pricesRes, history }, errors: [], cancelled: true }
@@ -326,7 +343,9 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
 
   let snapshots = data.snapshots
   if (pricesRes && canRecordSnapshot(assets, pricesRes, errors)) {
-    snapshots = upsertSnapshot(snapshots, snapshotFor(assets, pricesRes, today))
+    const snap = snapshotFor(assets, pricesRes, today)
+    if (snap) snapshots = upsertSnapshot(snapshots, snap)
+    else errors.push('Registro do dia fora dos limites e não foi gravado.')
   }
 
   if (historyError) errors.push(historyError)

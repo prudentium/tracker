@@ -5,7 +5,8 @@
  */
 import { HDKey } from '@scure/bip32'
 import * as btc from '@scure/btc-signer'
-import { isAbortError, sleep, throwIfAborted, withTimeout } from './net'
+import { isAbortError, readJson, sleep, throwIfAborted, withTimeout } from './net'
+import { isInt, isRecord } from './validate'
 import type { BtcChainScan, BtcHistoryCache, BtcScanCache, BtcTxEvent, ScriptType } from './types'
 
 const ESPLORA = ['https://mempool.space/api', 'https://blockstream.info/api']
@@ -17,6 +18,18 @@ export const QUICK_AHEAD = 5
 export const FULL_SCAN_AFTER_MS = 7 * 86_400_000
 const CONCURRENCY = 2
 const BATCH_DELAY_MS = 350
+/** Todos os sats que vão existir: teto de qualquer saldo, soma ou transação. */
+const MAX_SATS = 2_100_000_000_000_000
+/** Contagem de transações por endereço, no teto que o cofre aceita. */
+const MAX_TX_COUNT = 1_000_000
+/**
+ * Último índice de uma cadeia. Generoso pra carteira pessoal e finito de
+ * propósito: servidor dizendo "usado" pra sempre vira erro dito aqui, não
+ * laço de consultas sem fim.
+ */
+export const MAX_SCAN_INDEX = 9_999
+const BTC_INVALID = 'Servidor BTC devolveu dados inválidos'
+const BTC_TOO_LARGE = 'Servidor BTC devolveu uma resposta grande demais'
 
 const VERSIONS: Record<string, { pub: number; script: Exclude<ScriptType, 'auto'> }> = {
   xpub: { pub: 0x0488b21e, script: 'pkh' },
@@ -117,7 +130,7 @@ const REQUEST_TIMEOUT_MS = 8_000
 // Sticks to whichever Esplora server last answered so one slow host doesn't stall every request.
 let preferredServer = 0
 
-async function esploraJson(path: string, signal?: AbortSignal, attempt = 0): Promise<unknown> {
+async function esploraJson(path: string, maxBytes: number, signal?: AbortSignal, attempt = 0): Promise<unknown> {
   throwIfAborted(signal)
   const serverIndex = (preferredServer + attempt) % ESPLORA.length
   const api = ESPLORA[serverIndex]
@@ -131,25 +144,37 @@ async function esploraJson(path: string, signal?: AbortSignal, attempt = 0): Pro
     // Esplora servers return 429 without CORS headers, so the browser surfaces it as a network error.
     if (attempt + 1 >= MAX_ATTEMPTS) throw new Error('Servidores BTC indisponíveis ou limitando requisições. Tente de novo em instantes.')
     await sleep(1000 * 2 ** Math.floor(attempt / ESPLORA.length), signal)
-    return esploraJson(path, signal, attempt + 1)
+    return esploraJson(path, maxBytes, signal, attempt + 1)
   }
   if ((res.status === 429 || res.status >= 500) && attempt + 1 < MAX_ATTEMPTS) {
     await sleep(1000 * 2 ** Math.floor(attempt / ESPLORA.length), signal)
-    return esploraJson(path, signal, attempt + 1)
+    return esploraJson(path, maxBytes, signal, attempt + 1)
   }
   if (!res.ok) throw new Error(`Servidor BTC respondeu ${res.status}`)
-  return res.json()
+  return readJson(res, maxBytes, BTC_TOO_LARGE, BTC_INVALID)
+}
+
+/**
+ * Saldo e contagens de um endereço, conferidos campo a campo: inteiros,
+ * cadeia sem gastar mais do que recebeu e total dentro dos sats que existem.
+ * Campo faltando era NaN, e NaN gravado trancava o cofre na abertura seguinte.
+ */
+export function parseAddressStats(j: unknown): AddrStats {
+  const stats = (x: unknown) =>
+    isRecord(x) && isInt(x.funded_txo_sum, MAX_SATS) && isInt(x.spent_txo_sum, MAX_SATS) && isInt(x.tx_count, MAX_TX_COUNT)
+      ? { funded: x.funded_txo_sum, spent: x.spent_txo_sum, count: x.tx_count }
+      : undefined
+  const c = isRecord(j) ? stats(j.chain_stats) : undefined
+  const m = isRecord(j) ? stats(j.mempool_stats) : undefined
+  if (!c || !m || c.spent > c.funded) throw new Error(BTC_INVALID)
+  // O mempool sozinho pode ser negativo (gasto de saldo confirmado); o total, não.
+  const sats = c.funded - c.spent + m.funded - m.spent
+  if (sats < 0 || sats > MAX_SATS) throw new Error(BTC_INVALID)
+  return { balance: sats, used: c.count + m.count > 0, chainTx: c.count, mempoolTx: m.count }
 }
 
 async function fetchAddress(addr: string, signal?: AbortSignal): Promise<AddrStats> {
-  const j = (await esploraJson(`/address/${addr}`, signal)) as {
-    chain_stats: { funded_txo_sum: number; spent_txo_sum: number; tx_count: number }
-    mempool_stats: { funded_txo_sum: number; spent_txo_sum: number; tx_count: number }
-  }
-  const c = j.chain_stats
-  const m = j.mempool_stats
-  const sats = c.funded_txo_sum - c.spent_txo_sum + m.funded_txo_sum - m.spent_txo_sum
-  return { balance: sats, used: c.tx_count + m.tx_count > 0, chainTx: c.tx_count, mempoolTx: m.tx_count }
+  return parseAddressStats(await esploraJson(`/address/${addr}`, 64_000, signal))
 }
 
 /**
@@ -224,9 +249,12 @@ async function scanChain(
   let index = 0
   const used: number[] = []
   const usedAddresses: UsedAddress[] = []
+  const tooFar = () => new Error(`Varredura passou de ${MAX_SCAN_INDEX + 1} endereços numa cadeia. Nada foi gravado deste ativo.`)
+  if (plan.minIndex > MAX_SCAN_INDEX) throw tooFar()
   while (!scanDone(plan, index - 1, unusedStreak)) {
     throwIfAborted(signal)
     const indices = Array.from({ length: scanBatchSize(plan, index, unusedStreak) }, (_, k) => index + k)
+    if (indices.some((i) => i > MAX_SCAN_INDEX)) throw tooFar()
     const addresses = indices.map((i) => addressAt(spec, [...prefix, i]))
     const results = await Promise.all(addresses.map((a) => fetchAddress(a, signal)))
     for (const [k, r] of results.entries()) {
@@ -242,6 +270,7 @@ async function scanChain(
     onScanned?.(scanned)
     if (!scanDone(plan, index - 1, unusedStreak)) await sleep(BATCH_DELAY_MS, signal)
   }
+  if (sats > MAX_SATS) throw new Error(BTC_INVALID)
   const chain: BtcChainScan = { prefix, used, highestUsed: used.at(-1) ?? -1 }
   return { sats, scanned, chain, usedAddresses }
 }
@@ -358,26 +387,74 @@ export function mergeTxEvents(cached: BtcTxEvent[], refetched: Set<string>, fres
   return [...byTxid.values()].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.txid.localeCompare(b.txid))
 }
 
-function asTxs(x: unknown): EsploraTx[] {
+/**
+ * Uma página de histórico inteira, conferida transação a transação. Antes,
+ * transação torta era filtrada em silêncio e valor torto entrava no L/P da
+ * sessão; agora a página falha, o cache bom fica e o erro é dito. Os tetos
+ * são os do cofre e os do Bitcoin: txid de 64 hexadecimais, sats inteiros
+ * dentro do que existe, taxa batendo com entradas menos saídas quando as
+ * entradas são conhecidas, e bloco com altura e hora de verdade.
+ */
+export function parseEsploraTxs(x: unknown): EsploraTx[] {
   if (!Array.isArray(x)) throw new Error('Servidor BTC devolveu um histórico estranho')
-  return x.filter(
-    (t): t is EsploraTx =>
-      !!t && typeof t === 'object' && typeof (t as EsploraTx).txid === 'string' &&
-      Array.isArray((t as EsploraTx).vin) && Array.isArray((t as EsploraTx).vout) &&
-      !!(t as EsploraTx).status,
-  )
+  // Esplora promete até 50 do mempool mais 25 confirmadas por página.
+  if (x.length > 100) throw new Error(BTC_TOO_LARGE)
+  const address = (a: unknown) => a === undefined || (typeof a === 'string' && a.length <= 200)
+  const txs: EsploraTx[] = []
+  for (const t of x) {
+    if (!isRecord(t) || typeof t.txid !== 'string' || !/^[0-9a-f]{64}$/.test(t.txid)) throw new Error(BTC_INVALID)
+    if (!Array.isArray(t.vin) || !t.vin.length || t.vin.length > 50_000) throw new Error(BTC_INVALID)
+    if (!Array.isArray(t.vout) || !t.vout.length || t.vout.length > 50_000) throw new Error(BTC_INVALID)
+    if (t.fee !== undefined && !isInt(t.fee, MAX_SATS)) throw new Error(BTC_INVALID)
+    if (!isRecord(t.status) || typeof t.status.confirmed !== 'boolean') throw new Error(BTC_INVALID)
+
+    const vin: EsploraTx['vin'] = []
+    let totalIn = 0
+    let allPrevouts = true
+    for (const v of t.vin) {
+      if (!isRecord(v)) throw new Error(BTC_INVALID)
+      if (v.prevout === undefined || v.prevout === null) {
+        allPrevouts = false
+        vin.push({ prevout: null })
+        continue
+      }
+      if (!isRecord(v.prevout) || !isInt(v.prevout.value, MAX_SATS) || !address(v.prevout.scriptpubkey_address)) throw new Error(BTC_INVALID)
+      totalIn += v.prevout.value
+      vin.push({ prevout: { scriptpubkey_address: v.prevout.scriptpubkey_address as string | undefined, value: v.prevout.value } })
+    }
+    const vout: EsploraTx['vout'] = []
+    let totalOut = 0
+    for (const v of t.vout) {
+      if (!isRecord(v) || !isInt(v.value, MAX_SATS) || !address(v.scriptpubkey_address)) throw new Error(BTC_INVALID)
+      totalOut += v.value
+      vout.push({ scriptpubkey_address: v.scriptpubkey_address as string | undefined, value: v.value })
+    }
+    if (totalIn > MAX_SATS || totalOut > MAX_SATS) throw new Error(BTC_INVALID)
+    if (allPrevouts && (totalOut > totalIn || (t.fee !== undefined && t.fee !== totalIn - totalOut))) throw new Error(BTC_INVALID)
+
+    let status: EsploraTx['status'] = { confirmed: false }
+    if (t.status.confirmed) {
+      if (!isInt(t.status.block_height, 1e8) || !isInt(t.status.block_time, 4_102_444_800) || t.status.block_time < 1_200_000_000) {
+        throw new Error(BTC_INVALID)
+      }
+      status = { confirmed: true, block_height: t.status.block_height, block_time: t.status.block_time }
+    }
+    txs.push({ txid: t.txid, vin, vout, fee: t.fee as number | undefined, status })
+  }
+  if (new Set(txs.map((t) => t.txid)).size !== txs.length) throw new Error(BTC_INVALID)
+  return txs
 }
 
 async function fetchAddressTxs(addr: string, signal?: AbortSignal): Promise<EsploraTx[]> {
   const byTxid = new Map<string, EsploraTx>()
-  let page = asTxs(await esploraJson(`/address/${addr}/txs`, signal))
+  let page = parseEsploraTxs(await esploraJson(`/address/${addr}/txs`, 16_000_000, signal))
   for (const t of page) byTxid.set(t.txid, t)
   // Teto de páginas: endereço com milhares de movimentos não trava o app.
   for (let i = 0; i < 40; i++) {
     const cursor = chainPageCursor(page)
     if (!cursor) break
     await sleep(BATCH_DELAY_MS, signal)
-    page = asTxs(await esploraJson(`/address/${addr}/txs/chain/${cursor}`, signal))
+    page = parseEsploraTxs(await esploraJson(`/address/${addr}/txs/chain/${cursor}`, 16_000_000, signal))
     const before = byTxid.size
     for (const t of page) byTxid.set(t.txid, t)
     if (!page.length || byTxid.size === before) break
@@ -417,7 +494,7 @@ async function updateHistory(
     if (i + CONCURRENCY < changed.length) await sleep(BATCH_DELAY_MS, signal)
   }
   const events = mergeTxEvents(cached?.events ?? [], new Set(changed.map((u) => u.ref)), [...fresh.values()])
-  if (events.length > 20_000) throw new Error('Histórico grande demais para o cofre')
+  if (events.length > 20_000 || events.some((e) => e.refs.length > 1000)) throw new Error('Histórico grande demais para o cofre')
   return {
     source: source.trim(),
     script,
@@ -427,8 +504,10 @@ async function updateHistory(
 }
 
 /**
- * Histórico é o melhor esforço: servidor fora do ar mantém o cache anterior
- * e não derruba o saldo que acabou de vir. Cancelar, não: cancela tudo.
+ * Histórico é o melhor esforço: servidor fora do ar ou resposta quebrada
+ * mantém o cache anterior e não derruba o saldo que acabou de vir, mas o
+ * erro volta junto para a tela dizer, em vez de cache velho passar por novo.
+ * Cancelar, não: cancela tudo.
  */
 async function historyOrCached(
   used: UsedAddress[],
@@ -437,12 +516,12 @@ async function historyOrCached(
   source: string,
   script: Exclude<ScriptType, 'auto'> | undefined,
   signal?: AbortSignal,
-): Promise<BtcHistoryCache | undefined> {
+): Promise<{ history?: BtcHistoryCache; error?: string }> {
   try {
-    return await updateHistory(used, cached, full, source, script, signal)
+    return { history: await updateHistory(used, cached, full, source, script, signal) }
   } catch (e) {
     if (isAbortError(e) || signal?.aborted) throw new DOMException('Cancelado', 'AbortError')
-    return cached
+    return { history: cached, error: e instanceof Error ? e.message : 'Falha ao buscar o histórico' }
   }
 }
 
@@ -472,10 +551,10 @@ export async function fetchBtcBalance(input: string, scriptType?: ScriptType, op
     const r = await fetchAddress(spec.address, options.signal)
     options.onProgress?.(1)
     const used = r.used ? [{ ref: 'endereco', address: spec.address, chain: r.chainTx, mempool: r.mempoolTx }] : []
-    const txHistory = await historyOrCached(
+    const history = await historyOrCached(
       used, usableHistory(options.history, input, undefined), !!options.forceFullScan, input, undefined, options.signal,
     )
-    return { btc: r.balance / 1e8, addressCount: 1, scanCache: undefined, txHistory }
+    return { btc: r.balance / 1e8, addressCount: 1, scanCache: undefined, txHistory: history.history, historyError: history.error }
   }
   const now = options.now ?? Date.now()
   const cached = usableScanCache(options.cache, input, spec.script, spec.chains)
@@ -500,10 +579,11 @@ export async function fetchBtcBalance(input: string, scriptType?: ScriptType, op
     chains,
     fullScanAt: full || !cached ? new Date(now).toISOString() : cached.fullScanAt,
   }
-  const txHistory = await historyOrCached(
+  const history = await historyOrCached(
     usedAddresses, usableHistory(options.history, input, spec.script), full, input, spec.script, options.signal,
   )
-  return { btc: sats / 1e8, addressCount: count, scanCache, txHistory }
+  if (sats > MAX_SATS) throw new Error(BTC_INVALID)
+  return { btc: sats / 1e8, addressCount: count, scanCache, txHistory: history.history, historyError: history.error }
 }
 
 /**

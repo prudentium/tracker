@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Download, FileSpreadsheet, KeyRound, Upload } from 'lucide-react'
-import { encryptJson, type CryptoSession } from '../lib/crypto'
+import type { CryptoSession } from '../lib/crypto'
 import { buildCsv, downloadFile, stamp } from '../lib/export'
 import type { VaultData } from '../lib/types'
+import { encryptVault } from '../lib/vault'
 import ChangePasswordDialog from './ChangePasswordDialog'
 import RestoreDialog from './RestoreDialog'
 
@@ -19,11 +20,18 @@ export default function DataActions({ data, session, onReplace, onChangePassword
   const [restoring, setRestoring] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
   const [passwordChanged, setPasswordChanged] = useState(false)
+  const [backupFailed, setBackupFailed] = useState(false)
 
   async function backup() {
-    const blob = await encryptJson(session, data)
-    downloadFile(`vigia-backup-${stamp()}.json`, JSON.stringify(blob), 'application/json')
-    onBackup()
+    try {
+      // Mesma porta do cofre: backup que não abriria não é baixado.
+      const blob = await encryptVault(session, data)
+      downloadFile(`vigia-backup-${stamp()}.json`, JSON.stringify(blob), 'application/json')
+      setBackupFailed(false)
+      onBackup()
+    } catch {
+      setBackupFailed(true)
+    }
   }
 
   const csv = () => downloadFile(`vigia-${stamp()}.csv`, buildCsv(data), 'text/csv;charset=utf-8')
@@ -53,6 +61,11 @@ export default function DataActions({ data, session, onReplace, onChangePassword
           Trocar senha
         </button>
       </div>
+      {backupFailed && (
+        <p role="alert" className="text-sm text-loss">
+          Não foi possível gerar o backup. Nada foi alterado.
+        </p>
+      )}
       {passwordChanged && (
         <p role="status" className="text-sm text-gain">
           Senha trocada. Baixe um backup novo: os antigos continuam com a senha antiga.

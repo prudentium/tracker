@@ -25,8 +25,25 @@ export function vaultState(): 'empty' | 'ok' | 'corrupt' {
   return readStoredBlob() ? 'ok' : 'corrupt'
 }
 
+/**
+ * A única porta de cifra do cofre: os dados passam pela mesma validação da
+ * abertura antes de virar blob, e é o resultado validado que é cifrado.
+ * O que a abertura recusaria não é gravado nem vira backup; quem chama
+ * mantém o cofre anterior e avisa. Cache torto continua sendo descartado
+ * pelo normalize, como na abertura, em vez de trancar ninguém.
+ */
+export async function encryptVault(session: CryptoSession, data: VaultData) {
+  let valid: VaultData
+  try {
+    valid = normalize(data)
+  } catch {
+    throw new Error('Dados fora do formato do cofre. Nada foi gravado.')
+  }
+  return encryptJson(session, valid)
+}
+
 export async function saveVault(session: CryptoSession, data: VaultData) {
-  const blob = await encryptJson(session, data)
+  const blob = await encryptVault(session, data)
   localStorage.setItem(STORAGE_KEY, JSON.stringify(blob))
   return blob
 }
@@ -44,7 +61,7 @@ export async function upgradeVault(password: string, session: CryptoSession, dat
   if (session.iterations >= PBKDF2_ITERATIONS) return session
   try {
     const next = await createSession(password)
-    const blob = await encryptJson(next, data)
+    const blob = await encryptVault(next, data)
     await decryptJson(password, blob)
     writeBlob(blob)
     return next
@@ -66,7 +83,7 @@ export async function changeVaultPassword(currentPassword: string, newPassword: 
   // Senha atual errada lança aqui, antes de qualquer gravação.
   await unlockBlob(currentPassword, stored)
   const next = await createSession(newPassword)
-  const blob = await encryptJson(next, data)
+  const blob = await encryptVault(next, data)
   await unlockBlob(newPassword, blob)
   writeBlob(blob)
   return next
