@@ -48,9 +48,6 @@ const EVENT_LABEL: Record<BtcTxEvent['kind'], string> = {
  * ausência é o sinal. Pendente perde metade da opacidade. Decorativo:
  * o rótulo já diz a direção, e o valor já traz o sinal. Sem cor
  * semântica: verde/vermelho significam ganho/perda neste app.
- * O ponto é deslocado 8 px para a esquerda, para encostar na borda do
- * cartão e a coluna ler como um trilho — só visual (`translate`, o texto
- * não mexe) e sem sair do padding nem clipar no canto arredondado.
  */
 function MoveDot({ kind, pending }: { kind: BtcTxEvent['kind']; pending: boolean }) {
   if (kind === 'self' || kind === 'mixed') return null
@@ -58,7 +55,7 @@ function MoveDot({ kind, pending }: { kind: BtcTxEvent['kind']; pending: boolean
   return (
     <span
       aria-hidden
-      className={`h-2 w-2 shrink-0 -translate-x-2 rounded-full ${ring ? 'border-2 border-foreground bg-transparent' : 'bg-foreground'} ${pending ? 'opacity-50' : ''}`}
+      className={`h-2 w-2 shrink-0 rounded-full ${ring ? 'border-2 border-foreground bg-transparent' : 'bg-foreground'} ${pending ? 'opacity-50' : ''}`}
     />
   )
 }
