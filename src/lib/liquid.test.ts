@@ -3,16 +3,15 @@ import type { Asset, BtcTxEvent, LbtcPurchase } from './types'
 import {
   applyLbtcOutflow,
   applyLbtcSave,
-  carriedCostUsdPerBtc,
   debitDepix,
   lbtcLots,
   lbtcOpeningAvg,
   lbtcOutflowCost,
   lbtcPurchase,
-  lbtcWeightedAvgCost,
   linkLiquidTransfer,
   looksLikeLiquidTransfer,
   planLbtcEntry,
+  purchaseUsdPerBtc,
   realCostUsdPerBtc,
   unlinkLiquidTransfer,
 } from './liquid'
@@ -219,17 +218,47 @@ describe('lbtcLots', () => {
     expect(lbtcLots(a)).toEqual([{ sats: 1_000_000, opening: true }])
   })
 
-  it('compra sem preço guardado não tem custo: abertura, média e saída ficam sem valor', () => {
+  it('compra sem preço guardado não tem custo sem série; com série, o dia dá o custo', () => {
     const a = asset({
       quantity: 0.003,
       avgPriceUsd: 90_000,
       purchases: [lbtcPurchase('2026-12-01', 100_000), lbtcPurchase('2026-12-05', 100_000)],
     })
     expect(lbtcOpeningAvg(a)).toBeUndefined()
-    expect(lbtcWeightedAvgCost(a.purchases ?? [])).toBeUndefined()
     // Os lotes existem, só sem custo — nunca NaN.
     expect(lbtcLots(a).every((l) => l.usdPerBtc === undefined || Number.isFinite(l.usdPerBtc))).toBe(true)
     expect(lbtcOutflowCost(a, 100_000)).toBeUndefined()
+    // Com a série diária, o mercado do dia da compra vale: 90 mil e 95 mil.
+    const btcUsd: [string, number][] = [
+      ['2026-12-01', 90_000],
+      ['2026-12-05', 95_000],
+    ]
+    expect(lbtcLots(a, btcUsd).map((l) => l.usdPerBtc)).toEqual([85_000, 90_000, 95_000])
+    // Abertura: (0,003×90.000 − 90 − 95) ÷ 0,001 = 85.000.
+    expect(lbtcOpeningAvg(a, btcUsd)).toBeCloseTo(85_000, 6)
+    expect(lbtcOutflowCost(a, 100_000, btcUsd)).toBeCloseTo(85_000, 6)
+  })
+})
+
+describe('purchaseUsdPerBtc', () => {
+  const btcUsd: [string, number][] = [
+    ['2026-12-01', 90_000],
+    ['2026-12-05', 95_000],
+  ]
+  const usdcBrl: [string, number][] = [['2026-12-01', 5.5]]
+
+  it('guardado vence; DePix usa o câmbio do dia; sem DePix, o mercado do dia', () => {
+    // Guardado vence até com DePix e data.
+    expect(purchaseUsdPerBtc({ date: '2026-12-01', sats: 100_000, depix: 550, usdPerBtc: 80_000 }, btcUsd, usdcBrl)).toBe(80_000)
+    // 550 DePix a R$ 5,50 = US$ 100 por 0,001 BTC = US$ 100.000 por BTC.
+    expect(purchaseUsdPerBtc({ date: '2026-12-01', sats: 100_000, depix: 550 }, btcUsd, usdcBrl)).toBeCloseTo(100_000, 6)
+    // Sem DePix, mercado do dia: 95 mil em 2026-12-05.
+    expect(purchaseUsdPerBtc({ date: '2026-12-05', sats: 100_000 }, btcUsd, usdcBrl)).toBe(95_000)
+    // Sem data, sem preço guardado e sem DePix: nada, nunca inventado.
+    expect(purchaseUsdPerBtc({ sats: 100_000 }, btcUsd, usdcBrl)).toBeUndefined()
+    // Sem série, só o guardado vale.
+    expect(purchaseUsdPerBtc({ date: '2026-12-01', sats: 100_000, depix: 550 })).toBeUndefined()
+    expect(purchaseUsdPerBtc({ date: '2026-12-05', sats: 100_000 })).toBeUndefined()
   })
 })
 
@@ -359,32 +388,6 @@ describe('applyLbtcSave', () => {
   })
 })
 
-describe('lbtcWeightedAvgCost', () => {
-  it('média só do que restou das compras, não de tudo que já passou', () => {
-    const compras = [
-      { ...priced('2026-01-10', 100_000, 50_000), remainingSats: 0 },
-      priced('2026-06-10', 100_000, 100_000),
-    ]
-    expect(lbtcWeightedAvgCost(compras)).toBe(100_000)
-  })
-})
-
-describe('carriedCostUsdPerBtc', () => {
-  it('médio informado vence; sem ele, a média das compras; sem nada, nada', () => {
-    expect(carriedCostUsdPerBtc(lbtc())).toBe(90_000)
-    const compras = lbtc({
-      avgPriceUsd: undefined,
-      purchases: [
-        priced('2026-12-01', 100_000, 80_000, 440),
-        priced('2026-12-05', 100_000, 100_000, 550),
-      ],
-    })
-    expect(carriedCostUsdPerBtc(compras)).toBe(90_000)
-    expect(lbtcWeightedAvgCost([])).toBeUndefined()
-    expect(carriedCostUsdPerBtc(lbtc({ avgPriceUsd: undefined, purchases: [] }))).toBeUndefined()
-  })
-})
-
 describe('looksLikeLiquidTransfer', () => {
   it('sugere até 5% abaixo do saldo; acima ou longe, não', () => {
     expect(looksLikeLiquidTransfer(100_000, 100_000)).toBe(true)
@@ -448,11 +451,47 @@ describe('linkLiquidTransfer', () => {
     })
   })
 
-  it('recusa sem custo conhecido no L-BTC', () => {
+  it('marca mesmo sem custo conhecido: o link nasce sem preço e a quantidade baixa', () => {
     const semCusto = lbtc({ avgPriceUsd: undefined, purchases: [] })
-    expect(linkLiquidTransfer([onchain(), semCusto], 'o', txid(1), 100_000)).toEqual({
-      error: 'O L-BTC não tem custo conhecido para carregar — registre compras ou informe o médio',
+    const r = linkLiquidTransfer([onchain(), semCusto], 'o', txid(1), 100_000)
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    const [o, l] = r.assets
+    expect(l.quantity).toBeCloseTo(0.001, 8)
+    expect(o.liquidLinks).toHaveLength(1)
+    expect(o.liquidLinks?.[0]).toEqual({
+      txid: txid(1),
+      lbtcId: 'l',
+      sats: 100_000,
+      feeSats: 0,
+      date: '2026-12-10',
     })
+    expect('usdPerBtc' in (o.liquidLinks?.[0] ?? {})).toBe(false)
+    // Desfazer sem custo guardado devolve só a quantidade; o médio fica.
+    const back = unlinkLiquidTransfer(r.assets, 'o', txid(1))
+    expect(back.find((a) => a.id === 'l')?.quantity).toBeCloseTo(0.002, 8)
+    expect(back.find((a) => a.id === 'l')?.avgPriceUsd).toBeUndefined()
+    expect(back.find((a) => a.id === 'o')?.liquidLinks).toBeUndefined()
+  })
+
+  it('com série, o custo do que saiu fica guardado no link sem aparecer na tela', () => {
+    // Compra sem preço guardado, com DePix e data: o custo real é derivado.
+    const btcUsd: [string, number][] = [['2026-12-01', 90_000]]
+    const usdcBrl: [string, number][] = [['2026-12-01', 5.5]]
+    const comCompra = lbtc({
+      avgPriceUsd: undefined,
+      quantity: 0.001,
+      purchases: [lbtcPurchase('2026-12-01', 100_000, 550)],
+    })
+    const r = linkLiquidTransfer([onchain(), comCompra], 'o', txid(1), 100_000, btcUsd, usdcBrl)
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    // 550 DePix a R$ 5,50 = US$ 100.000 por BTC.
+    expect(r.assets[0].liquidLinks?.[0].usdPerBtc).toBeCloseTo(100_000, 6)
+    // Sem série, o mesmo link nasce sem preço — e marca do mesmo jeito.
+    const semSerie = linkLiquidTransfer([onchain(), comCompra], 'o', txid(1), 100_000)
+    expect('error' in semSerie).toBe(false)
+    if (!('error' in semSerie)) expect('usdPerBtc' in (semSerie.assets[0].liquidLinks?.[0] ?? {})).toBe(false)
   })
 })
 

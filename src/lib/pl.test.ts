@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { btcCostBasis, btcPriceOn, marketPriceAt, matchMarketPrices, migrateTxPrices, priceOn, weightedAvgPrice } from './pl'
-import { totals, valueAsset } from './portfolio'
+import { btcCostBasis, btcPriceOn, marketPriceAt, matchMarketPrices, migrateTxPrices, priceOn } from './pl'
+import { btcAverage, valueAsset } from './portfolio'
 import type { Asset, BtcTxEvent, Prices } from './types'
 import { normalize } from './vault'
 
@@ -131,22 +131,25 @@ describe('pl: na carteira', () => {
   const history = { fetchedAt: prices.updatedAt, btcBrl: [] as [string, number][], btcUsd: series, usdcBrl: [] as [string, number][] }
   const a = asset([ev(1, 'receive', 10_000_000, '2024-01-10'), ev(2, 'receive', 10_000_000, '2026-01-10')], { quantity: 0.2 })
 
-  it('L/P só dos sats com preço, estimado e parcial', () => {
-    const v = valueAsset(a, prices, history)
-    expect(v.costUsd).toBe(30_000)
-    expect(v.pnlUsd).toBe(20_000)
-    expect(v.pnlEstimated).toBe(true)
-    expect(v.unpricedSats).toBe(10_000_000)
-    const t = totals([v])
-    expect(t.partial).toBe(true)
-    expect(t.estimated).toBe(true)
+  it('linha do médio: só os sats com preço pesam; sem preço fica fora e é dito', () => {
+    // 0,1 BTC a 300 mil precificado + 0,1 BTC sem preço: linha a 300 mil, 0,1 BTC sem custo.
+    const avg = btcAverage([a], history)
+    expect(avg?.priceUsd).toBe(300_000)
+    expect(avg?.knownSats).toBe(10_000_000)
+    expect(avg?.unknownSats).toBe(10_000_000)
+    // O valor do ativo continua sendo quantidade vezes preço de hoje, sem custo.
+    const v = valueAsset(a, prices)
+    expect(v.valueUsd).toBe(100_000)
+    expect('costUsd' in v).toBe(false)
   })
 
-  it('preço médio informado vence o histórico', () => {
-    const v = valueAsset({ ...a, avgPriceUsd: 250_000 }, prices, history)
-    expect(v.costUsd).toBe(50_000)
-    expect(v.pnlEstimated).toBe(false)
-    expect(v.unpricedSats).toBe(0)
+  it('preço médio informado no Lightning entra na linha; on-chain usa o histórico', () => {
+    // Lightning só tem o médio guardado: 0,1 BTC a 250 mil.
+    const ln = btcAverage([{ ...a, kind: 'lightning', quantity: 0.1, avgPriceUsd: 250_000 }], history)
+    expect(ln?.priceUsd).toBe(250_000)
+    expect(ln?.knownSats).toBe(10_000_000)
+    // On-chain com médio informado continua usando as entradas, não o médio.
+    expect(btcAverage([{ ...a, avgPriceUsd: 250_000 }], history)?.priceUsd).toBe(300_000)
   })
 
   it('correção torta cai uma a uma, a boa e o cofre ficam', () => {
@@ -159,9 +162,9 @@ describe('pl: na carteira', () => {
     expect(data.assets[0].txPrices).toEqual([{ txid: txid(2), brl: 280_000 }])
   })
 
-  it('legado em real: preço médio pausa, correção com câmbio converte e sem câmbio não inventa', () => {
-    // Preço médio sem data não converte nem deixa o automático assumir.
-    expect(valueAsset({ ...a, avgPriceBrl: 250_000 }, prices, history).costUsd).toBe(0)
+  it('legado em real: correção com câmbio converte e sem câmbio não inventa', () => {
+    // Preço médio antigo em real não vira custo: o valor é quantidade vezes preço de hoje.
+    expect(valueAsset({ ...a, avgPriceBrl: 250_000 }, prices).valueUsd).toBe(100_000)
     const fx: [string, number][] = [['2026-01-10', 5]]
     const old = asset([ev(2, 'receive', 10_000_000, '2026-01-10')], {
       txPrices: [{ txid: txid(2), brl: 1_400_000 }],
@@ -171,22 +174,6 @@ describe('pl: na carteira', () => {
     // Migração grava o dólar ao lado, nunca apaga o real.
     expect(migrateTxPrices(old, fx).txPrices).toEqual([{ txid: txid(2), brl: 1_400_000, usd: 280_000 }])
     expect(migrateTxPrices(old, []).txPrices).toEqual(old.txPrices)
-  })
-})
-
-describe('pl: média ponderada manual', () => {
-  it('só a diferença ganha preço novo; o custo antigo fica', () => {
-    // 1 unidade a 100 + 1 a 200 = média 150, não 200 nem 100.
-    expect(weightedAvgPrice(1, 100, 2, 200)).toBe(150)
-    expect(weightedAvgPrice(3, 100, 4, 200)).toBe(125)
-    // Transferência própria é a mesma conta com o custo antigo informado.
-    expect(weightedAvgPrice(1, 100, 2, 80)).toBe(90)
-  })
-
-  it('diminuir mantém a média e partir do zero usa o preço da diferença', () => {
-    expect(weightedAvgPrice(2, 150, 1, 999)).toBe(150)
-    expect(weightedAvgPrice(2, 150, 2, 999)).toBe(150)
-    expect(weightedAvgPrice(0, 150, 1, 200)).toBe(200)
   })
 })
 

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  btcAverage,
   breakdown,
   canRecordSnapshot,
   findDuplicateSource,
   normalizeSource,
-  onchainAverage,
   recordTodaySnapshot,
   refreshAll,
   totals,
@@ -29,14 +29,13 @@ const asset = (partial: Partial<Asset>): Asset => ({
 })
 
 describe('portfolio: valuation', () => {
-  it('valoriza BTC, custo e L/P', () => {
+  it('valoriza BTC: quantidade vezes preço de hoje, sem custo', () => {
     const v = valueAsset(asset({ quantity: 0.5, avgPriceUsd: 80_000 }), prices)
     expect(v.valueBrl).toBe(250_000)
     expect(v.valueUsd).toBe(50_000)
     expect(v.sats).toBe(50_000_000)
-    expect(v.costUsd).toBe(40_000)
-    expect(v.pnlUsd).toBe(10_000)
-    expect(v.pnlPct).toBeCloseTo(0.25)
+    expect('costUsd' in v).toBe(false)
+    expect('pnlUsd' in v).toBe(false)
   })
 
   it('sem preços não inventa valor nem sats', () => {
@@ -51,22 +50,22 @@ describe('portfolio: valuation', () => {
     expect(unitPrice('usdc-base', prices)).toEqual(prices.usdc)
   })
 
-  it('caixa entra no patrimônio, mas L/P é só do BTC e caixa não é parcial', () => {
+  it('caixa entra no patrimônio; total é só valor, sem custo nem L/P', () => {
     const vals = [
       valueAsset(asset({ id: '1', quantity: 0.5, avgPriceUsd: 80_000 }), prices),
       valueAsset(asset({ id: '2', kind: 'usdc-base', quantity: 1000 }), prices),
       valueAsset(asset({ id: '3', kind: 'depix', quantity: 5000 }), prices),
     ]
     const t = totals(vals)
-    // Patrimônio inteiro, caixa incluído; custo e L/P só do BTC.
+    // Patrimônio inteiro, caixa incluído; custo e L/P não existem mais.
     expect(t.brl).toBe(260_000)
     expect(t.usd).toBe(52_000)
-    expect(t.cost).toBe(40_000)
-    expect(t.pnl).toBe(10_000)
-    expect(t.partial).toBe(false)
+    expect(t.sats).toBe(52_000_000)
+    expect('cost' in t).toBe(false)
+    expect('pnl' in t).toBe(false)
   })
 
-  it('custo de caixa já guardado é ignorado, não vira L/P nem parcial', () => {
+  it('custo guardado é ignorado no valor e continua no ativo', () => {
     const depix = valueAsset(
       asset({ id: '1', kind: 'depix', quantity: 5000, avgPriceUsd: 0.25, costDate: '2026-01-10' }),
       prices,
@@ -74,34 +73,16 @@ describe('portfolio: valuation', () => {
     const usdc = valueAsset(asset({ id: '2', kind: 'usdc-base', quantity: 1000, avgPriceUsd: 0.9 }), prices)
     for (const v of [depix, usdc]) {
       expect(v.valueUsd).toBeGreaterThan(0)
-      expect(v.costUsd).toBe(0)
-      expect(v.pnlPct).toBeNaN()
-      expect(v.avgPriceUsd).toBe(0)
+      expect('costUsd' in v).toBe(false)
     }
     // O dado continua no ativo; só o cálculo ignora.
     expect(depix.asset.avgPriceUsd).toBe(0.25)
     expect(depix.asset.costDate).toBe('2026-01-10')
-    expect(totals([depix, usdc]).partial).toBe(false)
   })
 
-  it('parcial é só faltar custo de BTC ou haver sats sem preço', () => {
-    const comCusto = valueAsset(asset({ id: '1', quantity: 0.5, avgPriceUsd: 80_000 }), prices)
-    const caixa = valueAsset(asset({ id: '2', kind: 'depix', quantity: 5000 }), prices)
-    const lbtcSemCusto = valueAsset(asset({ id: '3', kind: 'lbtc', quantity: 0.1 }), prices)
-    expect(totals([comCusto, caixa]).partial).toBe(false)
-    expect(totals([comCusto, caixa, lbtcSemCusto]).partial).toBe(true)
-    expect(totals([{ ...comCusto, unpricedSats: 1000 }, caixa]).partial).toBe(true)
-    // L-BTC e Lightning com custo entram no L/P como BTC que são.
-    const ln = valueAsset(asset({ id: '4', kind: 'lightning', quantity: 0.1, avgPriceUsd: 50_000 }), prices)
-    expect(ln.costUsd).toBe(5000)
-    expect(totals([comCusto, ln, caixa]).partial).toBe(false)
-  })
-
-  it('sem cotação, total não mostra perda de 100%', () => {
+  it('sem cotação, total é zero, não perda de 100%', () => {
     const t = totals([valueAsset(asset({ quantity: 1, avgPriceUsd: 80_000 }))])
-    expect(t.cost).toBe(0)
-    expect(t.pnl).toBe(0)
-    expect(t.pnlPct).toBeNaN()
+    expect(t).toEqual({ brl: 0, usd: 0, sats: 0 })
   })
 
   it('breakdown separa bitcoin de dólar/real; lente sats é o patrimônio inteiro', () => {
@@ -118,23 +99,101 @@ describe('portfolio: valuation', () => {
     // 60M de BTC + 1M do USDC + 1M do DePix: tudo convertido, sem seleção.
     expect(totals(vals).sats).toBe(62_000_000)
   })
+})
 
-  it('médio on-chain combina carteiras ponderado, com est. e parcial honestos', () => {
-    // Inventado: 0,5 BTC a 80 mil e 0,1 BTC a 50 mil dão 45 mil ÷ 0,6.
-    const a = valueAsset(asset({ id: '1', quantity: 0.5, avgPriceUsd: 80_000 }), prices)
-    const b = valueAsset(asset({ id: '2', quantity: 0.1, avgPriceUsd: 50_000 }), prices)
-    // L-BTC com custo não entra: o gráfico e as marcas são do on-chain.
-    const lbtc = valueAsset(asset({ id: '3', kind: 'lbtc', quantity: 1, avgPriceUsd: 10_000 }), prices)
-    expect(onchainAverage([a, b, lbtc])).toEqual({ priceUsd: 75_000, estimated: false, partial: false })
-    expect(onchainAverage([{ ...a, pnlEstimated: true }, b])?.estimated).toBe(true)
-    // On-chain com saldo sem custo, ou sats sem preço: parcial.
-    const semCusto = valueAsset(asset({ id: '4', quantity: 0.2 }), prices)
-    expect(onchainAverage([a, semCusto])?.partial).toBe(true)
-    expect(onchainAverage([{ ...a, unpricedSats: 1000 }])?.partial).toBe(true)
-    // Carteira vazia sem custo não deixa parcial; sem custo nenhum, nada.
-    expect(onchainAverage([a, valueAsset(asset({ id: '5', quantity: 0 }), prices)])?.partial).toBe(false)
-    expect(onchainAverage([semCusto, lbtc])).toBeUndefined()
-    expect(onchainAverage([])).toBeUndefined()
+describe('portfolio: médio aprox. de todos os BTC', () => {
+  // Tudo inventado: nenhum saldo, compra ou movimento de ninguém.
+  const txid = (n: number) => n.toString(16).padStart(64, '0')
+  const noon = (day: string) => Math.floor(new Date(`${day}T12:00:00`).getTime() / 1000)
+  const ev = (n: number, sats: number, marketUsd?: number, day = '2026-01-10') => ({
+    txid: txid(n),
+    kind: 'receive' as const,
+    netSats: sats,
+    inSats: sats,
+    outSats: 0,
+    feeSats: 0,
+    confirmed: true,
+    time: noon(day),
+    refs: ['0/0'],
+    ...(marketUsd !== undefined ? { marketUsd } : {}),
+  })
+  const history = {
+    fetchedAt: '2026-12-09T12:00:00.000Z',
+    btcBrl: [] as [string, number][],
+    btcUsd: [
+      ['2026-12-01', 90_000],
+      ['2026-12-05', 95_000],
+      ['2026-12-08', 100_000],
+    ] as [string, number][],
+    usdcBrl: [['2026-12-05', 5.5]] as [string, number][],
+  }
+
+  it('on-chain ponderado pelo mercado na entrada, combinando carteiras', () => {
+    // 0,5 BTC a 80 mil + 0,1 BTC a 50 mil = 45 mil ÷ 0,6 = 75 mil.
+    const a = asset({
+      id: '1',
+      quantity: 0.6,
+      txHistory: { source: 'x', counts: [], events: [ev(1, 50_000_000, 80_000), ev(2, 10_000_000, 50_000)] },
+    })
+    expect(btcAverage([a], history)).toEqual({ priceUsd: 75_000, unknownSats: 0, knownSats: 60_000_000 })
+    // Segunda carteira, 0,1 BTC a 60 mil: 51 mil ÷ 0,7.
+    const b = asset({
+      id: '2',
+      quantity: 0.1,
+      txHistory: { source: 'y', counts: [], events: [ev(3, 10_000_000, 60_000)] },
+    })
+    expect(btcAverage([a, b], history)?.priceUsd).toBeCloseTo(72_857.14, 2)
+  })
+
+  it('L-BTC: guardado, DePix com câmbio do dia e mercado no dia', () => {
+    // 0,001 BTC guardado a 80 mil + 0,001 BTC de DePix a 100 mil + 0,001 BTC a mercado 100 mil:
+    // 280 ÷ 0,003 = 93.333,33. Sem abertura: as compras cobrem o saldo.
+    const lbtc = asset({
+      id: 'l',
+      kind: 'lbtc',
+      quantity: 0.003,
+      avgPriceUsd: 90_000,
+      purchases: [
+        { date: '2026-12-01', sats: 100_000, depix: 440, usdPerBtc: 80_000, real: true },
+        { date: '2026-12-05', sats: 100_000, depix: 550 },
+        { date: '2026-12-08', sats: 100_000 },
+      ],
+    })
+    expect(btcAverage([lbtc], history)).toEqual({
+      priceUsd: expect.closeTo(93_333.33, 2),
+      unknownSats: 0,
+      knownSats: 300_000,
+    })
+  })
+
+  it('Lightning usa o médio guardado; sem ele, fica fora e é dito', () => {
+    const ln = asset({ id: '4', kind: 'lightning', quantity: 0.1, avgPriceUsd: 50_000 })
+    expect(btcAverage([ln], history)).toEqual({ priceUsd: 50_000, unknownSats: 0, knownSats: 10_000_000 })
+    const semMedio = asset({ id: '5', kind: 'lightning', quantity: 0.1 })
+    expect(btcAverage([semMedio], history)).toBeUndefined()
+    expect(btcAverage([ln, semMedio], history)).toEqual({
+      priceUsd: 50_000,
+      unknownSats: 10_000_000,
+      knownSats: 10_000_000,
+    })
+  })
+
+  it('sats sem preço não entram na conta; sem custo nenhum, nada', () => {
+    // Entrada de 2024, antes da série: sem preço. A de 2026 entra a 300 mil.
+    const a = asset({
+      id: '1',
+      quantity: 0.2,
+      txHistory: {
+        source: 'x',
+        counts: [],
+        events: [ev(1, 10_000_000, undefined, '2024-01-10'), ev(2, 10_000_000, 300_000, '2026-01-10')],
+      },
+    })
+    const series: [string, number][] = [['2026-01-10', 300_000]]
+    const h = { ...history, btcUsd: series }
+    expect(btcAverage([a], h)).toEqual({ priceUsd: 300_000, unknownSats: 10_000_000, knownSats: 10_000_000 })
+    expect(btcAverage([asset({ id: '2', quantity: 0.1 })], h)).toBeUndefined()
+    expect(btcAverage([], h)).toBeUndefined()
   })
 })
 
@@ -271,17 +330,21 @@ describe('portfolio: histórico parcial', () => {
     ...over,
   })
 
-  it('parcial conferido suja selo e linha do médio, mesmo com tudo precificado', () => {
+  it('parcial conferido aparece na cobertura e na linha; saldo além do conhecido é dito', () => {
     const vals = [valueAsset(partialAsset(), prices)]
     expect(vals[0].coverage).toMatchObject({ partial: true, reason: 'incompleto' })
-    expect(vals[0].unpricedSats).toBe(0)
-    expect(totals(vals).partial).toBe(true)
-    expect(onchainAverage(vals)?.partial).toBe(true)
+    // A correção de US$ 80 mil precifica o evento conhecido: linha a 80 mil.
+    const history = { fetchedAt: prices.updatedAt, btcBrl: [], btcUsd: [], usdcBrl: [] }
+    expect(btcAverage([partialAsset()], history)).toEqual({
+      priceUsd: 80_000,
+      unknownSats: 0,
+      knownSats: 100_000,
+    })
+    // Saldo maior que o histórico conhecido: a diferença é sem custo.
+    expect(btcAverage([partialAsset({ quantity: 0.002 })], history)?.unknownSats).toBe(100_000)
   })
 
-  it('médio informado à mão não depende do histórico, e pendente segura o registro', () => {
-    const vals = [valueAsset(partialAsset({ avgPriceUsd: 80_000 }), prices)]
-    expect(totals(vals).partial).toBe(false)
+  it('pendente segura o registro do dia', () => {
     const pending = partialAsset({ source: 'x', updatedAt: prices.updatedAt })
     if (pending.txHistory) pending.txHistory.counts[0] = { ...pending.txHistory.counts[0], mempool: 1, mempoolSats: 500 }
     expect(valueAsset(pending, prices).pendingSats).toBe(500)

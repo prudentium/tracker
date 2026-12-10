@@ -500,15 +500,6 @@ export function historyCoverage(cache: BtcHistoryCache | undefined): HistoryCove
   }
 }
 
-/** O motivo do parcial em uma frase curta, a mesma em detalhe e folha. */
-export function historyPartialText(reason: HistoryCoverage['reason']): string {
-  return reason === 'limite'
-    ? 'Histórico parcial: bateu no limite do cofre.'
-    : reason === 'divergente'
-      ? 'Histórico parcial: não bate com o saldo do servidor.'
-      : 'Histórico parcial: ainda falta buscar movimentos antigos.'
-}
-
 interface HistoryRun {
   events: Map<string, BtcTxEvent>
   counts: Map<string, BtcHistoryCount>

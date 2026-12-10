@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
-import { HIDDEN, fmtDay, fmtQty, fmtSats, fmtUsd, relativeTime } from '../lib/format'
+import { ChevronLeft, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
+import { HIDDEN, fmtDay, fmtQty, fmtSats, fmtUsd, parseNumber, relativeTime } from '../lib/format'
+import { looksLikeLiquidTransfer } from '../lib/liquid'
+import { isInflow } from '../lib/pl'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
-import type { BtcTxEvent } from '../lib/types'
+import type { Asset, BtcTxEvent } from '../lib/types'
 import AssetIcon from './AssetIcon'
 
 interface Props {
@@ -13,7 +15,11 @@ interface Props {
   leaving?: boolean
   onBack: () => void
   onEdit: () => void
-  onShowPnl: () => void
+  /** L-BTC de onde a transferência pode ter saído; sem ele, não há o que ligar. */
+  lbtc?: Asset
+  /** Marca a entrada como vinda do Liquid; devolve o erro, se recusar. */
+  onLink?: (txid: string, sentSats: number) => string | undefined
+  onUnlink?: (txid: string) => void
 }
 
 /** Começo e fim bastam para reconhecer; o meio só sob demanda. */
@@ -41,15 +47,37 @@ const EVENT_LABEL: Record<BtcTxEvent['kind'], string> = {
  * busca rede: saldo e movimentos vêm do que a atualização já guardou
  * no cofre. No modo oculto some a história inteira, não só os algarismos.
  */
-export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, onShowPnl }: Props) {
+export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink }: Props) {
   const { asset } = val
   const info = KIND_INFO[asset.kind]
   const [revealed, setRevealed] = useState(false)
   const [copied, setCopied] = useState('')
+  // Ligação do Liquid, dentro dos Movimentos: uma entrada aberta por vez.
+  const [openLink, setOpenLink] = useState<string | null>(null)
+  const [sent, setSent] = useState('')
+  const [linkError, setLinkError] = useState('')
   const h = (s: string) => (hidden ? HIDDEN : s)
   const events = asset.txHistory?.events ?? []
   const shown = recentEvents(events)
   const lastPurchase = asset.kind === 'lbtc' ? asset.purchases?.at(-1) : undefined
+  const linkOf = (txid: string) => (asset.liquidLinks ?? []).find((l) => l.txid === txid)
+  const lbtcSats = lbtc ? Math.round(lbtc.quantity * 1e8) : 0
+
+  function toggleLink(e: BtcTxEvent) {
+    setOpenLink(openLink === e.txid ? null : e.txid)
+    setSent(String(e.netSats))
+    setLinkError('')
+  }
+
+  function link(e: BtcTxEvent) {
+    if (!onLink) return
+    const sats = Math.round(parseNumber(sent))
+    if (!Number.isFinite(sats) || sats <= 0) return setLinkError('Sats que saíram inválidos')
+    const err = onLink(e.txid, sats)
+    if (err) return setLinkError(err)
+    setOpenLink(null)
+    setLinkError('')
+  }
   const quantity = info.btcBased
     ? `${fmtSats(asset.quantity * 1e8)} · ${fmtQty(asset.quantity)} BTC`
     : `${fmtQty(asset.quantity, asset.kind === 'depix' ? 2 : 6)} ${info.unit}`
@@ -110,33 +138,21 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
         )}
       </div>
 
-      {info.btcBased && ((asset.kind === 'lbtc' && lastPurchase && !hidden) || asset.kind === 'btc-onchain') && (
+      {!hidden && asset.kind === 'lbtc' && lastPurchase && (
       <section aria-label="Registros" className="flex flex-col gap-2">
         <div className="flex flex-col gap-2 rounded-2xl bg-surface p-4">
-          {!hidden && asset.kind === 'lbtc' && lastPurchase && (
-            <p className="tabular text-sm text-muted">
-              {(asset.purchases?.length ?? 0) === 1 ? '1 compra registrada' : `${asset.purchases?.length} compras registradas`}
-              {' · '}última {lastPurchase.date ? `em ${fmtDay(lastPurchase.date)}` : 'sem data'}: {fmtSats(lastPurchase.sats)}
-              {/* Compra nova não guarda preço: sem ele, não há origem de
-                  custo para afirmar — nem "real", nem "mercado". */}
-              {lastPurchase.usdPerBtc !== undefined && (
-                <>
-                  {' · '}
-                  {lastPurchase.real ? 'custo real' : 'mercado na entrada'}
-                </>
-              )}
-            </p>
-          )}
-          {asset.kind === 'btc-onchain' && (
-            <button
-              type="button"
-              onClick={onShowPnl}
-              className="mt-1 flex min-h-11 items-center justify-between gap-3 text-left text-[15px] font-medium text-primary"
-            >
-              Entradas e preços
-              <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
-            </button>
-          )}
+          <p className="tabular text-sm text-muted">
+            {(asset.purchases?.length ?? 0) === 1 ? '1 compra registrada' : `${asset.purchases?.length} compras registradas`}
+            {' · '}última {lastPurchase.date ? `em ${fmtDay(lastPurchase.date)}` : 'sem data'}: {fmtSats(lastPurchase.sats)}
+            {/* Compra nova não guarda preço: sem ele, não há origem de
+                custo para afirmar — nem "real", nem "mercado". */}
+            {lastPurchase.usdPerBtc !== undefined && (
+              <>
+                {' · '}
+                {lastPurchase.real ? 'custo real' : 'mercado na entrada'}
+              </>
+            )}
+          </p>
         </div>
       </section>
       )}
@@ -151,27 +167,124 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
           ) : (
             <>
               <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl bg-surface">
-                {shown.map((e) => (
-                  <li key={e.txid} className="flex min-h-14 items-center justify-between gap-3 px-4 py-2.5">
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-[15px] font-medium">{EVENT_LABEL[e.kind]}</span>
-                      <span className="text-xs text-muted">
-                        {e.confirmed && e.time
-                          ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
-                          : 'sem confirmação'}
-                        {(asset.liquidLinks ?? []).some((l) => l.txid === e.txid) && ' · do Liquid'}
-                      </span>
-                    </span>
-                    <span className="tabular shrink-0 text-[15px] whitespace-nowrap">
-                      {e.netSats > 0 ? '+' : ''}
-                      {fmtSats(e.netSats)}
-                    </span>
-                  </li>
-                ))}
+                {shown.map((e) => {
+                  // Ligação do Liquid mora aqui, na linha da entrada: só
+                  // entrada confirmada, só com L-BTC cadastrado. O resto
+                  // continua linha comum, sem botão nem painel.
+                  const linkable = e.confirmed && isInflow(e) && !!lbtc && !!onLink && !!onUnlink
+                  const linked = linkOf(e.txid)
+                  const sentSats = Math.round(parseNumber(sent))
+                  const feeSats = Number.isFinite(sentSats) ? sentSats - e.netSats : NaN
+                  return (
+                    <li key={e.txid} className="flex flex-col">
+                      {linkable ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleLink(e)}
+                          aria-expanded={openLink === e.txid}
+                          className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2.5 text-left"
+                        >
+                          <span className="flex min-w-0 flex-col gap-0.5">
+                            <span className="text-[15px] font-medium">{EVENT_LABEL[e.kind]}</span>
+                            <span className="text-xs text-muted">
+                              {e.confirmed && e.time
+                                ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
+                                : 'sem confirmação'}
+                              {linked && ' · do Liquid'}
+                            </span>
+                          </span>
+                          <span className="tabular shrink-0 text-[15px] whitespace-nowrap">
+                            {e.netSats > 0 ? '+' : ''}
+                            {fmtSats(e.netSats)}
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-2.5">
+                          <span className="flex min-w-0 flex-col gap-0.5">
+                            <span className="text-[15px] font-medium">{EVENT_LABEL[e.kind]}</span>
+                            <span className="text-xs text-muted">
+                              {e.confirmed && e.time
+                                ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
+                                : 'sem confirmação'}
+                              {linked && ' · do Liquid'}
+                            </span>
+                          </span>
+                          <span className="tabular shrink-0 text-[15px] whitespace-nowrap">
+                            {e.netSats > 0 ? '+' : ''}
+                            {fmtSats(e.netSats)}
+                          </span>
+                        </div>
+                      )}
+                      {linkable && openLink === e.txid && (
+                        <div className="flex flex-col gap-2 px-4 pb-4">
+                          {linked ? (
+                            <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
+                              <p className="text-sm">
+                                Do Liquid · {fmtSats(linked.sats)} enviados · taxa {fmtSats(linked.feeSats)}.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUnlink(e.txid)
+                                  setOpenLink(null)
+                                }}
+                                className="h-11 rounded-xl border border-border text-sm"
+                              >
+                                Desfazer marcação
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
+                              {looksLikeLiquidTransfer(e.netSats, lbtcSats) && (
+                                <p className="text-sm">
+                                  Valor parecido com o seu L-BTC ({fmtSats(lbtcSats)}). Se veio de lá, marque: o
+                                  L-BTC baixa e o patrimônio para de contar duas vezes.
+                                </p>
+                              )}
+                              <label className="flex flex-col gap-1.5">
+                                <span className="text-sm text-muted">Sats que saíram do Liquid</span>
+                                <input
+                                  autoComplete="off"
+                                  inputMode="decimal"
+                                  value={sent}
+                                  onChange={(ev) => setSent(ev.target.value)}
+                                  placeholder={String(e.netSats)}
+                                  className="field w-full bg-background"
+                                />
+                                <span className="text-xs leading-relaxed text-muted">
+                                  {Number.isFinite(feeSats) && feeSats >= 0
+                                    ? `Taxa: ${fmtSats(feeSats)}.`
+                                    : 'Saiu menos do que chegou — confira o valor.'}
+                                </span>
+                              </label>
+                              {linkError && (
+                                <p role="alert" className="text-sm text-loss">
+                                  {linkError}
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => link(e)}
+                                className="h-11 rounded-xl bg-primary text-sm font-medium text-primary-foreground"
+                              >
+                                Marcar como vinda do Liquid
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
               {events.length > shown.length && (
                 <p className="px-1 text-xs text-muted">
                   {shown.length} mais recentes de {events.length}.
+                </p>
+              )}
+              {val.coverage?.partial && (
+                <p className="px-1 text-xs text-muted">
+                  Ainda faltam movimentos antigos — atualize para continuar.
                 </p>
               )}
             </>
