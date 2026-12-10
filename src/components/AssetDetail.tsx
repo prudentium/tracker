@@ -153,7 +153,7 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
           {!hidden && asset.kind === 'lbtc' && lastPurchase && (
             <p className="tabular text-sm text-muted">
               {(asset.purchases?.length ?? 0) === 1 ? '1 compra registrada' : `${asset.purchases?.length} compras registradas`}
-              {' · '}última em {fmtDay(lastPurchase.date)}: {fmtSats(lastPurchase.sats)}
+              {' · '}última {lastPurchase.date ? `em ${fmtDay(lastPurchase.date)}` : 'sem data'}: {fmtSats(lastPurchase.sats)}
               {' · '}
               {lastPurchase.real ? 'custo real' : 'mercado na entrada'}
             </p>
