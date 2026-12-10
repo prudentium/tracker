@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
-import { breakdown, buildSeries, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
+import { breakdown, buildSeries, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
@@ -135,7 +135,10 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
 
   function saveAsset(asset: Asset) {
     const exists = data.assets.some((a) => a.id === asset.id)
-    onChange({ ...data, assets: exists ? data.assets.map((a) => (a.id === asset.id ? asset : a)) : [...data.assets, asset] })
+    const next = { ...data, assets: exists ? data.assets.map((a) => (a.id === asset.id ? asset : a)) : [...data.assets, asset] }
+    // Edição manual também é observação de hoje — se preços e automáticos
+    // forem de hoje, o registro do dia acompanha, sem trabalho a mais.
+    onChange(KIND_INFO[asset.kind].auto ? next : recordTodaySnapshot(next))
     setEditing(null)
   }
 

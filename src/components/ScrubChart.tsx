@@ -5,14 +5,12 @@ export interface ChartSeries {
   /** Valores alinhados com `xs`; `null` é buraco, nunca zero. */
   values: (number | null)[]
   color: string
-  dashed?: boolean
   /** Degraus em vez de linha: saldo que só muda em movimento. */
   step?: boolean
   /** Marcador em todo ponto, não só nos isolados. */
   dots?: boolean
   /** Opacidade da área sob a série; ausente, sem área. */
   fill?: number
-  fillColor?: string
 }
 
 interface Props {
@@ -154,13 +152,12 @@ export default function ScrubChart({ xs, series, yDomain, formatTick, selected, 
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: séries são fixas por gráfico, nunca reordenam
             <g key={i}>
-              {s.fill !== undefined && <path d={areaPath(pts, height - PAD_BOTTOM, s.step)} fill={s.fillColor ?? s.color} fillOpacity={s.fill} />}
+              {s.fill !== undefined && <path d={areaPath(pts, height - PAD_BOTTOM, s.step)} fill={s.color} fillOpacity={s.fill} />}
               <path
                 d={s.step ? stepPath(present) : linePath(pts)}
                 fill="none"
                 stroke={s.color}
                 strokeWidth={2}
-                strokeDasharray={s.dashed ? '5 4' : undefined}
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
