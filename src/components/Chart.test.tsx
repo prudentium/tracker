@@ -1,37 +1,75 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Asset, PriceHistory } from '../lib/types'
 import Chart from './Chart'
 import Goals from './Goals'
 
 // Valores inventados, como nos outros testes de tela.
-const points = [
-  { date: '2026-12-01', recorded: 1000 },
-  { date: '2026-12-02', recorded: null },
-  { date: '2026-12-03', recorded: 1200 },
-  { date: '2026-12-04', recorded: 1100 },
-]
+const history: PriceHistory = {
+  fetchedAt: '2026-12-09T12:00:00.000Z',
+  btcBrl: [],
+  btcUsd: [
+    ['2026-11-20', 100_000],
+    ['2026-11-21', 102_000],
+    ['2026-12-08', 110_000],
+    ['2026-12-09', 108_000],
+  ],
+  usdcBrl: [],
+}
+const wallet: Asset = {
+  id: '1', kind: 'btc-onchain', label: 'BTC', quantity: 0, avgPriceBrl: 0,
+  txHistory: {
+    source: 'x', counts: [],
+    events: [
+      {
+        txid: 'a'.repeat(64), kind: 'receive', netSats: 10_000, inSats: 10_000, outSats: 0, feeSats: 0,
+        confirmed: true, time: Math.floor(new Date(2026, 11, 8, 12).getTime() / 1000), refs: ['0/0'],
+      },
+      {
+        txid: 'b'.repeat(64), kind: 'send', netSats: -2_000, inSats: 0, outSats: 2_000, feeSats: 0,
+        confirmed: true, time: Math.floor(new Date(2026, 11, 8, 15).getTime() / 1000), refs: ['0/0'],
+      },
+    ],
+  },
+}
 
 describe('gráfico e acúmulo na tela', () => {
-  it('SVG próprio com slider acessível e sem ponte sobre o buraco', () => {
-    const html = renderToStaticMarkup(<Chart points={points} assets={[]} hidden={false} />)
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 9, 18, 0, 0))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('um gráfico só: preço, variação do período e marcas de entrada e saída', () => {
+    const html = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} />)
+    expect(html).toContain('Bitcoin')
     expect(html).toContain('role="slider"')
-    expect(html).toContain('3 registros · um por dia, sozinho')
-    expect(html).not.toContain('Estimado')
-    // Um trecho de linha só (dias 3-4); o dia 1 isolado é marcador.
-    expect(html.match(/<path[^>]*stroke="var\(--color-primary\)"/g)).toHaveLength(1)
-    expect(html).toContain('<circle')
+    expect(html).toContain('em 1M')
+    expect(html).toContain('Ponto claro, entrada · anel, saída')
+    // Sem a alternância antiga nem o título repetido.
+    expect(html).not.toContain('Geral')
+    expect(html).not.toContain('Patrimônio')
+    for (const label of ['1S', '1M', '3M', '1A']) expect(html).toContain(`>${label}</button>`)
+    // Ponto claro da entrada e anel da saída, no mesmo dia.
+    expect(html).toContain('fill="var(--color-foreground)"')
+    expect(html).toContain('stroke="var(--color-muted)"')
   })
 
-  it('sem registro, estado vazio curto sem gráfico inventado', () => {
-    const html = renderToStaticMarkup(<Chart points={points.map((p) => ({ ...p, recorded: null }))} assets={[]} hidden={false} />)
-    expect(html).toContain('Nenhum registro ainda')
-    expect(html).not.toContain('<svg')
+  it('sem BTC on-chain o preço funciona; sem série, estado curto', () => {
+    const html = renderToStaticMarkup(<Chart history={history} assets={[]} hidden={false} />)
+    expect(html).toContain('<svg')
+    expect(html).not.toContain('Ponto claro')
+    const empty = renderToStaticMarkup(<Chart assets={[wallet]} hidden={false} />)
+    expect(empty).toContain('Atualize para ver o preço')
+    expect(empty).not.toContain('<svg')
   })
 
-  it('modo oculto não deixa valor nem forma no DOM', () => {
-    const chart = renderToStaticMarkup(<Chart points={points} assets={[]} hidden />)
+  it('modo oculto não deixa valor, marca nem forma no DOM', () => {
+    const chart = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden />)
     expect(chart).toContain('Valores ocultos')
     expect(chart).not.toContain('<svg')
+    expect(chart).not.toContain('108')
+    expect(chart).not.toContain('sats')
     const goals = renderToStaticMarkup(
       <Goals btcSats={123_456} goal={1_000_000} snapshots={[{ date: '2026-12-09', brl: 0, usd: 0, sats: 0, btcSats: 123_456 }]} hidden onGoal={() => {}} />,
     )

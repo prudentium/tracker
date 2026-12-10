@@ -1,22 +1,33 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { areaPath, linePath, nearestIndex, scale, segments, stepPath, type XY } from '../lib/chart'
+import { areaPath, linePath, nearestIndex, scale, segments, type XY } from '../lib/chart'
 
 export interface ChartSeries {
   /** Valores alinhados com `xs`; `null` é buraco, nunca zero. */
   values: (number | null)[]
   color: string
-  /** Degraus em vez de linha: saldo que só muda em movimento. */
-  step?: boolean
   /** Marcador em todo ponto, não só nos isolados. */
   dots?: boolean
   /** Opacidade da área sob a série; ausente, sem área. */
   fill?: number
 }
 
+export interface ChartMarker {
+  /** Índice em `xs` onde o marcador mora. */
+  index: number
+  /** Valor da linha naquele ponto; marcador sem linha não existe. */
+  value: number
+  r: number
+  fill: string
+  stroke: string
+  strokeWidth?: number
+}
+
 interface Props {
   /** Posição de cada ponto no tempo (ms), em ordem. */
   xs: number[]
   series: ChartSeries[]
+  /** Marcas sobre a linha (ex.: entradas e saídas), na ordem de desenho. */
+  markers?: ChartMarker[]
   yDomain: [number, number]
   formatTick: (t: number) => string
   selected: number | null
@@ -43,7 +54,7 @@ const PAD_BOTTOM = 24
  * então `prefers-reduced-motion` não tem o que desligar aqui. Teclado anda
  * com as setas, Home/End vão às pontas e Esc limpa.
  */
-export default function ScrubChart({ xs, series, yDomain, formatTick, selected, onSelect, label, valueText, height = 192 }: Props) {
+export default function ScrubChart({ xs, series, markers = [], yDomain, formatTick, selected, onSelect, label, valueText, height = 192 }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(360)
   // Atualização pode encurtar a série com um ponto escolhido: fora do intervalo é nenhum.
@@ -152,9 +163,9 @@ export default function ScrubChart({ xs, series, yDomain, formatTick, selected, 
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: séries são fixas por gráfico, nunca reordenam
             <g key={i}>
-              {s.fill !== undefined && <path d={areaPath(pts, height - PAD_BOTTOM, s.step)} fill={s.color} fillOpacity={s.fill} />}
+              {s.fill !== undefined && <path d={areaPath(pts, height - PAD_BOTTOM)} fill={s.color} fillOpacity={s.fill} />}
               <path
-                d={s.step ? stepPath(present) : linePath(pts)}
+                d={linePath(pts)}
                 fill="none"
                 stroke={s.color}
                 strokeWidth={2}
@@ -168,6 +179,12 @@ export default function ScrubChart({ xs, series, yDomain, formatTick, selected, 
             </g>
           )
         })}
+        {markers.map((m, i) =>
+          pixelXs[m.index] === undefined ? null : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: marcadores em ordem do tempo
+            <circle key={i} cx={pixelXs[m.index]} cy={py(m.value)} r={m.r} fill={m.fill} stroke={m.stroke} strokeWidth={m.strokeWidth ?? 2} />
+          ),
+        )}
         {selX !== undefined && (
           <g>
             <line x1={selX} x2={selX} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} stroke="var(--color-border)" strokeWidth={1} />

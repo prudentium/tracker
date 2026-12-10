@@ -3,8 +3,7 @@
  *
  * A regra que importa é de honestidade, não de desenho: `null` é buraco e
  * buraco nunca vira ponte. Cada trecho contínuo é um caminho próprio, ponto
- * isolado continua ponto (quem desenha mostra o marcador), e a série de
- * degraus só muda de altura onde há um movimento de verdade.
+ * isolado continua ponto (quem desenha mostra o marcador).
  */
 
 export interface XY {
@@ -55,35 +54,20 @@ export function linePath(points: (XY | null)[]): string {
     .join(' ')
 }
 
-/**
- * Degraus: o saldo fica onde estava até o movimento seguinte, e só então
- * sobe ou desce na vertical. Dois movimentos no mesmo instante geram dois
- * degraus no mesmo x, na ordem em que vieram.
- */
-export function stepPath(points: XY[]): string {
-  if (points.length < 2) return ''
-  let d = `M${n(points[0].x)} ${n(points[0].y)}`
-  for (let i = 1; i < points.length; i++) {
-    d += ` L${n(points[i].x)} ${n(points[i - 1].y)} L${n(points[i].x)} ${n(points[i].y)}`
-  }
-  return d
-}
 
-/** Área sob a linha (ou sob os degraus), trecho a trecho, até a base. */
-export function areaPath(points: (XY | null)[], baseline: number, step = false): string {
+/** Área sob a linha, trecho a trecho, até a base. */
+export function areaPath(points: (XY | null)[], baseline: number): string {
   return segments(points)
     .filter((s) => s.length > 1)
     .map((s) => {
-      const top = step ? stepPath(s) : s.map((p, i) => `${i ? 'L' : 'M'}${n(p.x)} ${n(p.y)}`).join(' ')
+      const top = s.map((p, i) => `${i ? 'L' : 'M'}${n(p.x)} ${n(p.y)}`).join(' ')
       return `${top} L${n(s[s.length - 1].x)} ${n(baseline)} L${n(s[0].x)} ${n(baseline)} Z`
     })
     .join(' ')
 }
 
 /**
- * Ponto mais perto do dedo. Empate fica com o último: na linha de sats o
- * saldo de abertura e a primeira entrada moram no mesmo instante, e o que
- * a pessoa quer ler ali é a entrada.
+ * Ponto mais perto do dedo; empate fica com o último.
  */
 export function nearestIndex(xs: number[], x: number): number {
   let best = 0

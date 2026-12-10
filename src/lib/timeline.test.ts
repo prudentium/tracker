@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { btcSatsTimeline, timelineRange } from './timeline'
+import { btcPriceWindow, priceChange } from './timeline'
 import type { Asset, BtcTxEvent } from './types'
 
-const ev = (txid: string, time: number, netSats: number, kind: BtcTxEvent['kind'] = 'receive', confirmed = true): BtcTxEvent => ({
+// Valores e datas inventados.
+const now = new Date(2026, 11, 9, 18, 0, 0)
+const noon = (y: number, m: number, d: number) => Math.floor(new Date(y, m - 1, d, 12).getTime() / 1000)
+const ev = (
+  txid: string,
+  time: number,
+  netSats: number,
+  kind: BtcTxEvent['kind'] = 'receive',
+  confirmed = true,
+): BtcTxEvent => ({
   txid: txid.repeat(64).slice(0, 64), kind, netSats, inSats: Math.max(netSats, 0), outSats: Math.max(-netSats, 0),
   feeSats: 0, confirmed, time: confirmed ? time : undefined, refs: ['0/0'],
 })
@@ -10,27 +19,64 @@ const asset = (events: BtcTxEvent[], kind: Asset['kind'] = 'btc-onchain'): Asset
   id: Math.random().toString(), kind, label: 'BTC', quantity: 0, avgPriceBrl: 0,
   txHistory: { source: 'x', counts: [], events },
 })
+const series: [string, number][] = [
+  ['2026-11-09', 90_000],
+  ['2026-12-01', 100_000],
+  ['2026-12-03', 110_000],
+  ['2026-12-09', 105_000],
+]
 
-describe('linha exata de sats', () => {
-  it('ordena, soma ativos, desconta taxa própria e ignora sem confirmação e outros tipos', () => {
-    const p = btcSatsTimeline([
-      asset([ev('b', 2000, -300, 'send'), ev('a', 1000, 1000), ev('c', 3000, 999, 'receive', false)]),
-      asset([ev('d', 1500, 500), ev('e', 2500, -10, 'self')]),
-      asset([ev('f', 1000, 7777)], 'lbtc'),
-    ], 4_000_000)
-    expect(p.map((x) => x.sats)).toEqual([0, 1000, 1500, 1200, 1190, 1190])
-    expect(p.at(-1)?.t).toBe(4_000_000)
+describe('preço do BTC com movimentos marcados', () => {
+  it('janela por período, buraco no seu lugar e vazio de antes cortado', () => {
+    const week = btcPriceWindow(series, [], 7, undefined, now)
+    // Série só tem preço no dia 3 e no 9 dentro da semana: começa no 3,
+    // os dias sem preço continuam pontos nulos, nunca ponte.
+    expect(week[0].date).toBe('2026-12-03')
+    expect(week.at(-1)?.date).toBe('2026-12-09')
+    expect(week.find((p) => p.date === '2026-12-05')?.price).toBeNull()
+    expect(btcPriceWindow(series, [], 30, undefined, now)[0].date).toBe('2026-11-09')
+    expect(btcPriceWindow(series, [], 365, undefined, now)[0].date).toBe('2026-11-09')
   })
-  it('mesmo instante mantém cada movimento; sem histórico, vazio', () => {
-    expect(btcSatsTimeline([asset([ev('a', 1000, 10), ev('b', 1000, 20)])], 1_000_000).map((x) => x.sats)).toEqual([0, 10, 30])
-    expect(btcSatsTimeline([])).toEqual([])
+
+  it('mesmo dia soma por tipo entre ativos; self, sem confirmação e manual fora', () => {
+    const points = btcPriceWindow(series, [
+      asset([
+        ev('a', noon(2026, 12, 3), 10_000),
+        ev('b', noon(2026, 12, 3), -2_000, 'send'),
+        ev('c', noon(2026, 12, 3), -150, 'self'),
+        ev('d', noon(2026, 12, 3), 999, 'receive', false),
+      ]),
+      asset([ev('e', noon(2026, 12, 3), 5_000, 'mixed'), ev('f', noon(2026, 12, 1), -1_000, 'mixed')]),
+      asset([ev('g', noon(2026, 12, 3), 7777)], 'lbtc'),
+    ], 30, undefined, now)
+    // Entrada e saída no mesmo dia não viram líquido.
+    expect(points.find((p) => p.date === '2026-12-03')).toMatchObject({ inSats: 15_000, outSats: 2_000 })
+    expect(points.find((p) => p.date === '2026-12-01')).toMatchObject({ inSats: 0, outSats: 1_000 })
   })
-  it('período abre com o saldo que já existia', () => {
-    const now = 100 * 864e5
-    const p = btcSatsTimeline([asset([ev('a', 0, 1000), ev('b', 99 * 86400, 500)])], now)
-    const r = timelineRange(p, 90, now)
-    expect(r[0]).toEqual({ t: now - 90 * 864e5, sats: 1000, delta: 0 })
-    expect(r.at(-1)?.sats).toBe(1500)
-    expect(timelineRange(p, undefined, now)).toBe(p)
+
+  it('movimento em dia sem preço fica no ponto, sem preço inventado', () => {
+    const points = btcPriceWindow(series, [asset([ev('a', noon(2026, 12, 5), 4_000)])], 30, undefined, now)
+    expect(points.find((p) => p.date === '2026-12-05')).toEqual({
+      date: '2026-12-05', price: null, inSats: 4_000, outSats: 0,
+    })
+  })
+
+  it('preço atual entra no dia em que foi buscado, por cima do diário', () => {
+    const today = btcPriceWindow(series, [], 30, { usd: 108_000, at: new Date(2026, 11, 9, 9).toISOString() }, now)
+    expect(today.at(-1)?.price).toBe(108_000)
+    // Buscado ontem e série sem hoje: ontem ganha o preço, hoje continua buraco.
+    const stale = btcPriceWindow(series.slice(0, 3), [], 30, { usd: 108_000, at: new Date(2026, 11, 8, 9).toISOString() }, now)
+    expect(stale.find((p) => p.date === '2026-12-08')?.price).toBe(108_000)
+    expect(stale.at(-1)?.price).toBeNull()
+  })
+
+  it('sem série ou com um preço só, vazio; variação é da janela', () => {
+    expect(btcPriceWindow(undefined, [], 30, undefined, now)).toEqual([])
+    expect(btcPriceWindow([['2026-12-09', 100_000]], [], 30, undefined, now)).toEqual([])
+    expect(btcPriceWindow(series, [], 7, undefined, new Date(2027, 5, 1))).toEqual([])
+    const points = btcPriceWindow(series, [], 30, undefined, now)
+    expect(priceChange(points)?.last).toBe(105_000)
+    expect(priceChange(points)?.pct).toBeCloseTo(105_000 / 90_000 - 1)
+    expect(priceChange([])).toBeUndefined()
   })
 })

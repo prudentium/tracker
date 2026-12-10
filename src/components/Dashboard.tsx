@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
-import { breakdown, buildSeries, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
+import { breakdown, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
@@ -70,7 +70,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const hidden = data.settings.hideBalances
   const vals = useMemo(() => data.assets.map((a) => valueAsset(a, data.prices, data.history)), [data.assets, data.prices, data.history])
   const total = useMemo(() => totals(vals), [vals])
-  const series = useMemo(() => buildSeries(data), [data])
   const detail = vals.find((v) => v.asset.id === detailId)
 
   /** Entra um ativo recém-atualizado sem desfazer edição feita no meio. */
@@ -266,7 +265,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                 </ul>
               )}
 
-              <Chart points={series} assets={data.assets} hidden={hidden} />
+              <Chart history={data.history} prices={data.prices} assets={data.assets} hidden={hidden} />
 
               <Breakdown vals={vals} hidden={hidden} onToggle={toggleEquivalent} />
 

@@ -1,5 +1,4 @@
 import { fetchUsdcBalance } from './base'
-import { paddedDomain } from './chart'
 import { addressInSource, fetchBtcBalance, parseBtcSource } from './btc'
 import { isAbortError } from './net'
 import { toLocalDate } from './format'
@@ -353,49 +352,3 @@ export function findDuplicateSource(
   return undefined
 }
 
-export interface ChartPoint {
-  date: string
-  /** Patrimônio registrado naquele dia, com os ativos daquele dia. */
-  recorded: number | null
-}
-
-/**
- * Últimos 90 dias, um ponto por dia, só com o que foi registrado. O estimado
- * saiu: quantidades de hoje a preços antigos desenhavam o preço do BTC com
- * cara de patrimônio que houve — compra não virava degrau e ativo novo
- * parecia existir há três meses. Dia sem registro é `null`, então o buraco
- * ocupa o seu lugar no eixo em vez de ser comprimido ou interpolado. As
- * séries de preço continuam no cofre para o L/P; só o gráfico não as usa.
- */
-export function buildSeries(data: VaultData): ChartPoint[] {
-  const snaps = new Map(data.snapshots.map((s) => [s.date, s.usd]))
-  const points: ChartPoint[] = []
-  const now = new Date()
-  for (let i = 89; i >= 0; i--) {
-    const date = toLocalDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i))
-    points.push({ date, recorded: snaps.get(date) ?? null })
-  }
-  return points
-}
-
-/**
- * Janela do gráfico registrado: os dias pedidos, sem o vazio antes do
- * primeiro registro — história curta não é um ponto perdido na borda de
- * três meses em branco. Buracos depois do primeiro registro ficam, até
- * hoje. Mínimo de uma semana de eixo, para um registro só não virar quatro
- * rótulos do mesmo dia. Sem registro nenhum, vazio.
- */
-export function recordedWindow(points: ChartPoint[], days: number): ChartPoint[] {
-  const window = points.slice(-days)
-  const first = window.findIndex((p) => p.recorded !== null)
-  if (first < 0) return []
-  return window.slice(Math.min(first, Math.max(0, window.length - 7)))
-}
-
-/**
- * Faixa vertical com folga, para a linha não encostar nas bordas nem exagerar
- * movimento pequeno. Série chata ganha folga proporcional ao próprio valor.
- */
-export function chartDomain(points: ChartPoint[]): [number, number] {
-  return paddedDomain(points.map((p) => p.recorded))
-}
