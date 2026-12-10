@@ -7,7 +7,7 @@ import { ChevronLeft } from 'lucide-react'
  */
 export default function Privacy({ onBack }: { onBack: () => void }) {
   return (
-    <section aria-labelledby="privacy-title" className="flex flex-col gap-4">
+    <section aria-labelledby="privacy-title" className="detail-enter flex flex-col gap-4">
       <button
         type="button"
         onClick={onBack}

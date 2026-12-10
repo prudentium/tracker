@@ -116,6 +116,7 @@ export default function Chart({ history, prices, assets, hidden }: Props) {
             markers={markers}
             yDomain={paddedDomain(points.map((p) => p.price))}
             formatTick={range === '1a' ? month : day}
+            fadeKey={range}
             selected={selected}
             onSelect={setSelected}
             label="Preço do Bitcoin em dólar, com entradas e saídas on-chain marcadas. Setas escolhem o dia."

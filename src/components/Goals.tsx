@@ -135,7 +135,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
               aria-valuemin={0}
               aria-valuemax={100}
             >
-              <div className="h-full rounded-full bg-primary" style={{ width: `${hidden ? 0 : pct * 100}%` }} />
+              <div className="goal-fill h-full w-full rounded-full bg-primary" style={{ transform: `scaleX(${hidden ? 0 : pct})` }} />
             </div>
             {!hidden && (
               <p className="tabular text-[13px] text-muted">

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Lock, Upload } from 'lucide-react'
+import { LoaderCircle, Lock, Upload } from 'lucide-react'
 import { MIN_PASSWORD_LENGTH, createSession, type CryptoSession } from '../lib/crypto'
 import { emptyVault, type VaultData } from '../lib/types'
 import { downloadFile, stamp } from '../lib/export'
@@ -115,7 +115,7 @@ export default function Login({ onUnlock }: Props) {
           disabled={busy || !password}
           className="mt-2 flex h-12 items-center justify-center gap-2 rounded-xl bg-primary font-medium text-primary-foreground disabled:opacity-50"
         >
-          <Lock className="size-4" aria-hidden />
+          {busy ? <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden /> : <Lock className="size-4" aria-hidden />}
           {busy ? 'Processando…' : exists ? 'Desbloquear' : 'Criar cofre'}
         </button>
       </form>
