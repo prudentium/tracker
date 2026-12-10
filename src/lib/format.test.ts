@@ -38,8 +38,13 @@ describe('format', () => {
     expect(toLocalDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
   })
 
-  it('L/P curto de lista não tem centavos nem casa extra', () => {
+  it('L/P curto de lista: centavos abaixo de US$ 100, inteiro daí para cima', () => {
     // Valores inventados, só para o formato.
+    expect(signedUsdShort(0.4)).toBe('+US$\u00a00,40')
+    expect(signedUsdShort(-0.4)).toBe('-US$\u00a00,40')
+    expect(signedUsdShort(99.99)).toBe('+US$\u00a099,99')
+    expect(signedUsdShort(-99.99)).toBe('-US$\u00a099,99')
+    expect(signedUsdShort(100.4)).toBe('+US$\u00a0100')
     expect(signedUsdShort(1234.56)).toBe('+US$\u00a01.235')
     expect(signedUsdShort(-1234.56)).toBe('-US$\u00a01.235')
     expect(fmtPctShort(0.1234)).toBe('+12,3%')
