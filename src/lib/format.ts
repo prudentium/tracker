@@ -33,6 +33,28 @@ export const signedUsdShort = (v: number) =>
   (v > 0 ? '+' : '') + (Math.abs(v) < 100 ? usd.format(v) : usdWhole.format(v))
 export const fmtPctShort = (v: number) => (Number.isFinite(v) ? pctShort.format(v) : '—')
 
+// Eixo de gráfico em português curto, sem o "de" do Intl ("set. de 25"):
+// num rótulo de 11px ele só rouba largura. A data completa da leitura
+// continua vindo do Intl, onde o "de" é bem-vindo.
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
+
+/** "seg 7", para a semana. */
+export const fmtAxisWeekday = (t: number) => {
+  const d = new Date(t)
+  return `${WEEKDAYS[d.getDay()]} ${d.getDate()}`
+}
+/** "10 set", sem ambiguidade de dd/mm. */
+export const fmtAxisDay = (t: number) => {
+  const d = new Date(t)
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`
+}
+/** "set 25", para o ano. */
+export const fmtAxisMonth = (t: number) => {
+  const d = new Date(t)
+  return `${MONTHS[d.getMonth()]} ${String(d.getFullYear()).slice(-2)}`
+}
+
 /** Data local no formato YYYY-MM-DD. */
 export function toLocalDate(d: Date) {
   const y = d.getFullYear()

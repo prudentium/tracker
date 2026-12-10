@@ -4,6 +4,7 @@ import {
   canRecordSnapshot,
   findDuplicateSource,
   normalizeSource,
+  onchainAverage,
   recordTodaySnapshot,
   refreshAll,
   totals,
@@ -103,18 +104,37 @@ describe('portfolio: valuation', () => {
     expect(t.pnlPct).toBeNaN()
   })
 
-  it('breakdown separa bitcoin de dólar/real e respeita inEquivalent', () => {
+  it('breakdown separa bitcoin de dólar/real; lente sats é o patrimônio inteiro', () => {
     const vals = [
       valueAsset(asset({ id: '1', quantity: 0.5 }), prices),
       valueAsset(asset({ id: '2', kind: 'lightning', quantity: 0.1 }), prices),
       valueAsset(asset({ id: '3', kind: 'usdc-base', quantity: 1000 }), prices),
+      // inEquivalent é legado preservado no cofre; não exclui mais nada.
       valueAsset(asset({ id: '4', kind: 'depix', quantity: 5000, inEquivalent: false }), prices),
     ]
     const b = breakdown(vals)
     expect(b.btc.sats).toBe(60_000_000)
     expect(b.fiat.brl).toBe(10_000)
-    // 60M sats de BTC + 1M sats equivalentes do USDC; DePix fora.
-    expect(b.equivalentSats).toBe(61_000_000)
+    // 60M de BTC + 1M do USDC + 1M do DePix: tudo convertido, sem seleção.
+    expect(totals(vals).sats).toBe(62_000_000)
+  })
+
+  it('médio on-chain combina carteiras ponderado, com est. e parcial honestos', () => {
+    // Inventado: 0,5 BTC a 80 mil e 0,1 BTC a 50 mil dão 45 mil ÷ 0,6.
+    const a = valueAsset(asset({ id: '1', quantity: 0.5, avgPriceUsd: 80_000 }), prices)
+    const b = valueAsset(asset({ id: '2', quantity: 0.1, avgPriceUsd: 50_000 }), prices)
+    // L-BTC com custo não entra: o gráfico e as marcas são do on-chain.
+    const lbtc = valueAsset(asset({ id: '3', kind: 'lbtc', quantity: 1, avgPriceUsd: 10_000 }), prices)
+    expect(onchainAverage([a, b, lbtc])).toEqual({ priceUsd: 75_000, estimated: false, partial: false })
+    expect(onchainAverage([{ ...a, pnlEstimated: true }, b])?.estimated).toBe(true)
+    // On-chain com saldo sem custo, ou sats sem preço: parcial.
+    const semCusto = valueAsset(asset({ id: '4', quantity: 0.2 }), prices)
+    expect(onchainAverage([a, semCusto])?.partial).toBe(true)
+    expect(onchainAverage([{ ...a, unpricedSats: 1000 }])?.partial).toBe(true)
+    // Carteira vazia sem custo não deixa parcial; sem custo nenhum, nada.
+    expect(onchainAverage([a, valueAsset(asset({ id: '5', quantity: 0 }), prices)])?.partial).toBe(false)
+    expect(onchainAverage([semCusto, lbtc])).toBeUndefined()
+    expect(onchainAverage([])).toBeUndefined()
   })
 })
 

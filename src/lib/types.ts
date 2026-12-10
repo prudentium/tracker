@@ -73,7 +73,11 @@ export interface Asset {
    * Preservado para backup antigo abrir inteiro; nada lê isto para L/P.
    */
   costDate?: string
-  /** Entra no "equivalente em sats"? Ausente = sim. */
+  /**
+   * Legado: entrava no "equivalente em sats" selecionável. A lente sats hoje
+   * é o patrimônio inteiro, sem seleção; preservado para backup antigo
+   * abrir inteiro, nada lê isto.
+   */
   inEquivalent?: boolean
   updatedAt?: string
   error?: string

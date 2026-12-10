@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtPct, fmtPctShort, parseNumber, signedUsdShort, toLocalDate } from './format'
+import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPct, fmtPctShort, parseNumber, signedUsdShort, toLocalDate } from './format'
 
 describe('parseNumber', () => {
   it('lê pt-BR e en com milhar e decimal', () => {
@@ -49,6 +49,14 @@ describe('format', () => {
     expect(signedUsdShort(-1234.56)).toBe('-US$\u00a01.235')
     expect(fmtPctShort(0.1234)).toBe('+12,3%')
     expect(fmtPctShort(NaN)).toBe('—')
+  })
+
+  it('eixo de gráfico em português curto, sem "de" nem dd/mm', () => {
+    // 7 de dezembro de 2026 é segunda-feira.
+    expect(fmtAxisWeekday(new Date(2026, 11, 7, 12).getTime())).toBe('seg 7')
+    expect(fmtAxisDay(new Date(2025, 8, 10, 12).getTime())).toBe('10 set')
+    expect(fmtAxisDay(new Date(2026, 11, 9, 12).getTime())).toBe('9 dez')
+    expect(fmtAxisMonth(new Date(2025, 8, 10, 12).getTime())).toBe('set 25')
   })
 
   it('fmtPct não mostra NaN', () => {

@@ -1,14 +1,9 @@
-import { useState } from 'react'
-import { Check, ChevronRight } from 'lucide-react'
 import { HIDDEN, fmtSats, fmtUsd } from '../lib/format'
 import { breakdown, type AssetValuation } from '../lib/portfolio'
-import AssetIcon from './AssetIcon'
-import Modal from './Modal'
 
 interface Props {
   vals: AssetValuation[]
   hidden: boolean
-  onToggle: (id: string) => void
 }
 
 function Stat({ title, value, sub, dot }: { title: string; value: string; sub: string; dot: string }) {
@@ -25,12 +20,11 @@ function Stat({ title, value, sub, dot }: { title: string; value: string; sub: s
 }
 
 /**
- * Alocação numa barra e dois números, não um painel. Quais ativos entram no
- * equivalente é ajuste raro: mora numa folha, a um toque, sem chips laranja
- * nem parágrafo de instrução na home.
+ * Alocação numa barra e dois números, não um painel. O equivalente em sats
+ * saiu daqui: ele repetia a lente sats do total, que agora é o patrimônio
+ * inteiro convertido, sem seleção para configurar.
  */
-export default function Breakdown({ vals, hidden, onToggle }: Props) {
-  const [open, setOpen] = useState(false)
+export default function Breakdown({ vals, hidden }: Props) {
   if (vals.length === 0) return null
   const b = breakdown(vals)
   const h = (s: string) => (hidden ? HIDDEN : s)
@@ -52,41 +46,6 @@ export default function Breakdown({ vals, hidden, onToggle }: Props) {
         <Stat title="Bitcoin" dot="bg-primary" value={h(fmtSats(b.btc.sats))} sub={h(fmtUsd(b.btc.usd))} />
         <Stat title="Dólar e real" dot="bg-[#2775ca]" value={h(fmtUsd(b.fiat.usd))} sub={"\u00a0"} />
       </div>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex min-h-12 w-full items-center gap-2 border-t border-border px-4 text-left text-sm active:bg-surface-2"
-      >
-        <span className="flex-1 text-muted">Equivalente em sats</span>
-        <span className="tabular font-medium">{h(fmtSats(b.equivalentSats))}</span>
-        <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
-      </button>
-
-      {open && (
-        <Modal title="Equivalente em sats" onClose={() => setOpen(false)}>
-          <p className="mb-3 text-sm text-muted">Ativos marcados, convertidos ao preço de agora.</p>
-          <div className="flex flex-wrap gap-2">
-            {vals.map((v) => {
-              const on = v.asset.inEquivalent !== false
-              return (
-                <button
-                  key={v.asset.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => onToggle(v.asset.id)}
-                  className={`glass flex min-h-11 items-center gap-1.5 rounded-full py-1 pr-4 pl-1.5 text-[15px] font-medium motion-safe:transition-transform motion-safe:active:scale-95 ${
-                    on ? 'text-primary' : 'text-muted opacity-60'
-                  }`}
-                >
-                  <AssetIcon kind={v.asset.kind} size={24} />
-                  {on && <Check className="size-4" aria-hidden />}
-                  {v.asset.label}
-                </button>
-              )
-            })}
-          </div>
-        </Modal>
-      )}
     </section>
   )
 }

@@ -28,6 +28,12 @@ interface Props {
   series: ChartSeries[]
   /** Marcas sobre a linha (ex.: entradas e saídas), na ordem de desenho. */
   markers?: ChartMarker[]
+  /**
+   * Linha horizontal de referência (ex.: preço médio), com rótulo à direita.
+   * Nunca amplia o domínio: fora da faixa, vira só o rótulo na borda com
+   * seta — esticar o eixo até caber achataria a linha do período.
+   */
+  reference?: { value: number; label: string }
   yDomain: [number, number]
   formatTick: (t: number) => string
   selected: number | null
@@ -57,7 +63,7 @@ const PAD_BOTTOM = 24
  * de período mora no CSS, dentro de no-preference. Teclado anda
  * com as setas, Home/End vão às pontas e Esc limpa.
  */
-export default function ScrubChart({ xs, series, markers = [], yDomain, formatTick, selected, onSelect, label, valueText, height = 192, fadeKey }: Props) {
+export default function ScrubChart({ xs, series, markers = [], reference, yDomain, formatTick, selected, onSelect, label, valueText, height = 192, fadeKey }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(360)
   // Atualização pode encurtar a série com um ponto escolhido: fora do intervalo é nenhum.
@@ -137,6 +143,12 @@ export default function ScrubChart({ xs, series, markers = [], yDomain, formatTi
 
   const ticks = [0, 1, 2, 3].map((i) => xDomain[0] + ((xDomain[1] - xDomain[0]) * i) / 3)
   const selX = sel === null ? undefined : pixelXs[sel]
+  // Referência dentro da faixa ganha a linha; fora, só o rótulo encostado na
+  // borda para onde ela está. O rótulo mora acima da linha, ou abaixo quando
+  // ela cola no topo, para nunca sair do SVG.
+  const refY = reference ? py(reference.value) : 0
+  const refInside = !!reference && reference.value >= yDomain[0] && reference.value <= yDomain[1]
+  const refBelow = !!reference && reference.value < yDomain[0]
 
   return (
     <div
@@ -188,6 +200,30 @@ export default function ScrubChart({ xs, series, markers = [], yDomain, formatTi
             // biome-ignore lint/suspicious/noArrayIndexKey: marcadores em ordem do tempo
             <circle key={i} cx={pixelXs[m.index]} cy={py(m.value)} r={m.r} fill={m.fill} stroke={m.stroke} strokeWidth={m.strokeWidth ?? 2} />
           ),
+        )}
+        {reference && (
+          <g>
+            {refInside && (
+              <line
+                x1={PAD_X}
+                x2={width - PAD_X}
+                y1={refY}
+                y2={refY}
+                stroke="var(--color-muted)"
+                strokeWidth={1}
+                strokeDasharray="4 4"
+              />
+            )}
+            <text
+              x={width - PAD_X}
+              y={refInside ? (refY < PAD_TOP + 14 ? refY + 14 : refY - 4) : refBelow ? height - PAD_BOTTOM - 4 : PAD_TOP + 10}
+              textAnchor="end"
+              fontSize={11}
+              fill="var(--color-muted)"
+            >
+              {refInside ? reference.label : `${reference.label} ${refBelow ? '↓' : '↑'}`}
+            </text>
+          </g>
         )}
         </g>
         {selX !== undefined && (
