@@ -197,8 +197,18 @@ export default function ScrubChart({ xs, series, markers = [], reference, yDomai
         })}
         {markers.map((m, i) =>
           pixelXs[m.index] === undefined ? null : (
-            // biome-ignore lint/suspicious/noArrayIndexKey: marcadores em ordem do tempo
-            <circle key={i} cx={pixelXs[m.index]} cy={py(m.value)} r={m.r} fill={m.fill} stroke={m.stroke} strokeWidth={m.strokeWidth ?? 2} />
+            <circle
+              // biome-ignore lint/suspicious/noArrayIndexKey: marcadores em ordem do tempo
+              key={i}
+              cx={pixelXs[m.index]}
+              cy={py(m.value)}
+              // Dia escolhido: o marcador cresce para não sumir atrás do
+              // círculo laranja do dedo, desenhado depois e por cima.
+              r={m.r + (sel === m.index ? 2 : 0)}
+              fill={m.fill}
+              stroke={m.stroke}
+              strokeWidth={(m.strokeWidth ?? 2) + (sel === m.index ? 1 : 0)}
+            />
           ),
         )}
         {reference && (

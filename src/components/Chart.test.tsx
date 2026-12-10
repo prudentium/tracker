@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Asset, PriceHistory } from '../lib/types'
 import Chart from './Chart'
 import Goals from './Goals'
+import ScrubChart from './ScrubChart'
 
 // Valores inventados, como nos outros testes de tela.
 const history: PriceHistory = {
@@ -51,9 +52,13 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).not.toContain('Geral')
     expect(html).not.toContain('Patrimônio')
     for (const label of ['1S', '1M', '3M', '1A']) expect(html).toContain(`>${label}</button>`)
-    // Ponto claro da entrada e anel da saída, no mesmo dia.
+    // Ponto claro da entrada (r 5) e anel branco da saída (r 7, traço 2,5),
+    // no mesmo dia. Nada de anel cinza: a saída lê-se pela forma, não pela cor.
     expect(html).toContain('fill="var(--color-foreground)"')
-    expect(html).toContain('stroke="var(--color-muted)"')
+    expect(html).toContain('r="5"')
+    expect(html).toContain('r="7"')
+    expect(html).toContain('stroke-width="2.5"')
+    expect(html).not.toContain('stroke="var(--color-muted)"')
   })
 
   it('sem médio, gráfico nu, sem tracejada nem rótulo', () => {
@@ -104,6 +109,30 @@ describe('gráfico e acúmulo na tela', () => {
     const sem = renderToStaticMarkup(<Chart history={history} assets={[semData]} hidden={false} />)
     expect(sem).not.toContain('fill="var(--color-foreground)"')
     expect(sem).not.toContain('Ponto claro')
+  })
+
+  it('dia escolhido: o marcador cresce para não sumir atrás do dedo', () => {
+    const html = renderToStaticMarkup(
+      <ScrubChart
+        xs={[0, 1, 2]}
+        series={[{ values: [100, 101, 102], color: 'var(--color-primary)' }]}
+        markers={[
+          { index: 0, value: 100, r: 5, fill: 'var(--color-foreground)', stroke: 'var(--color-background)' },
+          { index: 1, value: 101, r: 7, fill: 'none', stroke: 'var(--color-foreground)', strokeWidth: 2.5 },
+        ]}
+        yDomain={[99, 103]}
+        formatTick={() => ''}
+        selected={1}
+        onSelect={() => {}}
+        label="Preço de teste"
+        valueText="dia 2"
+      />,
+    )
+    // O anel do dia escolhido cresce de 7 para 9 (traço 2,5 para 3,5);
+    // o ponto do outro dia fica em 5.
+    expect(html).toContain('r="9"')
+    expect(html).toContain('stroke-width="3.5"')
+    expect(html).toContain('r="5"')
   })
 
   it('pílula de período na linha do título e eixo em português curto', () => {

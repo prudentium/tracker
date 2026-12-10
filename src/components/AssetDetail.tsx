@@ -43,6 +43,24 @@ const EVENT_LABEL: Record<BtcTxEvent['kind'], string> = {
 }
 
 /**
+ * Ponto à esquerda do rótulo: cheio = entrou, anel = saiu — a mesma
+ * gramática do gráfico. Própria carteira e mista não levam ponto: a
+ * ausência é o sinal. Pendente perde metade da opacidade. Decorativo:
+ * o rótulo já diz a direção, e o valor já traz o sinal. Sem cor
+ * semântica: verde/vermelho significam ganho/perda neste app.
+ */
+function MoveDot({ kind, pending }: { kind: BtcTxEvent['kind']; pending: boolean }) {
+  if (kind === 'self' || kind === 'mixed') return null
+  const ring = kind === 'send'
+  return (
+    <span
+      aria-hidden
+      className={`h-2 w-2 shrink-0 rounded-full ${ring ? 'border-2 border-foreground bg-transparent' : 'bg-foreground'} ${pending ? 'opacity-50' : ''}`}
+    />
+  )
+}
+
+/**
  * Detalhe é a tela do toque comum; editar virou ação secundária. Nada aqui
  * busca rede: saldo e movimentos vêm do que a atualização já guardou
  * no cofre. No modo oculto some a história inteira, não só os algarismos.
@@ -184,13 +202,16 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                           aria-expanded={openLink === e.txid}
                           className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2.5 text-left"
                         >
-                          <span className="flex min-w-0 flex-col gap-0.5">
-                            <span className="text-[15px] font-medium">{EVENT_LABEL[e.kind]}</span>
-                            <span className="text-xs text-muted">
-                              {e.confirmed && e.time
-                                ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
-                                : 'sem confirmação'}
-                              {linked && ' · do Liquid'}
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            <MoveDot kind={e.kind} pending={!e.confirmed} />
+                            <span className="flex min-w-0 flex-col gap-0.5">
+                              <span className="text-[15px] font-medium">{EVENT_LABEL[e.kind]}</span>
+                              <span className="text-xs text-muted">
+                                {e.confirmed && e.time
+                                  ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
+                                  : 'sem confirmação'}
+                                {linked && ' · do Liquid'}
+                              </span>
                             </span>
                           </span>
                           <span className="tabular shrink-0 text-[15px] whitespace-nowrap">
@@ -200,13 +221,16 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                         </button>
                       ) : (
                         <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-2.5">
-                          <span className="flex min-w-0 flex-col gap-0.5">
-                            <span className="text-[15px] font-medium">{EVENT_LABEL[e.kind]}</span>
-                            <span className="text-xs text-muted">
-                              {e.confirmed && e.time
-                                ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
-                                : 'sem confirmação'}
-                              {linked && ' · do Liquid'}
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            <MoveDot kind={e.kind} pending={!e.confirmed} />
+                            <span className="flex min-w-0 flex-col gap-0.5">
+                              <span className="text-[15px] font-medium">{EVENT_LABEL[e.kind]}</span>
+                              <span className="text-xs text-muted">
+                                {e.confirmed && e.time
+                                  ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
+                                  : 'sem confirmação'}
+                                {linked && ' · do Liquid'}
+                              </span>
                             </span>
                           </span>
                           <span className="tabular shrink-0 text-[15px] whitespace-nowrap">
