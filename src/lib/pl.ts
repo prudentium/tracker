@@ -156,3 +156,28 @@ export function weightedAvgPrice(oldQty: number, oldAvg: number, newQty: number,
   if (oldQty <= 0) return diffPrice
   return (oldQty * oldAvg + (newQty - oldQty) * diffPrice) / newQty
 }
+
+/** Preço do BTC em dólar no dia escolhido, ou por que não há. */
+export type BtcDayPrice = { usd: number; date: string } | { error: 'invalida' | 'futura' | 'sem-preco' }
+
+/**
+ * O dia da compra a pessoa acha no app da carteira; o preço do BTC em dólar
+ * naquele dia, não — ainda mais tendo comprado em real. O preço sai da série
+ * ampla BTC/USD já guardada no aparelho, casada aqui dentro: nenhuma consulta
+ * por data, nenhum servidor fica sabendo o dia. Mesma regra do resto do L/P:
+ * ponto mais recente até 3 dias antes, com a data dele devolvida para a tela
+ * dizer qual preço usou. Fora da série (cerca de um ano), em buraco maior ou
+ * em dia futuro, não inventa preço: o campo manual continua lá. É o preço do
+ * dia, não o da hora exata, por isso quem chama deixa o número editável.
+ */
+export function btcPriceOn(btcUsd: [string, number][] = [], date: string, today = toLocalDate(new Date())): BtcDayPrice {
+  const parsed = new Date(`${date}T00:00:00Z`)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    return { error: 'invalida' }
+  }
+  if (date > today) return { error: 'futura' }
+  let best: [string, number] | undefined
+  for (const p of btcUsd) if (p[0] <= date && p[1] > 0 && (!best || p[0] > best[0])) best = p
+  if (!best || (Date.parse(date) - Date.parse(best[0])) / 864e5 > 3) return { error: 'sem-preco' }
+  return { usd: best[1], date: best[0] }
+}

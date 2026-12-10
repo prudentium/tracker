@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { btcCostBasis, migrateTxPrices, priceOn, weightedAvgPrice } from './pl'
+import { btcCostBasis, btcPriceOn, migrateTxPrices, priceOn, weightedAvgPrice } from './pl'
 import { totals, valueAsset } from './portfolio'
 import type { Asset, BtcTxEvent, Prices } from './types'
 import { normalize } from './vault'
@@ -163,5 +163,22 @@ describe('pl: média ponderada manual', () => {
     expect(weightedAvgPrice(2, 150, 1, 999)).toBe(150)
     expect(weightedAvgPrice(2, 150, 2, 999)).toBe(150)
     expect(weightedAvgPrice(0, 150, 1, 200)).toBe(200)
+  })
+})
+
+describe('pl: dia da compra preenche o preço', () => {
+  it('preço do dia na série local, dizendo a data do ponto usado', () => {
+    expect(btcPriceOn(series, '2026-01-10', '2026-12-09')).toEqual({ usd: 300_000, date: '2026-01-10' })
+    // Buraco de até 3 dias usa o ponto anterior, sem esconder que usou.
+    expect(btcPriceOn(series, '2026-01-13', '2026-12-09')).toEqual({ usd: 300_000, date: '2026-01-10' })
+  })
+
+  it('fora da série, buraco maior, futuro e data torta não inventam preço', () => {
+    expect(btcPriceOn(series, '2025-01-10', '2026-12-09')).toEqual({ error: 'sem-preco' })
+    expect(btcPriceOn(series, '2026-01-14', '2026-12-09')).toEqual({ error: 'sem-preco' })
+    expect(btcPriceOn([], '2026-01-10', '2026-12-09')).toEqual({ error: 'sem-preco' })
+    expect(btcPriceOn(series, '2026-12-10', '2026-12-09')).toEqual({ error: 'futura' })
+    expect(btcPriceOn(series, '2026-02-30', '2026-12-09')).toEqual({ error: 'invalida' })
+    expect(btcPriceOn(series, '', '2026-12-09')).toEqual({ error: 'invalida' })
   })
 })
