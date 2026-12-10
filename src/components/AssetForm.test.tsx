@@ -20,6 +20,13 @@ describe('AssetForm', () => {
     expect(html).toContain('Preço médio pago')
   })
 
+  it('L-BTC: sem aumento, o campo de DePix pago não aparece', () => {
+    // O campo vive no painel de aumento, que só abre ao subir a quantidade.
+    const html = form(asset({ avgPriceUsd: 90_000 }))
+    expect(html).toContain('Preço médio pago')
+    expect(html).not.toContain('DePix pago')
+  })
+
   it('caixa manual tem a fileira, mas continua sem custo nem data', () => {
     const html = form(asset({ kind: 'depix' }))
     expect(html).toContain('grid-cols-[1.15fr_1fr]')

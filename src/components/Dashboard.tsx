@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
+import { debitDepix } from '../lib/liquid'
 import { breakdown, KIND_INFO, onchainAverage, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
@@ -150,9 +151,14 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     if (!data.settings.manualRefreshOnly && age > 10 * 60_000) refresh()
   }, [])
 
-  function saveAsset(asset: Asset) {
+  function saveAsset(asset: Asset, extra?: { depixSpent?: number }) {
     const exists = data.assets.some((a) => a.id === asset.id)
-    const next = { ...data, assets: exists ? data.assets.map((a) => (a.id === asset.id ? asset : a)) : [...data.assets, asset] }
+    let assets = exists ? data.assets.map((a) => (a.id === asset.id ? asset : a)) : [...data.assets, asset]
+    // Compra de L-BTC com DePix: o débito sai no mesmo salvar que a subida
+    // do L-BTC, então o patrimônio nunca conta os mesmos sats duas vezes
+    // nem o DePix gasto continua lá.
+    if (extra?.depixSpent && extra.depixSpent > 0) assets = debitDepix(assets, extra.depixSpent)
+    const next = { ...data, assets }
     // Edição manual também é observação de hoje — se preços e automáticos
     // forem de hoje, o registro do dia acompanha, sem trabalho a mais.
     onChange(KIND_INFO[asset.kind].auto ? next : recordTodaySnapshot(next))

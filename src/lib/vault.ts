@@ -2,7 +2,8 @@
  * Persistência do cofre: somente o blob cifrado é gravado no localStorage.
  */
 import { MIN_PASSWORD_LENGTH, PBKDF2_ITERATIONS, createSession, decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
-import { emptyVault, type Asset, type BtcHistoryCache, type BtcScanCache, type PriceHistory, type Prices, type Snapshot, type VaultData } from './types'
+import { MAX_PURCHASES } from './liquid'
+import { emptyVault, type Asset, type BtcHistoryCache, type BtcScanCache, type LbtcPurchase, type PriceHistory, type Prices, type Snapshot, type VaultData } from './types'
 
 const STORAGE_KEY = 'carteira.vault.v1'
 
@@ -220,6 +221,26 @@ function validTxPrices(x: unknown): Asset['txPrices'] {
   return out.length ? out : undefined
 }
 
+/**
+ * Compras de L-BTC são registro do usuário: entrada torta é descartada uma
+ * a uma, nunca tranca o cofre nem apaga as compras boas. `real` só vale
+ * com DePix pago; sem ele, é mercado na entrada.
+ */
+function validPurchases(x: unknown): Asset['purchases'] {
+  if (!Array.isArray(x)) return undefined
+  const out: LbtcPurchase[] = []
+  for (const p of x.slice(0, MAX_PURCHASES)) {
+    if (!isRecord(p) || !isDay(p.date)) continue
+    if (!Number.isInteger(p.sats) || !num(p.sats, 2.1e15) || p.sats <= 0) continue
+    const depix = p.depix === undefined ? undefined : num(p.depix, 1e15) && (p.depix as number) > 0 ? (p.depix as number) : undefined
+    if (p.depix !== undefined && depix === undefined) continue
+    if (!num(p.usdPerBtc, 1e12) || (p.usdPerBtc as number) <= 0) continue
+    if (typeof p.real !== 'boolean' || p.real !== (depix !== undefined)) continue
+    out.push({ date: p.date, sats: p.sats, ...(depix !== undefined ? { depix } : {}), usdPerBtc: p.usdPerBtc as number, real: p.real })
+  }
+  return out.length ? out : undefined
+}
+
 function validAsset(x: unknown): Asset {
   if (!isRecord(x)) return invalid()
   if (!str(x.id, 200) || !x.id || !KINDS.includes(x.kind as string) || !str(x.label, 500)) return invalid()
@@ -248,6 +269,8 @@ function validAsset(x: unknown): Asset {
     scanCache: x.kind === 'btc-onchain' ? validScanCache(x.scanCache) : undefined,
     txHistory: x.kind === 'btc-onchain' ? validTxHistory(x.txHistory) : undefined,
     txPrices: x.kind === 'btc-onchain' ? validTxPrices(x.txPrices) : undefined,
+    // Aditivo: cofre antigo não tem; só L-BTC registra compra.
+    purchases: x.kind === 'lbtc' ? validPurchases(x.purchases) : undefined,
   }
 }
 

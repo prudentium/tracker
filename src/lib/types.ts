@@ -88,6 +88,26 @@ export interface BtcHistoryCache {
   capped?: boolean
 }
 
+/**
+ * Uma compra de L-BTC registrada à mão: sats que entraram, DePix que saiu
+ * e o custo por BTC em dólar daquele dia. `real` é custo real (DePix pago,
+ * com spread e taxas dentro); sem DePix, é o mercado na entrada. A data
+ * fica guardada para o médio de hoje e, no futuro, para os degraus do
+ * gráfico de sats — nunca se inventa compra em dia que não foi registrado.
+ */
+export interface LbtcPurchase {
+  /** YYYY-MM-DD da compra (hoje por padrão). */
+  date: string
+  /** Sats que entraram. */
+  sats: number
+  /** DePix que saiu; ausente quando a compra foi sem DePix. */
+  depix?: number
+  /** Custo por BTC em USD: real ou mercado na entrada. */
+  usdPerBtc: number
+  /** Veio do DePix pago. */
+  real: boolean
+}
+
 export interface Asset {
   id: string
   kind: AssetKind
@@ -126,6 +146,8 @@ export interface Asset {
    * de histórico de propósito: refazer o cache nunca apaga correção.
    */
   txPrices?: { txid: string; brl?: number; usd?: number }[]
+  /** Compras de L-BTC registradas à mão, em ordem. Só L-BTC usa. */
+  purchases?: LbtcPurchase[]
 }
 
 export interface PricePair {

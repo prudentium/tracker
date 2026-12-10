@@ -79,6 +79,36 @@ describe('AssetDetail', () => {
     expect(html).not.toContain('Origem pública')
   })
 
+  it('L-BTC mostra as compras registradas, com custo real ou mercado; oculto esconde', () => {
+    const lbtc: AssetValuation = {
+      ...val,
+      asset: {
+        id: 'l',
+        kind: 'lbtc',
+        label: 'L-BTC',
+        quantity: 0.01,
+        avgPriceBrl: 0,
+        avgPriceUsd: 90_000,
+        purchases: [
+          { date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000, real: false },
+          { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true },
+        ],
+      },
+      unpricedSats: 0,
+    }
+    const html = render(lbtc)
+    expect(html).toContain('2 compras registradas')
+    expect(html).toContain('custo real')
+    expect(html).toContain('100.000 sats')
+    expect(render(lbtc, true)).not.toContain('compras registradas')
+    const uma: AssetValuation = {
+      ...lbtc,
+      asset: { ...lbtc.asset, purchases: [{ date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000, real: false }] },
+    }
+    expect(render(uma)).toContain('1 compra registrada')
+    expect(render(uma)).toContain('mercado na entrada')
+  })
+
   it('subtítulo não repete o título; apelido mantém o tipo', () => {
     const padrao = render({ ...val, asset: { ...val.asset, label: 'BTC on-chain' } })
     expect(padrao).toContain('Atualizado agora')

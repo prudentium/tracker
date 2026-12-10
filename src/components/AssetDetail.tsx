@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
-import { HIDDEN, fmtBrl, fmtPct, fmtQty, fmtSats, fmtUsd, relativeTime, signedUsd } from '../lib/format'
+import { HIDDEN, fmtBrl, fmtDay, fmtPct, fmtQty, fmtSats, fmtUsd, relativeTime, signedUsd } from '../lib/format'
 import { historyPartialText } from '../lib/btc'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { BtcTxEvent } from '../lib/types'
@@ -50,6 +50,7 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
   const h = (s: string) => (hidden ? HIDDEN : s)
   const events = asset.txHistory?.events ?? []
   const shown = recentEvents(events)
+  const lastPurchase = asset.kind === 'lbtc' ? asset.purchases?.at(-1) : undefined
   const tone = val.pnlUsd > 0 ? 'text-gain' : val.pnlUsd < 0 ? 'text-loss' : 'text-muted'
   const quantity = info.btcBased
     ? `${fmtSats(asset.quantity * 1e8)} · ${fmtQty(asset.quantity)} BTC`
@@ -148,6 +149,14 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
           )}
           {!hidden && val.coverage?.partial && (
             <p className="text-sm text-muted">{historyPartialText(val.coverage.reason)}</p>
+          )}
+          {!hidden && asset.kind === 'lbtc' && lastPurchase && (
+            <p className="tabular text-sm text-muted">
+              {(asset.purchases?.length ?? 0) === 1 ? '1 compra registrada' : `${asset.purchases?.length} compras registradas`}
+              {' · '}última em {fmtDay(lastPurchase.date)}: {fmtSats(lastPurchase.sats)}
+              {' · '}
+              {lastPurchase.real ? 'custo real' : 'mercado na entrada'}
+            </p>
           )}
           {asset.kind === 'btc-onchain' && (
             <button

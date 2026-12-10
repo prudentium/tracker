@@ -55,6 +55,9 @@ export const fmtAxisMonth = (t: number) => {
   return `${MONTHS[d.getMonth()]} ${String(d.getFullYear()).slice(-2)}`
 }
 
+/** "10 dez 2026" — uma data guardada, para a tela. */
+export const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR')
+
 /** Data local no formato YYYY-MM-DD. */
 export function toLocalDate(d: Date) {
   const y = d.getFullYear()

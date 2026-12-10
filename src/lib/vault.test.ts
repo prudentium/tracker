@@ -75,6 +75,19 @@ describe('normalize', () => {
     expect(normalize(vault({ assets: [{ ...depix, costDate: 'ontem' }] })).assets[0].costDate).toBeUndefined()
   })
 
+  it('compras de L-BTC são aditivas: antigo abre, torta cai uma a uma', () => {
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0, avgPriceUsd: 90_000 }
+    const compra = { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true }
+    expect(normalize(vault({ assets: [lbtc] })).assets[0].purchases).toBeUndefined()
+    expect(normalize(vault({ assets: [{ ...lbtc, purchases: [compra] }] })).assets[0].purchases).toEqual([compra])
+    // Sem DePix é mercado na entrada; real sem DePix é incoerente e cai.
+    const mercado = { date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000, real: false }
+    const d = normalize(vault({ assets: [{ ...lbtc, purchases: [compra, mercado, { ...mercado, real: true }, { date: '32-13-99', sats: 1, usdPerBtc: 1, real: false }, { date: '2026-12-08', sats: 0, usdPerBtc: 1, real: false }] }] }))
+    expect(d.assets[0].purchases).toEqual([compra, mercado])
+    // Compra em ativo que não é L-BTC não entra.
+    expect(normalize(vault({ assets: [{ ...asset, purchases: [compra] }] })).assets[0].purchases).toBeUndefined()
+  })
+
   it('rejeita ativo inválido', () => {
     for (const bad of [
       { ...asset, kind: 'doge' },
