@@ -105,16 +105,78 @@ input[type='date'].field::-webkit-datetime-edit {
   }
 }
 
-/* Detalhe empurrado da direita, curto; o polimento de movimento é a D5. */
+/*
+ * Movimento (D5): só transform e opacity, curto, e tudo dentro de
+ * no-preference — com movimento reduzido o app troca de estado e pronto,
+ * sem deslocamento nem fade. O que já animava ficou como estava: folha
+ * arrastável, pílulas que deslizam com o dedo, spinner de atualização e
+ * estado pressionado imediato. Cabeçalho não ganha camada nenhuma (ver
+ * Dashboard), e o modo oculto continua instantâneo de propósito: esconder
+ * saldo não é lugar para transição que mostre o número saindo.
+ */
 @media (prefers-reduced-motion: no-preference) {
+  /* Aba troca com fade curto, sem deslizar: no iOS aba não empurra aba, e
+     opacity não mexe na rolagem guardada de cada uma. */
+  .tab-enter {
+    animation: fade-in 0.18s ease-out;
+  }
+  /* Detalhe e privacidade empurrados da direita; a volta desfaz o mesmo
+     gesto, mais curta, sem segurar o dedo de quem já decidiu sair. */
   .detail-enter {
     animation: detail-in 0.22s cubic-bezier(0.32, 0.72, 0, 1);
   }
+  .detail-leave {
+    animation: detail-out 0.18s ease-in forwards;
+    pointer-events: none;
+  }
+  /* Lente do total: o número novo sobe um fio, sem contar de dólar para
+     sats — são réguas diferentes, a passagem seria inventada. */
+  .lens-enter {
+    display: inline-block;
+    animation: lens-in 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  /* Período do gráfico: fade da linha nova. Desenhar a linha com traço
+     animado fingiria continuidade onde há buraco, e morfar um período no
+     outro inventaria preços no meio. */
+  .chart-fade {
+    animation: fade-in 0.22s ease-out;
+  }
+  /* Barra da meta cresce uma vez ao entrar e acompanha mudança depois,
+     por scaleX: largura animada é layout a cada quadro. */
+  /* O véu acompanha a saída da folha; no arrasto ele segue o dedo, sem atraso. */
+  .sheet-closing::backdrop {
+    transition: background-color 0.25s ease-out;
+  }
+  .goal-fill {
+    animation: goal-in 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+    transition: transform 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+}
+/* A origem vale sempre: sem ela, scaleX encolheria a barra pelo meio. */
+.goal-fill {
+  transform-origin: left;
 }
 @keyframes detail-in {
   from {
     transform: translateX(16px);
     opacity: 0;
+  }
+}
+@keyframes detail-out {
+  to {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+}
+@keyframes lens-in {
+  from {
+    transform: translateY(4px);
+    opacity: 0;
+  }
+}
+@keyframes goal-in {
+  from {
+    transform: scaleX(0);
   }
 }
 

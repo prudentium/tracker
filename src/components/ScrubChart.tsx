@@ -36,6 +36,8 @@ interface Props {
   /** O que o leitor de tela ouve do ponto escolhido (ou o resumo). */
   valueText: string
   height?: number
+  /** Trocar isto (ex.: período) faz a linha nova entrar em fade, sem remontar o gráfico nem perder a largura medida. */
+  fadeKey?: string
 }
 
 const PAD_X = 8
@@ -51,10 +53,11 @@ const PAD_BOTTOM = 24
  * A rolagem vertical não é sequestrada: `touch-action: pan-y` entrega o
  * gesto vertical ao navegador, e o scrubbing só assume depois de um
  * movimento horizontal claro. Sem animação nenhuma — o ponto segue o dedo,
- * então `prefers-reduced-motion` não tem o que desligar aqui. Teclado anda
+ * então `prefers-reduced-motion` não tem o que desligar no gesto; o fade
+ * de período mora no CSS, dentro de no-preference. Teclado anda
  * com as setas, Home/End vão às pontas e Esc limpa.
  */
-export default function ScrubChart({ xs, series, markers = [], yDomain, formatTick, selected, onSelect, label, valueText, height = 192 }: Props) {
+export default function ScrubChart({ xs, series, markers = [], yDomain, formatTick, selected, onSelect, label, valueText, height = 192, fadeKey }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(360)
   // Atualização pode encurtar a série com um ponto escolhido: fora do intervalo é nenhum.
@@ -156,6 +159,7 @@ export default function ScrubChart({ xs, series, markers = [], yDomain, formatTi
       style={{ height }}
     >
       <svg width={width} height={height} aria-hidden className="block">
+        <g key={fadeKey} className={fadeKey ? 'chart-fade' : undefined}>
         {series.map((s, i) => {
           const pts = coords(s)
           const present = pts.filter((p): p is XY => p !== null)
@@ -185,6 +189,7 @@ export default function ScrubChart({ xs, series, markers = [], yDomain, formatTi
             <circle key={i} cx={pixelXs[m.index]} cy={py(m.value)} r={m.r} fill={m.fill} stroke={m.stroke} strokeWidth={m.strokeWidth ?? 2} />
           ),
         )}
+        </g>
         {selX !== undefined && (
           <g>
             <line x1={selX} x2={selX} y1={PAD_TOP - 4} y2={height - PAD_BOTTOM} stroke="var(--color-border)" strokeWidth={1} />

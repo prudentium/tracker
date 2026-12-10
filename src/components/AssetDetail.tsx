@@ -9,6 +9,8 @@ interface Props {
   val: AssetValuation
   hasPrices: boolean
   hidden: boolean
+  /** Voltando: desfaz o empurrão antes de a tela trocar. */
+  leaving?: boolean
   onBack: () => void
   onEdit: () => void
   onShowPnl: () => void
@@ -39,7 +41,7 @@ const EVENT_LABEL: Record<BtcTxEvent['kind'], string> = {
  * busca rede: saldo, L/P e movimentos vêm do que a atualização já guardou
  * no cofre. No modo oculto some a história inteira, não só os algarismos.
  */
-export default function AssetDetail({ val, hasPrices, hidden, onBack, onEdit, onShowPnl }: Props) {
+export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, onShowPnl }: Props) {
   const { asset } = val
   const info = KIND_INFO[asset.kind]
   const [revealed, setRevealed] = useState(false)
@@ -63,7 +65,7 @@ export default function AssetDetail({ val, hasPrices, hidden, onBack, onEdit, on
   }
 
   return (
-    <section aria-labelledby="asset-detail-title" className="detail-enter flex flex-col gap-5">
+    <section aria-labelledby="asset-detail-title" className={`${leaving ? 'detail-leave' : 'detail-enter'} flex flex-col gap-5`}>
       <button
         type="button"
         onClick={onBack}

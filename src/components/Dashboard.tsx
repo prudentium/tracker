@@ -36,6 +36,23 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const [tab, setTab] = useState<Tab>('carteira')
   const [privacy, setPrivacy] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
+  const [leaving, setLeaving] = useState(false)
+  const leaveTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(leaveTimer.current), [])
+
+  // Voltar desfaz o empurrão do detalhe, curto; a rolagem da Carteira só é
+  // restaurada quando a tela troca de verdade. Movimento reduzido, e
+  // qualquer outra saída (aba, excluir), continuam na hora.
+  function closeDetail() {
+    const id = detailId
+    if (!id || leaving) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setDetailId(null)
+    setLeaving(true)
+    leaveTimer.current = window.setTimeout(() => {
+      setLeaving(false)
+      setDetailId((current) => (current === id ? null : current))
+    }, 180)
+  }
   // Uma rolagem só na casca, com a posição de cada tela guardada: voltar a
   // uma aba encontra o lugar onde ela estava, como no iOS.
   const scrollRef = useRef<HTMLElement>(null)
@@ -50,6 +67,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     if (t === tab) {
       // Tocar na aba atual volta à raiz dela e ao topo, gesto do iOS.
       setPrivacy(false)
+      setLeaving(false)
       setDetailId(null)
       scrollTops.current[t] = 0
       scrollRef.current?.scrollTo({ top: 0 })
@@ -219,17 +237,19 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         className="min-h-0 flex-1 overflow-y-auto"
       >
         <div
+          key={view}
           role="tabpanel"
           id={`painel-${tab}`}
           aria-labelledby={`tab-${tab}`}
-          className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 pb-32"
+          className={`mx-auto flex w-full max-w-xl flex-col gap-5 px-4 pb-32 ${view === tab ? 'tab-enter' : ''}`}
         >
           {tab === 'carteira' && detail && (
             <AssetDetail
               val={detail}
               hasPrices={!!data.prices}
               hidden={hidden}
-              onBack={() => setDetailId(null)}
+              leaving={leaving}
+              onBack={closeDetail}
               onEdit={() => setEditing(detail.asset)}
               onShowPnl={() => setPnlId(detail.asset.id)}
             />

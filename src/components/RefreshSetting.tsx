@@ -27,7 +27,7 @@ export default function RefreshSetting({ manualOnly, refreshing, onManualOnly, o
           >
             <span
               aria-hidden
-              className={`absolute top-0.5 size-7 rounded-full bg-white shadow transition-all motion-reduce:transition-none ${manualOnly ? 'left-5.5' : 'left-0.5'}`}
+              className={`absolute top-0.5 left-0.5 size-7 rounded-full bg-white shadow motion-safe:transition-transform motion-safe:duration-200 ${manualOnly ? 'translate-x-5' : ''}`}
             />
           </button>
         </div>

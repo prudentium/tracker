@@ -41,7 +41,7 @@ export default function Modal({ title, icon, size = 'auto', dirty = false, foote
   const [offset, setOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
   const drag = useRef<{ y: number; points: { y: number; t: number }[] } | null>(null)
-  const closing = useRef(false)
+  const [closing, setClosing] = useState(false)
 
   useEffect(() => {
     const d = ref.current
@@ -54,13 +54,25 @@ export default function Modal({ title, icon, size = 'auto', dirty = false, foote
     first.focus({ preventScroll: true })
   }, [])
 
+  // Saída animada por qualquer caminho — X, Esc, arrasto ou descarte
+  // confirmado — não só quando o dedo começou o movimento. Salvar continua
+  // fechando na hora: quem salva é a tela de trás, e segurar o dado numa
+  // animação só arriscaria o fluxo. Movimento reduzido fecha e pronto.
+  function closeAnimated() {
+    if (closing) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return onClose()
+    setClosing(true)
+    setOffset(ref.current?.offsetHeight ?? 0)
+    window.setTimeout(onClose, 250)
+  }
+
   function requestClose() {
-    if (closing.current) return
+    if (closing) return
     if (dirty && !window.confirm('Descartar as alterações?')) {
       setOffset(0)
       return
     }
-    onClose()
+    closeAnimated()
   }
 
   // Arrasto só pela alça e pelo cabeçalho, nunca pelo conteúdo: a rolagem
@@ -91,10 +103,7 @@ export default function Modal({ title, icon, size = 'auto', dirty = false, foote
     if (!shouldDismiss(dy, velocity, height)) return setOffset(0)
     if (dirty) return requestClose()
     // Termina o movimento que o dedo começou, em vez de sumir no meio.
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return onClose()
-    closing.current = true
-    setOffset(height)
-    window.setTimeout(onClose, 240)
+    closeAnimated()
   }
 
   function onPointerCancel() {
@@ -104,6 +113,9 @@ export default function Modal({ title, icon, size = 'auto', dirty = false, foote
   }
 
   const style = {
+    // Fechar durante a entrada: a animação de abrir venceria o transform
+    // da saída, então ela sai de cena primeiro.
+    animation: closing ? 'none' : undefined,
     transform: offset ? `translateY(${offset}px)` : undefined,
     // O véu clareia junto com o arrasto, como no iOS.
     '--sheet-backdrop': String(0.6 * Math.max(0, 1 - Math.max(0, offset) / 400)),
@@ -121,6 +133,7 @@ export default function Modal({ title, icon, size = 'auto', dirty = false, foote
       style={style}
       className={`sheet m-0 mt-auto w-full max-w-none flex-col overflow-hidden rounded-t-[14px] bg-surface p-0 text-foreground open:flex sm:m-auto sm:max-w-md sm:rounded-[14px] ${
         size === 'large' ? 'sheet-large' : ''
+      } ${closing ? 'sheet-closing' : ''
       } ${dragging ? '' : 'motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]'}`}
     >
       <div
