@@ -2,8 +2,9 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Calendar, Check } from 'lucide-react'
 import { isEvmAddress } from '../lib/base'
 import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
-import { fmtBrl, fmtQty, fmtUsd, parseNumber, toLocalDate } from '../lib/format'
-import { btcPriceOn, weightedAvgPrice, type BtcDayPrice } from '../lib/pl'
+import { fmtBrl, fmtDay, fmtQty, fmtSats, fmtUsd, parseNumber, toLocalDate } from '../lib/format'
+import { MAX_PURCHASES, lbtcPurchase, realCostUsdPerBtc } from '../lib/liquid'
+import { btcPriceOn, priceOn, weightedAvgPrice, type BtcDayPrice } from '../lib/pl'
 import { KIND_INFO, findDuplicateSource, unitPrice } from '../lib/portfolio'
 import type { Asset, AssetKind, PriceHistory, Prices, ScriptType } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -16,7 +17,8 @@ interface Props {
   prices?: Prices
   /** Série ampla já guardada: o dia da compra é casado aqui, nunca consultado. */
   history?: PriceHistory
-  onSave: (a: Asset) => void
+  /** `depixSpent` é o DePix pago na compra, para baixar junto, no mesmo salvar. */
+  onSave: (a: Asset, extra?: { depixSpent?: number }) => void
   onDelete: (id: string) => void
   onClose: () => void
 }
@@ -37,11 +39,10 @@ type Increase = 'compra' | 'transferencia' | 'manter'
 /** Número para campo editável: centavos no grande, casas no pequeno. */
 const inputNumber = (v: number) => String(Number(v.toFixed(v >= 1 ? 2 : 6))).replace('.', ',')
 
-const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR')
-
 /**
- * Dia da compra que preenche o preço logo abaixo. A data não é guardada: o
- * que fica no cofre é o preço em dólar, editável. Sem preço guardado para o
+ * Dia da compra que preenche o preço logo abaixo. A data em si não vira
+ * médio: o que fica no cofre é o preço em dólar, editável — e, na compra
+ * de L-BTC, o registro da compra com o dia. Sem preço guardado para o
  * dia, diz isso e o campo manual continua valendo.
  */
 function DayField({
@@ -108,6 +109,8 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
     initial && prices ? inputNumber(unitPrice(initial.kind, prices).usd) : '',
   )
   const [oldCost, setOldCost] = useState('')
+  // DePix que saiu na compra de L-BTC; vazio é mercado na entrada.
+  const [depixPaid, setDepixPaid] = useState('')
   // Dias só para preencher preço; não vão para o cofre.
   const [avgDate, setAvgDate] = useState('')
   const [diffDate, setDiffDate] = useState('')
@@ -138,18 +141,36 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
   const parsedQty = parseNumber(quantity)
   const baseAvg = avgPrice.trim() ? parseNumber(avgPrice) : 0
   // L/P é só do BTC: caixa (USDC, DePix) não tem custo nem painel de aumento.
-  const manualEdit = !!initial && !info.auto && info.btcBased && (initial.avgPriceUsd ?? 0) > 0
+  // L-BTC pergunta mesmo sem médio guardado: a primeira compra com DePix é
+  // justamente como o médio nasce; sem médio, o velho entra com custo zero.
+  const manualEdit = !!initial && !info.auto && info.btcBased && ((initial.avgPriceUsd ?? 0) > 0 || kind === 'lbtc')
   const increased =
-    manualEdit && !!initial && Number.isFinite(parsedQty) && parsedQty > initial.quantity && baseAvg > 0
+    manualEdit && !!initial && Number.isFinite(parsedQty) && parsedQty > initial.quantity && (baseAvg > 0 || kind === 'lbtc')
   const decreased = manualEdit && !!initial && Number.isFinite(parsedQty) && parsedQty < initial.quantity
   const diffText = increase === 'compra' ? buyPrice : oldCost
   const diffPrice = diffText.trim() ? parseNumber(diffText) : NaN
+
+  // Compra de L-BTC com DePix pago: o custo real sai do câmbio do dia da
+  // compra, já guardado no aparelho — nunca de consulta por data. Sem o
+  // dia escolhido, vale hoje. Sem DePix, vale o preço do campo, mercado
+  // na entrada, como antes.
+  const isLbtcBuy = increased && initial?.kind === 'lbtc' && increase === 'compra'
+  const diffBtc = isLbtcBuy && initial ? parsedQty - initial.quantity : 0
+  const diffSats = Math.round(diffBtc * 1e8)
+  const depixValue = depixPaid.trim() ? parseNumber(depixPaid) : 0
+  const purchaseDate = diffDate || toLocalDate(new Date())
+  const fx = isLbtcBuy ? priceOn(history?.usdcBrl ?? [], purchaseDate) : undefined
+  const realPrice =
+    isLbtcBuy && depixValue > 0 ? realCostUsdPerBtc(depixValue, diffSats, fx ?? Number.NaN) : undefined
+  const depixAsset = assets.find((a) => a.kind === 'depix')
+  /** Preço desta parte: custo real com DePix, senão o do campo. */
+  const effDiffPrice = isLbtcBuy && realPrice !== undefined ? realPrice : diffPrice
   const newAvg =
     increased && initial
       ? increase === 'manter'
         ? baseAvg
-        : Number.isFinite(diffPrice) && diffPrice > 0
-          ? weightedAvgPrice(initial.quantity, baseAvg, parsedQty, diffPrice)
+        : Number.isFinite(effDiffPrice) && effDiffPrice > 0
+          ? weightedAvgPrice(initial.quantity, baseAvg, parsedQty, effDiffPrice)
           : NaN
       : NaN
 
@@ -188,11 +209,35 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
     let avg = info.btcBased ? (avgPrice.trim() ? parseNumber(avgPrice) : 0) : (initial?.avgPriceUsd ?? 0)
     if (!Number.isFinite(avg) || avg < 0) return setError('Preço médio inválido')
     if (increased && initial) {
-      if (increase !== 'manter' && (!Number.isFinite(diffPrice) || diffPrice <= 0)) {
-        return setError(increase === 'compra' ? 'Informe o preço dessa compra' : 'Informe o custo antigo dessa parte')
+      if (increase !== 'manter') {
+        // Compra de L-BTC com DePix: sem câmbio do dia, não há custo real
+        // para calcular; sem saldo DePix, não há de onde sair.
+        if (isLbtcBuy && depixPaid.trim() && !Number.isFinite(depixValue)) {
+          return setError('DePix pago inválido')
+        }
+        if (isLbtcBuy && depixValue > 0 && realPrice === undefined) {
+          return setError(
+            fx === undefined
+              ? 'Sem câmbio guardado para esse dia. Atualize os preços e tente de novo, ou apague o DePix pago para usar o mercado do dia.'
+              : 'DePix pago inválido',
+          )
+        }
+        if (isLbtcBuy && depixValue > 0 && depixAsset && depixValue > depixAsset.quantity) {
+          return setError(`DePix pago maior que o saldo DePix (${fmtQty(depixAsset.quantity, 2)}).`)
+        }
+        if (!Number.isFinite(effDiffPrice) || effDiffPrice <= 0) {
+          return setError(increase === 'compra' ? 'Informe o preço dessa compra' : 'Informe o custo antigo dessa parte')
+        }
       }
-      avg = increase === 'manter' ? avg : weightedAvgPrice(initial.quantity, avg, qty, diffPrice)
+      avg = increase === 'manter' ? avg : weightedAvgPrice(initial.quantity, avg, qty, effDiffPrice)
     }
+
+    // Só compra de L-BTC vira registro: transferência e correção não são
+    // compra, e o dia é o escolhido — ou hoje, quando nenhum foi escolhido.
+    const purchase =
+      isLbtcBuy && Number.isFinite(effDiffPrice) && effDiffPrice > 0
+        ? lbtcPurchase(purchaseDate, diffSats, effDiffPrice, depixValue > 0 ? depixValue : undefined)
+        : undefined
 
     const duplicate = info.auto
       ? findDuplicateSource(assets, { id: initial?.id ?? '', kind, source: src, scriptType: script })
@@ -226,7 +271,14 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
       txHistory: info.auto && unchanged ? initial?.txHistory : undefined,
       // Correção de preço não é cache: sobrevive até à troca de origem.
       txPrices: initial?.txPrices,
-    })
+      // Compras registradas: só L-BTC; o resto fica como estava.
+      purchases:
+        kind === 'lbtc'
+          ? purchase
+            ? [...(initial?.purchases ?? []), purchase].slice(-MAX_PURCHASES)
+            : initial?.purchases
+          : undefined,
+    }, purchase && depixValue > 0 ? { depixSpent: depixValue } : undefined)
   }
 
   const nameField = (
@@ -354,12 +406,56 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
                 {increase !== 'manter' && (
                   <>
                   <DayField
-                    label={increase === 'compra' ? 'Dia dessa compra (opcional)' : 'Dia da compra original (opcional)'}
+                    label={
+                      increase === 'compra'
+                        ? kind === 'lbtc'
+                          ? 'Dia dessa compra'
+                          : 'Dia dessa compra (opcional)'
+                        : 'Dia da compra original (opcional)'
+                    }
                     value={diffDate}
-                    result={dayResult(diffDate)}
-                    hint="Preenche o preço dessa parte com o BTC daquele dia, do que o app já guardou."
+                    result={
+                      kind === 'lbtc' && increase === 'compra' && realPrice !== undefined
+                        ? undefined
+                        : dayResult(diffDate)
+                    }
+                    hint={
+                      kind === 'lbtc' && increase === 'compra'
+                        ? 'Hoje por padrão. O câmbio e o preço do dia saem do que o app já guardou.'
+                        : 'Preenche o preço dessa parte com o BTC daquele dia, do que o app já guardou.'
+                    }
                     onChange={(d) => pickDay(d, setDiffDate, increase === 'compra' ? setBuyPrice : setOldCost)}
                   />
+                  {kind === 'lbtc' && increase === 'compra' && (
+                    <>
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-sm text-muted">DePix pago nessa compra (opcional)</span>
+                        <input
+                          autoComplete="off"
+                          inputMode="decimal"
+                          value={depixPaid}
+                          onChange={(e) => setDepixPaid(e.target.value)}
+                          placeholder="0,00"
+                          className="field w-full bg-background"
+                        />
+                        <span className="text-xs leading-relaxed text-muted">
+                          {depixAsset
+                            ? `Sai do seu DePix (saldo ${fmtQty(depixAsset.quantity, 2)}). Com ele, o custo é o real, com spread e taxas dentro.`
+                            : 'Sem ativo DePix cadastrado: o saldo não será baixado, mas o custo real ainda é calculado.'}
+                        </span>
+                      </label>
+                      {depixValue > 0 && (
+                        <span className="text-sm text-muted">
+                          {realPrice !== undefined
+                            ? `Custo real: ${fmtUsd(realPrice)} por BTC · ${fmtSats(diffSats)} por ${fmtQty(depixValue, 2)} DePix.`
+                            : fx === undefined
+                              ? 'Sem câmbio guardado para esse dia. Atualize os preços e tente de novo, ou apague o DePix pago para usar o mercado do dia.'
+                              : 'DePix pago inválido.'}
+                        </span>
+                      )}
+                    </>
+                  )}
+                  {!(kind === 'lbtc' && increase === 'compra' && realPrice !== undefined) && (
                   <label className="flex flex-col gap-1.5">
                     <span className="text-sm text-muted">
                       {increase === 'compra'
@@ -382,6 +478,7 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
                         : 'O preço de quando comprou, não o de hoje. O app não sabe de onde veio.'}
                     </span>
                   </label>
+                  )}
                   </>
                 )}
                 {Number.isFinite(newAvg) && (
