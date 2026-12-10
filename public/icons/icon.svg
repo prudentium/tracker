@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Fonte vetorial do ícone do Vigia: um farol, vigia de longe, sem guardar chave nenhuma.
+       Os PNGs ao lado saem desta geometria. Fundo cheio, sem cantos: o sistema arredonda. -->
+  <defs>
+    <linearGradient id="feixe-e" gradientUnits="userSpaceOnUse" x1="466" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#f6921a" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#f6921a" stop-opacity=".13"/>
+    </linearGradient>
+    <linearGradient id="feixe-d" gradientUnits="userSpaceOnUse" x1="558" y1="0" x2="1024" y2="0">
+      <stop offset="0" stop-color="#f6921a" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#f6921a" stop-opacity=".13"/>
+    </linearGradient>
+    <linearGradient id="nucleo-e" gradientUnits="userSpaceOnUse" x1="466" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#ffc46e" stop-opacity=".76"/>
+      <stop offset="1" stop-color="#ffc46e" stop-opacity=".07"/>
+    </linearGradient>
+    <linearGradient id="nucleo-d" gradientUnits="userSpaceOnUse" x1="558" y1="0" x2="1024" y2="0">
+      <stop offset="0" stop-color="#ffc46e" stop-opacity=".76"/>
+      <stop offset="1" stop-color="#ffc46e" stop-opacity=".07"/>
+    </linearGradient>
+    <radialGradient id="brilho" cx="512" cy="316" r="150" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffcd82" stop-opacity=".59"/>
+      <stop offset="1" stop-color="#ffcd82" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="suave" x="-5%" y="-5%" width="110%" height="110%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="#101116"/>
+  <g filter="url(#suave)">
+    <polygon points="466,294 0,178 0,492 466,340" fill="url(#feixe-e)"/>
+    <polygon points="558,294 1024,178 1024,492 558,340" fill="url(#feixe-d)"/>
+    <polygon points="466,300 0,244 0,408 466,334" fill="url(#nucleo-e)"/>
+    <polygon points="558,300 1024,244 1024,408 558,334" fill="url(#nucleo-d)"/>
+  </g>
+  <circle cx="512" cy="316" r="150" fill="url(#brilho)"/>
+  <ellipse cx="512" cy="893" rx="182" ry="9" fill="#4a2f14"/>
+  <g fill="#f6921a">
+    <polygon points="444,392 580,392 626,850 398,850"/>
+    <rect x="376" y="846" width="272" height="36" rx="10"/>
+    <rect x="422" y="366" width="180" height="32" rx="12"/>
+  </g>
+  <!-- faixa escura fina: marca a torre sem parti-la em duas -->
+  <polygon points="422,608 602,608 606,648 418,648" fill="#101116"/>
+  <polygon points="460,276 564,276 554,362 470,362" fill="#ffd696"/>
+  <line x1="512" y1="276" x2="512" y2="362" stroke="#f6921a" stroke-width="10"/>
+  <g fill="#f6921a">
+    <path d="M450 272 a62 62 0 0 1 124 0 Z"/>
+    <circle cx="512" cy="207" r="11"/>
+  </g>
+</svg>
