@@ -93,11 +93,12 @@ export interface BtcHistoryCache {
  * e o custo por BTC em dólar daquele dia. `real` é custo real (DePix pago,
  * com spread e taxas dentro); sem DePix, é o mercado na entrada. A data
  * fica guardada para o médio de hoje e, no futuro, para os degraus do
- * gráfico de sats — nunca se inventa compra em dia que não foi registrado.
+ * gráfico de sats — e é ausente quando a data não é conhecida, nunca
+ * inventada como hoje em silêncio.
  */
 export interface LbtcPurchase {
-  /** YYYY-MM-DD da compra (hoje por padrão). */
-  date: string
+  /** YYYY-MM-DD da compra; ausente quando a data não é conhecida. */
+  date?: string
   /** Sats que entraram. */
   sats: number
   /** DePix que saiu; ausente quando a compra foi sem DePix. */
