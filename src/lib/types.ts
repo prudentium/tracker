@@ -108,6 +108,27 @@ export interface LbtcPurchase {
   real: boolean
 }
 
+/**
+ * Uma entrada on-chain marcada como vinda do Liquid. Guarda o que saiu do
+ * Liquid, a taxa que ficou no caminho e o custo por BTC carregado das
+ * compras — nunca inventado como compra nova. Desmarcar devolve o L-BTC
+ * e o custo, sem tocar no registro de compra.
+ */
+export interface LiquidLink {
+  /** Txid da entrada on-chain. */
+  txid: string
+  /** Ativo L-BTC de onde os sats saíram. */
+  lbtcId: string
+  /** Sats que saíram do Liquid (entrada + taxa). */
+  sats: number
+  /** Sats que ficaram no caminho: saíram menos o que chegou. */
+  feeSats: number
+  /** Custo por BTC em USD carregado do L-BTC na hora da marcação. */
+  usdPerBtc: number
+  /** YYYY-MM-DD local do bloco da entrada. */
+  date: string
+}
+
 export interface Asset {
   id: string
   kind: AssetKind
@@ -148,6 +169,8 @@ export interface Asset {
   txPrices?: { txid: string; brl?: number; usd?: number }[]
   /** Compras de L-BTC registradas à mão, em ordem. Só L-BTC usa. */
   purchases?: LbtcPurchase[]
+  /** Entradas on-chain marcadas como vindas do Liquid. Só on-chain usa. */
+  liquidLinks?: LiquidLink[]
 }
 
 export interface PricePair {

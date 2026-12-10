@@ -2,8 +2,8 @@
  * Persistência do cofre: somente o blob cifrado é gravado no localStorage.
  */
 import { MIN_PASSWORD_LENGTH, PBKDF2_ITERATIONS, createSession, decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
-import { MAX_PURCHASES } from './liquid'
-import { emptyVault, type Asset, type BtcHistoryCache, type BtcScanCache, type LbtcPurchase, type PriceHistory, type Prices, type Snapshot, type VaultData } from './types'
+import { MAX_LIQUID_LINKS, MAX_PURCHASES } from './liquid'
+import { emptyVault, type Asset, type BtcHistoryCache, type BtcScanCache, type LbtcPurchase, type LiquidLink, type PriceHistory, type Prices, type Snapshot, type VaultData } from './types'
 
 const STORAGE_KEY = 'carteira.vault.v1'
 
@@ -241,6 +241,29 @@ function validPurchases(x: unknown): Asset['purchases'] {
   return out.length ? out : undefined
 }
 
+/**
+ * Transferências ligadas são registro do usuário: entrada torta é
+ * descartada uma a uma, nunca tranca o cofre nem apaga as boas. A taxa
+ * é a diferença entre o que saiu e o que chegou, então é menor que o
+ * que saiu; um link sem taxa é saída sem taxa, não erro.
+ */
+function validLiquidLinks(x: unknown): Asset['liquidLinks'] {
+  if (!Array.isArray(x)) return undefined
+  const out: LiquidLink[] = []
+  const seen = new Set<string>()
+  for (const l of x.slice(0, MAX_LIQUID_LINKS)) {
+    if (!isRecord(l) || typeof l.txid !== 'string' || !/^[0-9a-f]{64}$/.test(l.txid)) continue
+    if (typeof l.lbtcId !== 'string' || !l.lbtcId || seen.has(l.txid)) continue
+    if (!isDay(l.date)) continue
+    if (!Number.isInteger(l.sats) || !num(l.sats, 2.1e15) || l.sats <= 0) continue
+    if (!Number.isInteger(l.feeSats) || !num(l.feeSats, 2.1e15) || l.feeSats < 0 || l.feeSats >= l.sats) continue
+    if (!num(l.usdPerBtc, 1e12) || (l.usdPerBtc as number) <= 0) continue
+    seen.add(l.txid)
+    out.push({ txid: l.txid, lbtcId: l.lbtcId, sats: l.sats, feeSats: l.feeSats, usdPerBtc: l.usdPerBtc as number, date: l.date })
+  }
+  return out.length ? out : undefined
+}
+
 function validAsset(x: unknown): Asset {
   if (!isRecord(x)) return invalid()
   if (!str(x.id, 200) || !x.id || !KINDS.includes(x.kind as string) || !str(x.label, 500)) return invalid()
@@ -271,6 +294,8 @@ function validAsset(x: unknown): Asset {
     txPrices: x.kind === 'btc-onchain' ? validTxPrices(x.txPrices) : undefined,
     // Aditivo: cofre antigo não tem; só L-BTC registra compra.
     purchases: x.kind === 'lbtc' ? validPurchases(x.purchases) : undefined,
+    // Aditivo: cofre antigo não tem; só on-chain marca vinda do Liquid.
+    liquidLinks: x.kind === 'btc-onchain' ? validLiquidLinks(x.liquidLinks) : undefined,
   }
 }
 
