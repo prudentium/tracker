@@ -88,7 +88,6 @@ export default function Chart({ history, prices, assets, average, hidden }: Prop
   )
   const change = priceChange(points)
   const chosen = selected === null ? undefined : points[selected]
-  const hasMoves = points.some((p) => p.inSats > 0 || p.outSats > 0 || p.manualInSats > 0)
   // Anel da saída primeiro, ponto da entrada por cima: dia com os dois lê os dois.
   // Compra manual marca com o mesmo ponto claro da entrada on-chain.
   const markers: ChartMarker[] = points.flatMap((p, index) =>
@@ -140,15 +139,12 @@ export default function Chart({ history, prices, assets, average, hidden }: Prop
                 </p>
               </>
             ) : change ? (
-              <>
-                <p className="text-[17px] font-semibold">
-                  {fmtUsdWhole(change.last)}{' '}
-                  <span className={change.pct >= 0 ? 'text-gain' : 'text-loss'}>
-                    {fmtPctShort(change.pct)} em {RANGE_LABEL[range]}
-                  </span>
-                </p>
-                {hasMoves && <p className="text-xs text-muted">Ponto claro, entrada · anel, saída</p>}
-              </>
+              <p className="text-[17px] font-semibold">
+                {fmtUsdWhole(change.last)}{' '}
+                <span className={change.pct >= 0 ? 'text-gain' : 'text-loss'}>
+                  {fmtPctShort(change.pct)} em {RANGE_LABEL[range]}
+                </span>
+              </p>
             ) : (
               <p className="text-xs text-muted">Um preço só neste período</p>
             )}

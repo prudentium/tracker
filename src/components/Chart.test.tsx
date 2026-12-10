@@ -45,7 +45,8 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).toContain('Bitcoin')
     expect(html).toContain('role="slider"')
     expect(html).toContain('em 1M')
-    expect(html).toContain('Ponto claro, entrada · anel, saída')
+    // Sem a legenda antiga: os marcadores ficam, o texto explicando sai.
+    expect(html).not.toContain('Ponto claro')
     // Sem a alternância antiga nem o título repetido.
     expect(html).not.toContain('Geral')
     expect(html).not.toContain('Patrimônio')
@@ -61,8 +62,8 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).not.toContain('stroke-dasharray')
     expect(html).not.toContain('sobre o médio')
     expect(html).not.toContain('est.')
-    // A linha de preço e as marcas continuam.
-    expect(html).toContain('Ponto claro, entrada · anel, saída')
+    // A linha de preço e as marcas continuam, sem a legenda.
+    expect(html).not.toContain('Ponto claro')
     expect(html).toContain('fill="var(--color-foreground)"')
   })
 
@@ -95,7 +96,7 @@ describe('gráfico e acúmulo na tela', () => {
     }
     const comData = renderToStaticMarkup(<Chart history={history} assets={[lbtc]} hidden={false} />)
     expect(comData).toContain('fill="var(--color-foreground)"')
-    expect(comData).toContain('Ponto claro, entrada · anel, saída')
+    expect(comData).not.toContain('Ponto claro')
     const semData: Asset = {
       ...lbtc,
       purchases: [{ sats: 12_000, usdPerBtc: 100_000, real: false }],
