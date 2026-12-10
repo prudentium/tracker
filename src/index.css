@@ -206,7 +206,8 @@ a:focus-visible {
  * BTC por L-BTC muda o conteúdo, não o tamanho da folha. Sobra uma faixa
  * da tela atrás, como no iOS: folha não é tela nova, e a primeira versão
  * colada na área segura cobria tudo. No PWA instalado
- * vale a mesma troca da casca: 100dvh vem curto, 100vh é a tela.
+ * vale a mesma conta da casca (ver .app-shell): 100vh menos a área
+ * segura do topo, senão a folha fica uma barra de estado alta demais.
  */
 .sheet {
   max-height: calc(100dvh - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
@@ -219,10 +220,10 @@ a:focus-visible {
 }
 @media (display-mode: standalone), (display-mode: fullscreen) {
   .sheet {
-    max-height: calc(100vh - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
+    max-height: calc(100vh - env(safe-area-inset-top) - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
   }
   .sheet-large {
-    height: calc(100vh - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
+    height: calc(100vh - env(safe-area-inset-top) - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
   }
 }
 @media (min-width: 640px) {
@@ -244,18 +245,23 @@ a:focus-visible {
 }
 
 /*
- * Casca do app. No PWA instalado do iOS (viewport-fit=cover), 100dvh já
- * veio uma barra de estado mais curto que a tela
- * e sobra uma faixa preta embaixo; 100vh é a tela inteira. Na aba do
- * navegador é o contrário, dvh é o visível. Por isso a troca só no
- * standalone.
+ * Casca do app. Histórico medido no iPhone, não teoria: com a barra de
+ * estado translúcida, 100dvh no PWA instalado vinha uma barra de estado
+ * mais curto que a tela (faixa preta embaixo) e 100vh era a tela. Depois
+ * a barra virou preta opaca tentando matar o borrão do cabeçalho — o
+ * borrão continuou — e o iOS só aplica isso em atalho novo: no atalho
+ * recriado, 100vh passou a vir uma barra de estado maior que a tela e a
+ * barra de abas caiu para fora. Descontar a área segura do topo acerta o
+ * atalho opaco atual sem reinstalar nada; uma instalação translúcida
+ * antiga ficaria curta, mas a única que existia foi substituída. Na aba
+ * do navegador dvh continua sendo o visível.
  */
 .app-shell {
   height: 100dvh;
 }
 @media (display-mode: standalone), (display-mode: fullscreen) {
   .app-shell {
-    height: 100vh;
+    height: calc(100vh - env(safe-area-inset-top));
   }
 }
 
