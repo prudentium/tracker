@@ -91,6 +91,21 @@ describe('normalize', () => {
     expect(normalize(vault({ assets: [{ ...asset, purchases: [compra] }] })).assets[0].purchases).toBeUndefined()
   })
 
+  it('o que restou do lote é aditivo: válido fica, torto cai e a compra fica', () => {
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0, avgPriceUsd: 90_000 }
+    const compra = { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true }
+    expect(normalize(vault({ assets: [{ ...lbtc, purchases: [{ ...compra, remainingSats: 40_000 }] }] })).assets[0].purchases).toEqual([
+      { ...compra, remainingSats: 40_000 },
+    ])
+    // Lote zerado é válido: a compra aconteceu, só não restou nada dela.
+    expect(normalize(vault({ assets: [{ ...lbtc, purchases: [{ ...compra, remainingSats: 0 }] }] })).assets[0].purchases).toEqual([
+      { ...compra, remainingSats: 0 },
+    ])
+    // Mais do que entrou, ou quebrado: o campo cai, a compra fica inteira.
+    expect(normalize(vault({ assets: [{ ...lbtc, purchases: [{ ...compra, remainingSats: 100_001 }] }] })).assets[0].purchases).toEqual([compra])
+    expect(normalize(vault({ assets: [{ ...lbtc, purchases: [{ ...compra, remainingSats: 1.5 }] }] })).assets[0].purchases).toEqual([compra])
+  })
+
   it('transferências ligadas são aditivas: antigo abre, torta cai uma a uma', () => {
     const txid = 'a'.repeat(64)
     const link = { txid, lbtcId: 'l1', sats: 101_000, feeSats: 1_000, usdPerBtc: 90_000, date: '2026-12-10' }

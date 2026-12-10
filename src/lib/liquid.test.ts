@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Asset, BtcTxEvent } from './types'
 import {
+  applyLbtcOutflow,
+  applyLbtcSave,
   carriedCostUsdPerBtc,
   debitDepix,
+  lbtcLots,
+  lbtcOpeningAvg,
+  lbtcOutflowCost,
   lbtcPurchase,
   lbtcWeightedAvgCost,
   linkLiquidTransfer,
@@ -197,6 +202,182 @@ describe('debitDepix', () => {
   })
 })
 
+describe('lbtcLots', () => {
+  it('abertura é o saldo sem registro, com o custo que sobra do médio guardado', () => {
+    // 0,01 BTC a 60.000 sem compra registrada: tudo é abertura, a 60.000.
+    const abertura = asset({ quantity: 0.01, avgPriceUsd: 60_000, purchases: [] })
+    const lotsAbertura = lbtcLots(abertura)
+    expect(lotsAbertura).toHaveLength(1)
+    expect(lotsAbertura[0].sats).toBe(1_000_000)
+    expect(lotsAbertura[0].opening).toBe(true)
+    expect(lotsAbertura[0].usdPerBtc).toBeCloseTo(60_000, 6)
+    expect(lbtcOpeningAvg(abertura)).toBeCloseTo(60_000, 6)
+    // 0,004 BTC de compra a 50.000 dentro de 0,01 BTC a 56.000 de média:
+    // a abertura é o resto, 0,006 BTC, e o custo dela continua 60.000.
+    const parcial = asset({
+      quantity: 0.01,
+      avgPriceUsd: 56_000,
+      purchases: [lbtcPurchase('2024-05-01', 400_000, 50_000)],
+    })
+    expect(lbtcOpeningAvg(parcial)).toBeCloseTo(60_000, 6)
+    const lotsParcial = lbtcLots(parcial)
+    expect(lotsParcial).toHaveLength(2)
+    expect(lotsParcial[0].sats).toBe(600_000)
+    expect(lotsParcial[0].opening).toBe(true)
+    expect(lotsParcial[0].usdPerBtc).toBeCloseTo(60_000, 6)
+    expect(lotsParcial[1]).toEqual({ sats: 400_000, usdPerBtc: 50_000, date: '2024-05-01', opening: false })
+  })
+
+  it('ordem FIFO: abertura, depois as compras por data, sem data por último', () => {
+    // Custo total 195 = 0,001×100.000 + 0,001×50.000 + 0,0005×90.000.
+    const a = asset({
+      quantity: 0.0025,
+      avgPriceUsd: 78_000,
+      purchases: [
+        lbtcPurchase('2026-06-10', 100_000, 100_000),
+        lbtcPurchase('2026-01-10', 100_000, 50_000),
+        lbtcPurchase(undefined, 50_000, 90_000),
+      ],
+    })
+    expect(lbtcLots(a).map((l) => l.date)).toEqual(['2026-01-10', '2026-06-10', undefined])
+    expect(lbtcLots(a).map((l) => l.sats)).toEqual([100_000, 100_000, 50_000])
+  })
+
+  it('sem médio guardado, a abertura não tem custo conhecido', () => {
+    const a = asset({ quantity: 0.01, avgPriceUsd: undefined, purchases: [] })
+    expect(lbtcOpeningAvg(a)).toBeUndefined()
+    expect(lbtcLots(a)).toEqual([{ sats: 1_000_000, opening: true }])
+  })
+})
+
+describe('lbtcOutflowCost', () => {
+  it('custo FIFO do que sai: abertura primeiro, depois a compra mais velha', () => {
+    const a = asset({
+      quantity: 0.002,
+      avgPriceUsd: 90_000,
+      purchases: [lbtcPurchase('2026-12-01', 100_000, 80_000, 440)],
+    })
+    // Abertura 0,001 BTC a 100.000 (180 − 80 de custo) + 50.000 sats da compra a 80.000.
+    expect(lbtcOutflowCost(a, 150_000)).toBeCloseTo(93_333.33, 2)
+    // Só a abertura: 100.000.
+    expect(lbtcOutflowCost(a, 100_000)).toBeCloseTo(100_000, 6)
+  })
+
+  it('nada quando o custo é desconhecido ou sai mais do que existe', () => {
+    expect(lbtcOutflowCost(asset({ quantity: 0.01, avgPriceUsd: undefined, purchases: [] }), 100_000)).toBeUndefined()
+    expect(lbtcOutflowCost(asset({ quantity: 0.002, avgPriceUsd: 90_000, purchases: [] }), 200_001)).toBeUndefined()
+    expect(lbtcOutflowCost(asset({ quantity: 0.002, avgPriceUsd: 90_000, purchases: [] }), 0)).toBeUndefined()
+    expect(lbtcOutflowCost(asset({ quantity: 0.002, avgPriceUsd: 90_000, purchases: [] }), 1.5)).toBeUndefined()
+  })
+})
+
+describe('applyLbtcOutflow', () => {
+  // Duas compras, 0,001 BTC a 50.000 e 0,001 BTC a 100.000: média 75.000.
+  const duas = asset({
+    quantity: 0.002,
+    avgPriceUsd: 75_000,
+    purchases: [lbtcPurchase('2026-01-10', 100_000, 50_000), lbtcPurchase('2026-06-10', 100_000, 100_000)],
+  })
+
+  it('diminuir consome a compra mais velha e o médio é o custo do que restou', () => {
+    const r = applyLbtcOutflow(duas, 100_000)
+    expect(r.consumedAvg).toBeCloseTo(50_000, 6)
+    expect(r.avgPriceUsd).toBeCloseTo(100_000, 6)
+    expect(r.purchases).toEqual([
+      { date: '2026-01-10', sats: 100_000, usdPerBtc: 50_000, real: false, remainingSats: 0 },
+      { date: '2026-06-10', sats: 100_000, usdPerBtc: 100_000, real: false },
+    ])
+  })
+
+  it('diminuir pela metade de um lote deixa o resto dele e a média igual', () => {
+    const r = applyLbtcOutflow(duas, 50_000)
+    expect(r.consumedAvg).toBeCloseTo(50_000, 6)
+    expect(r.avgPriceUsd).toBeCloseTo(83_333.33, 2)
+    expect(r.purchases?.[0].remainingSats).toBe(50_000)
+    expect(r.purchases?.[1]).toEqual({ date: '2026-06-10', sats: 100_000, usdPerBtc: 100_000, real: false })
+  })
+
+  it('zerar o saldo zera os lotes e tira o médio', () => {
+    const r = applyLbtcOutflow(duas, 200_000)
+    expect(r.avgPriceUsd).toBeUndefined()
+    expect(r.purchases?.every((p) => p.remainingSats === 0)).toBe(true)
+  })
+
+  it('compra velha lançada depois abate a abertura, sem contar duas vezes', () => {
+    // Saldo de abertura: 0,01 BTC a 60.000, sem registro.
+    const abertura = asset({ quantity: 0.01, avgPriceUsd: 60_000, purchases: [] })
+    // Detalhar 0,004 BTC que já estavam no saldo: primeiro baixa, depois volta como compra.
+    const baixado = applyLbtcOutflow(abertura, 400_000)
+    expect(baixado.avgPriceUsd).toBeCloseTo(60_000, 6)
+    const meio = { ...abertura, quantity: 0.006, avgPriceUsd: baixado.avgPriceUsd, purchases: baixado.purchases }
+    const plano = planLbtcEntry({
+      reason: 'compra',
+      entrySats: 400_000,
+      oldQuantityBtc: 0.006,
+      oldAvgUsd: 60_000,
+      fieldPriceUsd: 50_000,
+      depixPaid: 0,
+      date: '2024-05-01',
+    })
+    expect('error' in plano).toBe(false)
+    if ('error' in plano) return
+    expect(plano.avgPriceUsd).toBeCloseTo(56_000, 6)
+    const final = {
+      ...meio,
+      quantity: 0.01,
+      avgPriceUsd: plano.avgPriceUsd,
+      purchases: [...(meio.purchases ?? []), plano.purchase].filter((p): p is NonNullable<typeof p> => !!p),
+    }
+    // A abertura caiu de 0,01 para 0,006 BTC, e o custo dela continua 60.000.
+    const lotsFinal = lbtcLots(final)
+    expect(lotsFinal).toHaveLength(2)
+    expect(lotsFinal[0].sats).toBe(600_000)
+    expect(lotsFinal[0].opening).toBe(true)
+    expect(lotsFinal[0].usdPerBtc).toBeCloseTo(60_000, 6)
+    expect(lotsFinal[1]).toEqual({ sats: 400_000, usdPerBtc: 50_000, date: '2024-05-01', opening: false })
+  })
+})
+
+describe('applyLbtcSave', () => {
+  const duas = asset({
+    quantity: 0.002,
+    avgPriceUsd: 75_000,
+    purchases: [lbtcPurchase('2026-01-10', 100_000, 50_000), lbtcPurchase('2026-06-10', 100_000, 100_000)],
+  })
+
+  it('diminuir recomputa o médio dos lotes que restaram', () => {
+    const salvo = applyLbtcSave(duas, { ...duas, quantity: 0.001 })
+    expect(salvo.avgPriceUsd).toBeCloseTo(100_000, 6)
+    expect(salvo.purchases?.[0].remainingSats).toBe(0)
+  })
+
+  it('médio editado à mão na mesma edição vence, mas os lotes são consumidos', () => {
+    const salvo = applyLbtcSave(duas, { ...duas, quantity: 0.001, avgPriceUsd: 80_000 })
+    expect(salvo.avgPriceUsd).toBe(80_000)
+    expect(salvo.purchases?.[0].remainingSats).toBe(0)
+  })
+
+  it('aumentar ou mexer em outro tipo não passa pelos lotes', () => {
+    const maior = { ...duas, quantity: 0.003 }
+    expect(applyLbtcSave(duas, maior)).toBe(maior)
+    expect(applyLbtcSave(duas, { ...duas, kind: 'lightning', quantity: 0.001 })).toEqual({
+      ...duas,
+      kind: 'lightning',
+      quantity: 0.001,
+    })
+  })
+})
+
+describe('lbtcWeightedAvgCost', () => {
+  it('média só do que restou das compras, não de tudo que já passou', () => {
+    const compras = [
+      { ...lbtcPurchase('2026-01-10', 100_000, 50_000), remainingSats: 0 },
+      lbtcPurchase('2026-06-10', 100_000, 100_000),
+    ]
+    expect(lbtcWeightedAvgCost(compras)).toBe(100_000)
+  })
+})
+
 describe('carriedCostUsdPerBtc', () => {
   it('médio informado vence; sem ele, a média das compras; sem nada, nada', () => {
     expect(carriedCostUsdPerBtc(lbtc())).toBe(90_000)
@@ -246,6 +427,21 @@ describe('linkLiquidTransfer', () => {
     if (!('error' in semTaxa)) expect(semTaxa.assets[0].liquidLinks?.[0].feeSats).toBe(0)
   })
 
+  it('carrega o custo dos lotes que saíram e o médio fica o do que restou', () => {
+    // 0,002 BTC a 90.000: abertura 0,001 BTC a 100.000 + compra 0,001 BTC a 80.000.
+    const comCompra = lbtc({ purchases: [lbtcPurchase('2026-12-01', 100_000, 80_000, 440)] })
+    const r = linkLiquidTransfer([onchain(), comCompra], 'o', txid(1), 101_000)
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    const [o, l] = r.assets
+    // Saíram 0,001 BTC da abertura a 100.000 + 1.000 sats da compra a 80.000.
+    expect(o.liquidLinks?.[0].usdPerBtc).toBeCloseTo(99_801.98, 2)
+    // Restou só a compra, 99.000 sats a 80.000: médio 80.000.
+    expect(l.quantity).toBeCloseTo(0.00099, 8)
+    expect(l.avgPriceUsd).toBeCloseTo(80_000, 6)
+    expect(l.purchases?.[0].remainingSats).toBe(99_000)
+  })
+
   it('recusa maior que o saldo, menor que o que chegou e marcação repetida', () => {
     expect(linkLiquidTransfer([onchain(), lbtc()], 'o', txid(1), 200_001)).toEqual({
       error: 'Sats que saíram maiores que o saldo L-BTC',
@@ -270,15 +466,18 @@ describe('linkLiquidTransfer', () => {
 })
 
 describe('unlinkLiquidTransfer', () => {
-  it('devolve o L-BTC, tira a marcação e não toca nas compras', () => {
+  it('devolve o L-BTC, tira a marcação e devolve o médio de antes', () => {
     const compras = [lbtcPurchase('2026-12-01', 100_000, 80_000, 440)]
     const linked = linkLiquidTransfer([onchain(), lbtc({ purchases: compras })], 'o', txid(1), 101_000)
     expect('error' in linked).toBe(false)
     if ('error' in linked) return
     const back = unlinkLiquidTransfer(linked.assets, 'o', txid(1))
     expect(back.find((a) => a.id === 'l')?.quantity).toBeCloseTo(0.002, 8)
+    expect(back.find((a) => a.id === 'l')?.avgPriceUsd).toBeCloseTo(90_000, 6)
     expect(back.find((a) => a.id === 'o')?.liquidLinks).toBeUndefined()
-    expect(back.find((a) => a.id === 'l')?.purchases).toEqual(compras)
+    // O registro da compra fica, com o que restou dela depois da saída;
+    // os sats devolvidos voltam na abertura, ao custo do link.
+    expect(back.find((a) => a.id === 'l')?.purchases).toEqual([{ ...compras[0], remainingSats: 99_000 }])
     // Desfazer o que não foi marcado não muda nada.
     expect(unlinkLiquidTransfer(back, 'o', txid(1))).toBe(back)
   })
