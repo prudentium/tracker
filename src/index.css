@@ -205,9 +205,9 @@ a:focus-visible {
  * detent, igual para todo tipo de ativo, com a rolagem dentro dela; trocar
  * BTC por L-BTC muda o conteúdo, não o tamanho da folha. Sobra uma faixa
  * da tela atrás, como no iOS: folha não é tela nova, e a primeira versão
- * colada na área segura cobria tudo. No PWA instalado
- * vale a mesma conta da casca (ver .app-shell): 100vh menos a área
- * segura do topo, senão a folha fica uma barra de estado alta demais.
+ * colada na área segura cobria tudo. dvh em todo modo, como a casca
+ * (ver .app-shell): a exceção em vh do PWA instalado deixava a folha
+ * uma barra de estado alta demais no atalho opaco.
  */
 .sheet {
   max-height: calc(100dvh - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
@@ -217,14 +217,6 @@ a:focus-visible {
 }
 .sheet-large {
   height: calc(100dvh - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
-}
-@media (display-mode: standalone), (display-mode: fullscreen) {
-  .sheet {
-    max-height: calc(100vh - env(safe-area-inset-top) - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
-  }
-  .sheet-large {
-    height: calc(100vh - env(safe-area-inset-top) - max(6rem, calc(env(safe-area-inset-top) + 2.75rem)));
-  }
 }
 @media (min-width: 640px) {
   .sheet {
@@ -251,18 +243,18 @@ a:focus-visible {
  * a barra virou preta opaca tentando matar o borrão do cabeçalho — o
  * borrão continuou — e o iOS só aplica isso em atalho novo: no atalho
  * recriado, 100vh passou a vir uma barra de estado maior que a tela e a
- * barra de abas caiu para fora. Descontar a área segura do topo acerta o
- * atalho opaco atual sem reinstalar nada; uma instalação translúcida
- * antiga ficaria curta, mas a única que existia foi substituída. Na aba
- * do navegador dvh continua sendo o visível.
+ * barra de abas caiu para fora, e o documento inteiro rolava o excesso
+ * (rolando, o cabeçalho sumia). Descontar env(safe-area-inset-top) do
+ * 100vh não mudou nada no aparelho: com a barra opaca a página já
+ * começa abaixo dela, então esse inset aparentemente é 0 dentro da
+ * página — inferência do comportamento, ninguém leu o env() no iPhone.
+ * Resta parar de lutar com vh: dvh era tela menos barra de estado
+ * quando isso era curto demais, e no atalho opaco tela menos barra de
+ * estado é a tela do app. Uma instalação translúcida antiga ficaria
+ * curta de novo, mas a única que existia foi substituída.
  */
 .app-shell {
   height: 100dvh;
-}
-@media (display-mode: standalone), (display-mode: fullscreen) {
-  .app-shell {
-    height: calc(100vh - env(safe-area-inset-top));
-  }
 }
 
 /*
