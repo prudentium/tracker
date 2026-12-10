@@ -58,10 +58,6 @@ export default function DataActions({ data, session, onReplace, onChangePassword
           Senha trocada. Baixe um backup novo: os antigos continuam com a senha antiga.
         </p>
       )}
-      <p className="text-xs leading-relaxed text-muted">
-        O backup é cifrado com a sua senha atual. Para restaurar, você precisará dela. O CSV é
-        texto puro, mas não inclui endereços, xpubs nem descriptors.
-      </p>
       {changingPassword && (
         <ChangePasswordDialog
           onClose={() => setChangingPassword(false)}

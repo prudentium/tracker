@@ -42,10 +42,8 @@ export default function RefreshSetting({ manualOnly, refreshing, onManualOnly, o
         </button>
       </div>
       <p className="px-1 text-xs leading-relaxed text-muted">
-        Ligado, abrir o app não consulta servidor nenhum. A atualização rápida confere os endereços
-        até o último usado conhecido e os 5 seguintes de cada cadeia; uma vez por semana, ou ao
-        varrer tudo, ela confere o intervalo completo de 20. Saldo que chegue a mais de 5 endereços
-        além do último usado só aparece nessa varredura completa.
+        Ligado, abrir não consulta nada. Saldo em endereço muito além do último usado só aparece na
+        varredura completa, semanal ou manual.
       </p>
     </section>
   )

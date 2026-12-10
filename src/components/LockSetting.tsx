@@ -33,9 +33,6 @@ export default function LockSetting({ value, onChange }: Props) {
           ))}
         </div>
       </div>
-      <p className="px-1 text-xs text-muted">
-        Quanto maior o tempo, mais o app fica aberto se alguém pegar seu celular desbloqueado. Se o iPhone encerrar o app em segundo plano, ele bloqueia de qualquer forma.
-      </p>
     </section>
   )
 }

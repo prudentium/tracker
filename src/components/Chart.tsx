@@ -102,9 +102,7 @@ export default function Chart({ history, prices, assets, hidden }: Props) {
                     {fmtPctShort(change.pct)} em {RANGE_LABEL[range]}
                   </span>
                 </p>
-                <p className="text-xs text-muted">
-                  {hasMoves ? 'Ponto claro, entrada · anel, saída' : 'Deslize para ler o dia'}
-                </p>
+                {hasMoves && <p className="text-xs text-muted">Ponto claro, entrada · anel, saída</p>}
               </>
             ) : (
               <p className="text-xs text-muted">Um preço só neste período</p>
