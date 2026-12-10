@@ -109,7 +109,7 @@ export default function App() {
       <Dashboard data={data} session={session} onChange={update} onReplace={unlock} onChangePassword={changePassword} onLock={lock} />
       {saveFailed && (
         <p role="alert" className="fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 rounded-xl bg-loss p-3 text-sm text-white">
-          Não foi possível salvar neste aparelho. Baixe um backup cifrado agora.
+          Não foi possível salvar. O cofre anterior continua intacto.
         </p>
       )}
     </>

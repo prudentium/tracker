@@ -8,7 +8,9 @@ import {
   fetchBtcBalance,
   looksLikeSecret,
   needsFullScan,
+  parseAddressStats,
   parseBtcSource,
+  parseEsploraTxs,
   planChainScan,
   previewFirstAddress,
   scanBatchSize,
@@ -225,13 +227,107 @@ describe('btc: histórico', () => {
     const addr = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'
     const stats = { chain_stats: { funded_txo_sum: 10_000, spent_txo_sum: 0, tx_count: 1 }, mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0, tx_count: 0 } }
     const movement = { ...tx([['fora', 10_100]], [[addr, 10_000]]) }
-    const fetchMock = vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (url.endsWith('/txs') ? [movement] : stats) }))
+    const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/txs') ? [movement] : stats)))
     vi.stubGlobal('fetch', fetchMock)
     const first = await fetchBtcBalance(addr)
     expect(first.txHistory?.events).toHaveLength(1)
     const second = await fetchBtcBalance(addr, undefined, { history: first.txHistory })
     expect(second.txHistory?.events).toHaveLength(1)
     expect(fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/txs'))).toHaveLength(1)
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('btc: fronteira de rede', () => {
+  const stats = (chain: Record<string, unknown>, mempool: Record<string, unknown> = { funded_txo_sum: 0, spent_txo_sum: 0, tx_count: 0 }) => ({
+    chain_stats: chain,
+    mempool_stats: mempool,
+  })
+  const good = { funded_txo_sum: 10_000, spent_txo_sum: 4_000, tx_count: 2 }
+
+  it('saldo confere campo a campo, e mempool negativo com total são passa', () => {
+    expect(parseAddressStats(stats(good))).toEqual({ balance: 6_000, used: true, chainTx: 2, mempoolTx: 0 })
+    expect(parseAddressStats(stats(good, { funded_txo_sum: 0, spent_txo_sum: 6_000, tx_count: 1 })).balance).toBe(0)
+    for (const bad of [
+      {},
+      stats({ funded_txo_sum: 10_000, tx_count: 2 }),
+      stats({ ...good, funded_txo_sum: '10000' }),
+      stats({ ...good, funded_txo_sum: 10_000.5 }),
+      stats({ ...good, spent_txo_sum: 10_001 }),
+      stats({ ...good, funded_txo_sum: 2_100_000_000_000_001 }),
+      stats({ ...good, tx_count: 1_000_001 }),
+      stats(good, { funded_txo_sum: 0, spent_txo_sum: 6_001, tx_count: 1 }),
+      stats({ ...good, tx_count: -1 }),
+      null,
+      [],
+    ]) {
+      expect(() => parseAddressStats(bad)).toThrow('inválidos')
+    }
+  })
+
+  const movement = (extra: Record<string, unknown> = {}) => ({
+    txid: 'a'.repeat(64),
+    vin: [{ prevout: { scriptpubkey_address: 'fora', value: 10_100 } }],
+    vout: [{ scriptpubkey_address: 'minha', value: 10_000 }],
+    fee: 100,
+    status: { confirmed: true, block_height: 900_000, block_time: 1_700_000_000 },
+    ...extra,
+  })
+
+  it('histórico torto falha a página inteira, sem filtrar em silêncio', () => {
+    expect(parseEsploraTxs([movement()])).toHaveLength(1)
+    // Coinbase sem prevout e saída sem endereço (OP_RETURN) são legítimos.
+    expect(parseEsploraTxs([movement({ vin: [{ prevout: null }], vout: [{ value: 0 }, { scriptpubkey_address: 'minha', value: 10_000 }], fee: 0 })])).toHaveLength(1)
+    expect(parseEsploraTxs([movement({ status: { confirmed: false } })])[0].status).toEqual({ confirmed: false })
+    for (const bad of [
+      [movement({ txid: 'curto' })],
+      [movement({ vout: [{ scriptpubkey_address: 'minha', value: -1 }] })],
+      [movement({ vout: [{ scriptpubkey_address: 'minha', value: 10_000.5 }] })],
+      [movement({ fee: 99 })],
+      [movement({ vout: [{ scriptpubkey_address: 'minha', value: 10_101 }], fee: undefined })],
+      [movement({ status: { confirmed: true, block_height: 900_000 } })],
+      [movement({ status: { confirmed: true, block_height: 900_000, block_time: 100_000_000_000 } })],
+      [movement({ vin: [] })],
+      [movement(), movement()],
+      [movement(), { lixo: true }],
+      'histórico',
+    ]) {
+      expect(() => parseEsploraTxs(bad)).toThrow()
+    }
+    expect(() => parseEsploraTxs(Array.from({ length: 101 }, (_, i) => movement({ txid: String(i).padStart(64, '0') })))).toThrow('grande demais')
+  })
+
+  it('índice conhecido além do teto é erro dito, sem consultar servidor', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const cache = {
+      source: ZPUB,
+      script: 'wpkh' as const,
+      chains: [
+        { prefix: [0], used: [10_000], highestUsed: 10_000 },
+        { prefix: [1], used: [], highestUsed: -1 },
+      ],
+      fullScanAt: new Date().toISOString(),
+    }
+    await expect(fetchBtcBalance(ZPUB, 'auto', { cache })).rejects.toThrow('10000 endereços')
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('histórico quebrado mantém o cache bom, traz o saldo e diz o erro', async () => {
+    const addr = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'
+    let broken = false
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/txs')) return new Response(JSON.stringify(broken ? [{ lixo: true }] : [movement({ vout: [{ scriptpubkey_address: addr, value: 10_000 }] })]))
+      return new Response(JSON.stringify(stats({ funded_txo_sum: broken ? 12_000 : 10_000, spent_txo_sum: 0, tx_count: broken ? 2 : 1 })))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const first = await fetchBtcBalance(addr)
+    broken = true
+    const second = await fetchBtcBalance(addr, undefined, { history: first.txHistory })
+    expect(second.btc).toBe(12_000 / 1e8)
+    expect(second.txHistory).toEqual(first.txHistory)
+    expect(second.historyError).toContain('inválidos')
     vi.unstubAllGlobals()
   })
 })

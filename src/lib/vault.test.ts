@@ -185,3 +185,18 @@ describe('normalize: histórico BTC', () => {
     expect(normalize(btc({ ...history, counts: [{ ref: '0/0', chain: -1, mempool: 0 }] })).assets[0].txHistory).toBeUndefined()
   })
 })
+
+describe('gravação: a mesma porta da abertura', () => {
+  it('recusa gravar o que a abertura recusaria, com o cofre anterior intacto', async () => {
+    const session = await createSession('senha de teste longa')
+    const before = await saveVault(session, normalize(vault()))
+    const broken = normalize(vault())
+    broken.assets[0].quantity = Number.NaN
+    await expect(saveVault(session, broken)).rejects.toThrow('Nada foi gravado')
+    const giantError = normalize(vault())
+    giantError.assets[0].error = 'x'.repeat(2001)
+    await expect(saveVault(session, giantError)).rejects.toThrow('Nada foi gravado')
+    expect(readStoredBlob()).toEqual(before)
+    expect((await unlockBlob('senha de teste longa', before)).data.assets).toHaveLength(1)
+  }, 60_000)
+})
