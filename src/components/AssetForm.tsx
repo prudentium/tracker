@@ -1,11 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { Check } from 'lucide-react'
+import { Calendar, Check } from 'lucide-react'
 import { isEvmAddress } from '../lib/base'
 import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
-import { fmtBrl, fmtQty, parseNumber } from '../lib/format'
-import { weightedAvgPrice } from '../lib/pl'
+import { fmtBrl, fmtQty, fmtUsd, parseNumber, toLocalDate } from '../lib/format'
+import { btcPriceOn, weightedAvgPrice, type BtcDayPrice } from '../lib/pl'
 import { KIND_INFO, findDuplicateSource, unitPrice } from '../lib/portfolio'
-import type { Asset, AssetKind, Prices, ScriptType } from '../lib/types'
+import type { Asset, AssetKind, PriceHistory, Prices, ScriptType } from '../lib/types'
 import AssetIcon from './AssetIcon'
 import Modal from './Modal'
 
@@ -14,6 +14,8 @@ interface Props {
   assets: Asset[]
   /** Preços já em cache, só para pré-preencher; nenhuma consulta nova. */
   prices?: Prices
+  /** Série ampla já guardada: o dia da compra é casado aqui, nunca consultado. */
+  history?: PriceHistory
   onSave: (a: Asset) => void
   onDelete: (id: string) => void
   onClose: () => void
@@ -35,7 +37,63 @@ type Increase = 'compra' | 'transferencia' | 'manter'
 /** Número para campo editável: centavos no grande, casas no pequeno. */
 const inputNumber = (v: number) => String(Number(v.toFixed(v >= 1 ? 2 : 6))).replace('.', ',')
 
-export default function AssetForm({ initial, assets, prices, onSave, onDelete, onClose }: Props) {
+const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR')
+
+/**
+ * Dia da compra que preenche o preço logo abaixo. A data não é guardada: o
+ * que fica no cofre é o preço em dólar, editável. Sem preço guardado para o
+ * dia, diz isso e o campo manual continua valendo.
+ */
+function DayField({
+  label,
+  value,
+  result,
+  hint,
+  onChange,
+}: {
+  label: string
+  value: string
+  result?: BtcDayPrice
+  hint: string
+  onChange: (d: string) => void
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-sm text-muted">{label}</span>
+      {/* Vazio, o campo de data do iOS não mostra texto nenhum: era um
+          retângulo preto sem dizer que dá para tocar. O rótulo e o
+          calendário ficam por cima sem receber toque, então tocar em
+          qualquer ponto abre o seletor nativo do próprio campo. */}
+      <span className="relative block w-full min-w-0">
+        <input
+          type="date"
+          autoComplete="off"
+          max={toLocalDate(new Date())}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="field block w-full max-w-full min-w-0 bg-background"
+        />
+        {!value && (
+          <span aria-hidden className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-muted">
+            Escolher o dia
+          </span>
+        )}
+        <Calendar aria-hidden className="pointer-events-none absolute inset-y-0 right-4 my-auto size-[18px] text-muted" />
+      </span>
+      <span className="text-xs leading-relaxed text-muted">
+        {!value || !result
+          ? hint
+          : 'error' in result
+            ? result.error === 'futura'
+              ? 'Esse dia ainda não chegou. O preço pode ser informado à mão abaixo.'
+              : 'Sem preço guardado para esse dia (a série cobre cerca de um ano). Informe o preço à mão abaixo.'
+            : `BTC em ${fmtDay(result.date)}: ${fmtUsd(result.usd)}. Preencheu o preço abaixo; ajuste se pagou outro valor.`}
+      </span>
+    </label>
+  )
+}
+
+export default function AssetForm({ initial, assets, prices, history, onSave, onDelete, onClose }: Props) {
   const [kind, setKind] = useState<AssetKind>(initial?.kind ?? 'btc-onchain')
   const [label, setLabel] = useState(initial?.label ?? '')
   const [source, setSource] = useState(initial?.source ?? '')
@@ -50,6 +108,9 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
     initial && prices ? inputNumber(unitPrice(initial.kind, prices).usd) : '',
   )
   const [oldCost, setOldCost] = useState('')
+  // Dias só para preencher preço; não vão para o cofre.
+  const [avgDate, setAvgDate] = useState('')
+  const [diffDate, setDiffDate] = useState('')
   const [error, setError] = useState('')
 
   // Trocar o tipo sozinho não é alteração: não há o que perder. Campo
@@ -91,6 +152,14 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
           ? weightedAvgPrice(initial.quantity, baseAvg, parsedQty, diffPrice)
           : NaN
       : NaN
+
+  const dayResult = (d: string) => (d ? btcPriceOn(history?.btcUsd ?? [], d) : undefined)
+  /** Dia escolhido preenche o preço; sem preço guardado, não apaga o que havia. */
+  const pickDay = (d: string, setDate: (d: string) => void, setPrice: (v: string) => void) => {
+    setDate(d)
+    const r = dayResult(d)
+    if (r && !('error' in r)) setPrice(inputNumber(r.usd))
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -160,6 +229,13 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
     })
   }
 
+  const nameField = (
+    <label className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-sm text-muted">Nome</span>
+      <input autoComplete="off" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={info.name} maxLength={40} className="field w-full min-w-0 bg-background" />
+    </label>
+  )
+
   return (
     <Modal
       title={initial ? 'Editar ativo' : 'Novo ativo'}
@@ -214,10 +290,22 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
           </div>
         </div>
 
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm text-muted">Nome</span>
-          <input autoComplete="off" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={info.name} maxLength={40} className="field w-full bg-background" />
-        </label>
+        {/* Manual: nome e quantidade na mesma fileira, o resto embaixo.
+            Colunas fixas com min-w-0: nome longo rola dentro do campo e
+            nunca empurra a quantidade. Automático não tem quantidade:
+            nome inteiro e endereço/xpub inteiro embaixo, sem apertar. */}
+        {info.auto ? (
+          nameField
+        ) : (
+          <div className="grid grid-cols-[1.15fr_1fr] gap-3">
+            {nameField}
+            <label className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-sm text-muted">Qtd. ({info.unit})</span>
+              <input autoComplete="off" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0,00" className="field w-full min-w-0 bg-background" />
+            </label>
+          </div>
+        )}
+        {decreased && <span className="-mt-2 text-xs text-muted">Diminuir não muda o preço médio.</span>}
 
         {info.auto ? (
           <label className="flex flex-col gap-1.5">
@@ -237,13 +325,7 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
             </span>
           </label>
         ) : (
-          <>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm text-muted">Quantidade ({info.unit})</span>
-              <input autoComplete="off" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0,00" className="field w-full bg-background" />
-              {decreased && <span className="text-xs text-muted">Diminuir não muda o preço médio.</span>}
-            </label>
-            {increased && initial && (
+          increased && initial && (
               <div className="flex flex-col gap-3 rounded-xl bg-surface-2 p-3">
                 <span className="text-sm">
                   Aumentou {fmtQty(parsedQty - initial.quantity)} {info.unit}. O que foi?
@@ -261,7 +343,7 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
                       type="button"
                       role="radio"
                       aria-checked={increase === value}
-                      onClick={() => setIncrease(value)}
+                      onClick={() => { setIncrease(value); setDiffDate('') }}
                       className="flex min-h-11 items-center gap-2 text-left text-[15px]"
                     >
                       <span className="flex-1">{text}</span>
@@ -270,6 +352,14 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
                   ))}
                 </div>
                 {increase !== 'manter' && (
+                  <>
+                  <DayField
+                    label={increase === 'compra' ? 'Dia dessa compra (opcional)' : 'Dia da compra original (opcional)'}
+                    value={diffDate}
+                    result={dayResult(diffDate)}
+                    hint="Preenche o preço dessa parte com o BTC daquele dia, do que o app já guardou."
+                    onChange={(d) => pickDay(d, setDiffDate, increase === 'compra' ? setBuyPrice : setOldCost)}
+                  />
                   <label className="flex flex-col gap-1.5">
                     <span className="text-sm text-muted">
                       {increase === 'compra'
@@ -292,6 +382,7 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
                         : 'O preço de quando comprou, não o de hoje. O app não sabe de onde veio.'}
                     </span>
                   </label>
+                  </>
                 )}
                 {Number.isFinite(newAvg) && (
                   <span className="text-sm text-muted">
@@ -299,8 +390,7 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
                   </span>
                 )}
               </div>
-            )}
-          </>
+          )
         )}
 
         {isXpub && (
@@ -330,6 +420,18 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
         )}
 
         {info.btcBased && (
+        <>
+        {/* Só manual: no on-chain o histórico automático já sabe os dias
+            de cada entrada, e um dia só por cima seria pior, não melhor. */}
+        {!info.auto && !increased && (
+          <DayField
+            label="Dia da compra (opcional)"
+            value={avgDate}
+            result={dayResult(avgDate)}
+            hint="Preenche o preço médio com o BTC daquele dia, do que o app já guardou, sem consultar ninguém. Compras em vários dias: um dia só é aproximação."
+            onChange={(d) => pickDay(d, setAvgDate, setAvgPrice)}
+          />
+        )}
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Preço médio pago por {info.unit} (US$)</span>
           <input autoComplete="off" inputMode="decimal" value={avgPrice} onChange={(e) => setAvgPrice(e.target.value)} placeholder="Opcional" disabled={increased} className="field w-full bg-background disabled:opacity-50" />
@@ -350,6 +452,7 @@ export default function AssetForm({ initial, assets, prices, onSave, onDelete, o
             </span>
           )}
         </label>
+        </>
         )}
 
         {info.auto && !initial && <p className="text-xs text-muted">O saldo será consultado ao tocar em atualizar.</p>}
