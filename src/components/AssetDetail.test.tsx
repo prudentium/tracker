@@ -71,6 +71,35 @@ describe('AssetDetail', () => {
     expect(html).not.toContain(val.asset.source as string)
   })
 
+  it('Movimentos: ponto cheio na entrada, anel na saída, nenhum em própria/mista', () => {
+    const varios: AssetValuation = {
+      ...val,
+      asset: {
+        ...val.asset,
+        txHistory: {
+          source: 'x',
+          counts: [],
+          events: [
+            event('a', { kind: 'receive' }),
+            event('b', { kind: 'send', netSats: -5_000, inSats: 5_000, outSats: 0 }),
+            event('c', { kind: 'self', netSats: 0, inSats: 0, outSats: 0 }),
+            event('d', { kind: 'mixed', netSats: 100, inSats: 100, outSats: 0 }),
+            event('e', { kind: 'receive', confirmed: false, time: undefined }),
+          ],
+        },
+      },
+    }
+    const html = render(varios)
+    // Cheio = entrou, oco = saiu: a mesma gramática do gráfico, sem cor semântica.
+    expect(html).toContain('bg-foreground')
+    expect(html).toContain('border-foreground')
+    expect((html.match(/h-2 w-2/g) ?? []).length).toBe(3)
+    // Pendente perde metade da opacidade; nada de verde/vermelho de direção.
+    expect(html).toContain('opacity-50')
+    expect(html).not.toContain('text-gain')
+    expect(html).not.toContain('text-loss')
+  })
+
   it('entrada com L-BTC vira botão para ligar; sem L-BTC, linha comum', () => {
     const comLbtc = render(val, false, { lbtc })
     // A linha da entrada é botão (abre o painel): dois aria-expanded na
@@ -110,6 +139,7 @@ describe('AssetDetail', () => {
     const html = render(val, true)
     expect(html).toContain('Frio')
     expect(html).not.toMatch(/1\.000|sats|%|Movimentos|>Entrada<|text-gain/)
+    expect(html).not.toContain('h-2 w-2')
   })
 
   it('manual sem L/P nem histórico: só valor e quantidade', () => {
