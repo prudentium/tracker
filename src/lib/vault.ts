@@ -224,19 +224,20 @@ function validTxPrices(x: unknown): Asset['txPrices'] {
 /**
  * Compras de L-BTC são registro do usuário: entrada torta é descartada uma
  * a uma, nunca tranca o cofre nem apaga as compras boas. `real` só vale
- * com DePix pago; sem ele, é mercado na entrada.
+ * com DePix pago; sem ele, é mercado na entrada. A data é opcional: compra
+ * sem data conhecida fica sem data, e data torta derruba só o registro.
  */
 function validPurchases(x: unknown): Asset['purchases'] {
   if (!Array.isArray(x)) return undefined
   const out: LbtcPurchase[] = []
   for (const p of x.slice(0, MAX_PURCHASES)) {
-    if (!isRecord(p) || !isDay(p.date)) continue
+    if (!isRecord(p) || (p.date !== undefined && !isDay(p.date))) continue
     if (!Number.isInteger(p.sats) || !num(p.sats, 2.1e15) || p.sats <= 0) continue
     const depix = p.depix === undefined ? undefined : num(p.depix, 1e15) && (p.depix as number) > 0 ? (p.depix as number) : undefined
     if (p.depix !== undefined && depix === undefined) continue
     if (!num(p.usdPerBtc, 1e12) || (p.usdPerBtc as number) <= 0) continue
     if (typeof p.real !== 'boolean' || p.real !== (depix !== undefined)) continue
-    out.push({ date: p.date, sats: p.sats, ...(depix !== undefined ? { depix } : {}), usdPerBtc: p.usdPerBtc as number, real: p.real })
+    out.push({ ...(isDay(p.date) ? { date: p.date as string } : {}), sats: p.sats, ...(depix !== undefined ? { depix } : {}), usdPerBtc: p.usdPerBtc as number, real: p.real })
   }
   return out.length ? out : undefined
 }

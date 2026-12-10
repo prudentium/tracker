@@ -109,6 +109,26 @@ describe('AssetDetail', () => {
     expect(render(uma)).toContain('mercado na entrada')
   })
 
+  it('L-BTC: compra sem data mostra "sem data", não inventa dia', () => {
+    const semData: AssetValuation = {
+      ...val,
+      asset: {
+        id: 'l',
+        kind: 'lbtc',
+        label: 'L-BTC',
+        quantity: 0.01,
+        avgPriceBrl: 0,
+        avgPriceUsd: 90_000,
+        purchases: [{ sats: 50_000, usdPerBtc: 90_000, real: false }],
+      },
+      unpricedSats: 0,
+    }
+    const html = render(semData)
+    expect(html).toContain('1 compra registrada')
+    expect(html).toContain('última sem data')
+    expect(html).not.toContain('última em')
+  })
+
   it('subtítulo não repete o título; apelido mantém o tipo', () => {
     const padrao = render({ ...val, asset: { ...val.asset, label: 'BTC on-chain' } })
     expect(padrao).toContain('Atualizado agora')

@@ -7,6 +7,7 @@ import {
   lbtcWeightedAvgCost,
   linkLiquidTransfer,
   looksLikeLiquidTransfer,
+  planLbtcEntry,
   realCostUsdPerBtc,
   unlinkLiquidTransfer,
 } from './liquid'
@@ -79,6 +80,14 @@ describe('realCostUsdPerBtc', () => {
 })
 
 describe('lbtcPurchase', () => {
+  it('data ausente quando não é conhecida: sem data, nunca hoje inventado', () => {
+    const semData = lbtcPurchase(undefined, 100_000, 90_000)
+    expect(semData.date).toBeUndefined()
+    expect('date' in semData).toBe(false)
+    expect(semData).toEqual({ sats: 100_000, usdPerBtc: 90_000, real: false })
+    expect(lbtcPurchase('2026-12-10', 100_000, 90_000).date).toBe('2026-12-10')
+  })
+
   it('real só com DePix pago; sem ele, mercado na entrada', () => {
     expect(lbtcPurchase('2026-12-10', 100_000, 100_000, 550)).toEqual({
       date: '2026-12-10',
@@ -97,6 +106,77 @@ describe('lbtcPurchase', () => {
     expect(semDepix.real).toBe(false)
     expect(semDepix.depix).toBeUndefined()
     expect('depix' in semDepix).toBe(false)
+  })
+})
+
+describe('planLbtcEntry', () => {
+  // Criação: saldo antigo zero. Aumento: 0,001 BTC a US$ 80.000 de média.
+  const criar = { entrySats: 100_000, oldQuantityBtc: 0, oldAvgUsd: 0, fieldPriceUsd: 90_000, depixPaid: 0 }
+  const aumentar = { ...criar, oldQuantityBtc: 0.001, oldAvgUsd: 80_000 }
+
+  it('criação como compra vira registro com data; sem data, fica sem data', () => {
+    expect(planLbtcEntry({ ...criar, reason: 'compra', date: '2026-12-10' })).toEqual({
+      avgPriceUsd: 90_000,
+      purchase: { date: '2026-12-10', sats: 100_000, usdPerBtc: 90_000, real: false },
+    })
+    const semData = planLbtcEntry({ ...criar, reason: 'compra' })
+    expect(semData).toEqual({
+      avgPriceUsd: 90_000,
+      purchase: { sats: 100_000, usdPerBtc: 90_000, real: false },
+    })
+    expect('date' in (semData as { purchase: object }).purchase).toBe(false)
+  })
+
+  it('criação como compra com DePix: custo real, débito e registro real', () => {
+    // 550 DePix a R$ 5,50 por dólar = US$ 100 por 0,001 BTC.
+    expect(
+      planLbtcEntry({ ...criar, reason: 'compra', date: '2026-12-10', depixPaid: 550, depixBalance: 1000, fxBrlPerUsd: 5.5 }),
+    ).toEqual({
+      avgPriceUsd: 100_000,
+      purchase: { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true },
+      depixSpent: 550,
+    })
+  })
+
+  it('criação como compra recusa sem preço, DePix maior que o saldo e sem câmbio', () => {
+    expect(planLbtcEntry({ ...criar, reason: 'compra', fieldPriceUsd: 0 })).toEqual({ error: 'Informe o preço dessa compra' })
+    expect(planLbtcEntry({ ...criar, reason: 'compra', fieldPriceUsd: Number.NaN })).toEqual({ error: 'Informe o preço dessa compra' })
+    expect(
+      planLbtcEntry({ ...criar, reason: 'compra', depixPaid: 1001, depixBalance: 1000, fxBrlPerUsd: 5.5 }),
+    ).toEqual({ error: 'DePix pago maior que o saldo DePix (1.000).' })
+    expect(planLbtcEntry({ ...criar, reason: 'compra', depixPaid: 550 })).toEqual({
+      error: 'Sem câmbio guardado para esse dia. Atualize os preços e tente de novo, ou apague o DePix pago para usar o mercado do dia.',
+    })
+    expect(planLbtcEntry({ ...criar, reason: 'compra', depixPaid: Number.NaN })).toEqual({ error: 'DePix pago inválido' })
+  })
+
+  it('criação como transferência carrega o custo antigo; sem ele, o médio fica sem valor', () => {
+    expect(planLbtcEntry({ ...criar, reason: 'transferencia', fieldPriceUsd: 70_000 })).toEqual({ avgPriceUsd: 70_000 })
+    expect(planLbtcEntry({ ...criar, reason: 'transferencia', fieldPriceUsd: 0 })).toEqual({})
+    expect(planLbtcEntry({ ...criar, reason: 'transferencia', fieldPriceUsd: Number.NaN })).toEqual({})
+  })
+
+  it('criação como abertura é só o saldo com o médio do campo, sem registro', () => {
+    expect(planLbtcEntry({ ...criar, reason: 'abertura', fieldPriceUsd: 70_000 })).toEqual({ avgPriceUsd: 70_000 })
+    expect(planLbtcEntry({ ...criar, reason: 'abertura', fieldPriceUsd: 0 })).toEqual({})
+  })
+
+  it('aumento usa a mesma regra: compra pondera a média, transferência exige o custo antigo', () => {
+    // 0,001 BTC a 80.000 + 0,001 BTC a 100.000 = média 90.000.
+    expect(planLbtcEntry({ ...aumentar, reason: 'compra', date: '2026-12-10', fieldPriceUsd: 100_000 })).toEqual({
+      avgPriceUsd: 90_000,
+      purchase: { date: '2026-12-10', sats: 100_000, usdPerBtc: 100_000, real: false },
+    })
+    expect(planLbtcEntry({ ...aumentar, reason: 'transferencia', fieldPriceUsd: 0 })).toEqual({
+      error: 'Informe o custo antigo dessa parte',
+    })
+    expect(planLbtcEntry({ ...aumentar, reason: 'transferencia', fieldPriceUsd: 70_000 })).toEqual({ avgPriceUsd: 75_000 })
+  })
+
+  it('só corrigir não toca na média nem cria registro; sem entrada, recusa', () => {
+    expect(planLbtcEntry({ ...aumentar, reason: 'manter', fieldPriceUsd: 1 })).toEqual({ avgPriceUsd: 80_000 })
+    expect(planLbtcEntry({ ...criar, reason: 'manter' })).toEqual({})
+    expect(planLbtcEntry({ ...criar, reason: 'compra', entrySats: 0 })).toEqual({ error: 'Quantidade inválida' })
   })
 })
 

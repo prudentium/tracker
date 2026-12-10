@@ -80,6 +80,9 @@ describe('normalize', () => {
     const compra = { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true }
     expect(normalize(vault({ assets: [lbtc] })).assets[0].purchases).toBeUndefined()
     expect(normalize(vault({ assets: [{ ...lbtc, purchases: [compra] }] })).assets[0].purchases).toEqual([compra])
+    // Compra sem data conhecida fica sem data, não ganha hoje inventado.
+    const semData = { sats: 50_000, usdPerBtc: 90_000, real: false }
+    expect(normalize(vault({ assets: [{ ...lbtc, purchases: [semData] }] })).assets[0].purchases).toEqual([semData])
     // Sem DePix é mercado na entrada; real sem DePix é incoerente e cai.
     const mercado = { date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000, real: false }
     const d = normalize(vault({ assets: [{ ...lbtc, purchases: [compra, mercado, { ...mercado, real: true }, { date: '32-13-99', sats: 1, usdPerBtc: 1, real: false }, { date: '2026-12-08', sats: 0, usdPerBtc: 1, real: false }] }] }))
