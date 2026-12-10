@@ -14,27 +14,25 @@ const cell = (v: string | number) => {
 }
 
 export function buildCsv(data: VaultData): string {
-  const vals = data.assets.map((a) => valueAsset(a, data.prices, data.history))
+  const vals = data.assets.map((a) => valueAsset(a, data.prices))
   // Sem a origem dos ativos: xpub, descriptor e endereço não vão para um
   // arquivo em texto puro que pode acabar num e-mail ou planilha na nuvem.
-  const header = [
-    'Ativo', 'Tipo', 'Quantidade', 'Unidade', 'Preço médio (USD)',
-    'Custo (USD)', 'Valor (USD)', 'Equivalente (sats)', 'L/P (USD)', 'L/P (%)',
-  ]
+  // Sem custo nem L/P: o CSV é patrimônio e movimentos, não ganho — a
+  // quebra de formato é intencional. Sats é a quantidade em sats para o
+  // que é BTC; para o resto, a célula fica vazia, nunca 0.
+  const header = ['Ativo', 'Tipo', 'Quantidade', 'Unidade', 'Valor (USD)', 'Sats']
+  // Sem preços, valor e sats não são zero: são vazios, nunca 0,00.
+  const hasPrices = !!data.prices
   const rows = vals.map((v) => [
     v.asset.label,
     KIND_INFO[v.asset.kind].name,
     num(v.asset.quantity, 8),
     KIND_INFO[v.asset.kind].unit,
-    num(v.avgPriceUsd),
-    num(v.costUsd),
-    num(v.valueUsd),
-    Math.round(v.sats),
-    num(v.pnlUsd),
-    num(v.pnlPct * 100),
+    hasPrices ? num(v.valueUsd) : '',
+    KIND_INFO[v.asset.kind].btcBased && hasPrices ? Math.round(v.sats) : '',
   ])
   const t = totals(vals)
-  rows.push(['TOTAL', '', '', '', '', num(t.cost), num(t.usd), Math.round(t.sats), num(t.pnl), num(t.pnlPct * 100)])
+  rows.push(['TOTAL', '', '', '', hasPrices ? num(t.usd) : '', hasPrices ? Math.round(t.sats) : ''])
 
   const lines = [header, ...rows].map((r) => r.map(cell).join(';'))
   lines.push('', 'Data;Patrimônio (BRL);Patrimônio (USD);Sats')

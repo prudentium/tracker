@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import Summary from './Summary'
 
 // Totais inventados.
-const total = { brl: 0, usd: 1000, sats: 100_000, cost: 800, pnl: 200, pnlPct: 0.25, partial: false, estimated: false }
+const total = { brl: 0, usd: 1000, sats: 100_000 }
 const render = (t: typeof total, unpriced = false, hidden = false) =>
   renderToStaticMarkup(<Summary total={t} unpriced={unpriced} hidden={hidden} />)
 

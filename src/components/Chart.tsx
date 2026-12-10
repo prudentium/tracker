@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { paddedDomain } from '../lib/chart'
 import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPctShort, fmtSats, fmtUsdWhole } from '../lib/format'
+import type { BtcAverage } from '../lib/portfolio'
 import { btcPriceWindow, priceChange, type BtcPricePoint } from '../lib/timeline'
 import type { Asset, PriceHistory, Prices } from '../lib/types'
 import ScrubChart, { type ChartMarker } from './ScrubChart'
@@ -10,6 +11,8 @@ interface Props {
   history?: PriceHistory
   prices?: Prices
   assets: Asset[]
+  /** Médio aprox. de todos os BTC com custo (portfolio.ts); ausente sem custo. */
+  average?: BtcAverage
   hidden: boolean
 }
 
@@ -26,6 +29,11 @@ const RANGE_TICK: Record<Range, (t: number) => string> = {
 const at = (date: string) => Date.parse(`${date}T12:00:00`)
 const fullDay = (date: string) =>
   new Date(at(date)).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
+
+/** "médio aprox. US$ 42.100": referência, não preço pago. Sats sem custo conhecido são ditos, não escondidos. */
+export function averageLabel(a: BtcAverage): string {
+  return `médio aprox. ${fmtUsdWhole(a.priceUsd)}${a.unknownSats > 0 ? ` · ${fmtSats(a.unknownSats)} sem custo` : ''}`
+}
 
 /** "+10.000 sats", "−2.000 sats", ou os dois: entrada nunca some atrás de saída. Compra manual ganha a origem no texto. */
 function moveText(p: BtcPricePoint): string {
@@ -52,12 +60,20 @@ function moveText(p: BtcPricePoint): string {
  * manuais com data marcam com o mesmo ponto claro; a origem só aparece no
  * texto do dia.
  *
+ * A tracejada é o médio aprox. de todos os BTC com custo conhecido,
+ * ponderado pelos sats (portfolio.ts): on-chain pelo mercado na entrada,
+ * L-BTC pelo custo das compras, Lightning pelo médio guardado. Ela nunca
+ * estica o eixo — fora da faixa do período vira rótulo na borda com seta,
+ * senão uma semana viraria reta no topo. É só referência: sem veredito de
+ * "acima/abaixo", sem L/P. Sats sem custo conhecido não entram na conta e
+ * são ditos no rótulo; sem custo nenhum, não há linha.
+ *
  * Sem intradiário e sem livro de ofertas: preço do dia, variação do período
  * e as tuas marcas. Deslizar o dedo lê o dia; dia sem preço lê isso mesmo.
  * No modo oculto nada disto entra no DOM — as marcas são pessoais, e preço
  * com variação ao lado de saldos mascarados só convida a fazer conta.
  */
-export default function Chart({ history, prices, assets, hidden }: Props) {
+export default function Chart({ history, prices, assets, average, hidden }: Props) {
   const [range, setRange] = useState<Range>('1m')
   const [selected, setSelected] = useState<number | null>(null)
   const points = useMemo(
@@ -141,6 +157,7 @@ export default function Chart({ history, prices, assets, hidden }: Props) {
             xs={points.map((p) => at(p.date))}
             series={[{ values: points.map((p) => p.price), color: 'var(--color-primary)', fill: 0.08 }]}
             markers={markers}
+            reference={average ? { value: average.priceUsd, label: averageLabel(average) } : undefined}
             yDomain={paddedDomain(points.map((p) => p.price))}
             formatTick={RANGE_TICK[range]}
             fadeKey={range}

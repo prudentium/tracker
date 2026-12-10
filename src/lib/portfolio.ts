@@ -1,5 +1,6 @@
 import { fetchUsdcBalance } from './base'
 import { addressInSource, fetchBtcBalance, historyCoverage, parseBtcSource, type HistoryCoverage } from './btc'
+import { lbtcLots } from './liquid'
 import { isAbortError } from './net'
 import { toLocalDate } from './format'
 import { btcCostBasis, matchMarketPrices, migrateTxPrices } from './pl'
@@ -30,73 +31,35 @@ export interface AssetValuation {
   valueBrl: number
   valueUsd: number
   sats: number
-  costUsd: number
-  pnlUsd: number
-  pnlPct: number
-  /** Preço médio efetivo do custo usado, para a tela e o CSV. */
-  avgPriceUsd: number
-  /** L/P usa preço de dia de entrada ainda sem correção manual. */
-  pnlEstimated: boolean
-  /** Sats BTC fora do L/P por falta de preço. */
-  unpricedSats: number
   /** Cobertura conferida do histórico on-chain, quando há cache. */
   coverage?: HistoryCoverage
-  /** Líquido sem confirmação, em sats; fora de custo e de registro do dia. */
+  /** Líquido sem confirmação, em sats; fora do registro do dia. */
   pendingSats: number
 }
 
 /**
- * Valor e L/P de um ativo, em dólar: uma régua só. L/P é só do BTC
- * (on-chain, L-BTC e Lightning): USDC e DePix são caixa, entram no
- * patrimônio, na alocação e no gráfico, mas custo de caixa era burocracia
- * por centavos de câmbio. Custo de caixa já guardado no cofre fica guardado
- * e ignorado aqui, nunca apagado em silêncio. No BTC, preço médio em US$
- * informado à mão vence sempre; preço antigo em real não tem data, então
- * não converte em silêncio nem deixa o automático assumir por cima: o L/P
- * pausa até o preço em dólar ser informado (ou o antigo descartado). Sem
- * preço médio, BTC on-chain usa o custo das entradas (ver pl.ts).
+ * Valor de um ativo, em dólar: uma régua só. Sem custo, sem L/P: o valor
+ * é a quantidade vezes o preço de hoje. Custo já guardado no cofre fica
+ * guardado e ignorado aqui, nunca apagado em silêncio — ele só alimenta
+ * a linha do médio aprox. (ver btcAverage), nunca a tela de valores.
  */
-export function valueAsset(asset: Asset, prices?: Prices, history?: PriceHistory): AssetValuation {
+export function valueAsset(asset: Asset, prices?: Prices): AssetValuation {
   const price = prices ? unitPrice(asset.kind, prices) : { brl: 0, usd: 0 }
   const valueBrl = asset.quantity * price.brl
   const valueUsd = asset.quantity * price.usd
   const sats = prices && prices.btc.usd > 0 ? (valueUsd / prices.btc.usd) * 1e8 : 0
-  const base = {
-    asset, valueBrl, valueUsd, sats, pnlEstimated: false, unpricedSats: 0,
+  return {
+    asset,
+    valueBrl,
+    valueUsd,
+    sats,
     coverage: asset.kind === 'btc-onchain' ? historyCoverage(asset.txHistory) : undefined,
     pendingSats: (asset.txHistory?.counts ?? []).reduce((n, c) => n + (c.mempoolSats ?? 0), 0),
   }
-  if (!KIND_INFO[asset.kind].btcBased) {
-    return { ...base, costUsd: 0, pnlUsd: 0, pnlPct: NaN, avgPriceUsd: 0 }
-  }
-  if ((asset.avgPriceUsd ?? 0) > 0) {
-    const costUsd = asset.quantity * (asset.avgPriceUsd ?? 0)
-    const pnlUsd = valueUsd - costUsd
-    return { ...base, costUsd, pnlUsd, pnlPct: costUsd > 0 ? pnlUsd / costUsd : NaN, avgPriceUsd: asset.avgPriceUsd ?? 0 }
-  }
-  if (asset.avgPriceBrl > 0 || asset.kind !== 'btc-onchain') {
-    return { ...base, costUsd: 0, pnlUsd: 0, pnlPct: NaN, avgPriceUsd: 0 }
-  }
-  const basis = btcCostBasis(asset, history?.btcUsd, history?.usdcBrl)
-  if (!basis) return { ...base, costUsd: 0, pnlUsd: 0, pnlPct: NaN, avgPriceUsd: 0 }
-  const pnlUsd = (basis.pricedSats / 1e8) * price.usd - basis.costUsd
-  return {
-    ...base,
-    costUsd: basis.costUsd,
-    pnlUsd,
-    pnlPct: basis.costUsd > 0 ? pnlUsd / basis.costUsd : NaN,
-    avgPriceUsd: basis.pricedSats > 0 ? basis.costUsd / (basis.pricedSats / 1e8) : 0,
-    pnlEstimated: basis.estimated,
-    unpricedSats: basis.unpricedSats,
-  }
 }
 
-/** Histórico parcial só suja o L/P automático; médio informado à mão não depende dele. */
-export const historyMakesPartial = (v: AssetValuation) =>
-  !!v.coverage?.partial && (v.asset.avgPriceUsd ?? 0) === 0 && v.asset.avgPriceBrl === 0
-
 export function totals(vals: AssetValuation[]) {
-  const t = vals.reduce(
+  return vals.reduce(
     (acc, v) => ({
       brl: acc.brl + v.valueBrl,
       usd: acc.usd + v.valueUsd,
@@ -104,49 +67,68 @@ export function totals(vals: AssetValuation[]) {
     }),
     { brl: 0, usd: 0, sats: 0 },
   )
-  // Lucro/prejuízo compara só a parte com custo conhecido (e já cotada).
-  // Caixa fora de propósito não é parcial: parcial é só faltar custo de
-  // BTC, ou haver sats sem preço.
-  const priced = vals.filter((v) => v.costUsd > 0 && v.valueUsd > 0)
-  const cost = priced.reduce((s, v) => s + v.costUsd, 0)
-  const pnl = priced.reduce((s, v) => s + v.pnlUsd, 0)
-  const partial =
-    priced.length < vals.filter((v) => KIND_INFO[v.asset.kind].btcBased && v.asset.quantity > 0).length ||
-    vals.some((v) => v.unpricedSats > 0 || (historyMakesPartial(v) && v.costUsd > 0))
-  const estimated = priced.some((v) => v.pnlEstimated)
-  return { ...t, cost, pnl, pnlPct: cost > 0 ? pnl / cost : NaN, partial, estimated }
 }
 
-export interface OnchainAverage {
-  /** Custo médio por BTC, em dólar. */
+export interface BtcAverage {
+  /** Custo médio por BTC, em dólar: referência aproximada, não preço pago. */
   priceUsd: number
-  /** Algum custo incluído veio do mercado na entrada. */
-  estimated: boolean
-  /** Há on-chain com saldo sem custo, sats sem preço ou histórico parcial. */
-  partial: boolean
+  /** Sats de BTC com saldo mas sem custo conhecido; fora da linha. */
+  unknownSats: number
+  /** Sats de BTC com custo conhecido, que pesam na linha. */
+  knownSats: number
 }
 
 /**
- * Preço médio do BTC on-chain inteiro, para a linha do gráfico: todas as
- * carteiras on-chain com custo, ponderadas pela parte com custo de cada uma
- * (custo ÷ médio, das valuations que o L/P já calculou — nenhum segundo
- * caminho de conta). L-BTC e Lightning ficam fora, como as marcas do
- * gráfico: ele é do on-chain. Sem custo nenhum, nada: linha inventada é
- * pior que linha nenhuma.
+ * Linha do médio aprox. do gráfico: um só número para todos os tipos de
+ * BTC com custo conhecido, ponderado pelos sats de cada um. On-chain usa
+ * o mercado na entrada (ou a correção manual, ou o custo de um link
+ * antigo); L-BTC usa o custo efetivo das compras — guardado, DePix pago
+ * com o câmbio do dia, ou mercado no dia — e a abertura derivada do médio
+ * guardado; Lightning usa o médio guardado, quando existe. Sats sem
+ * custo conhecido ficam fora da conta e são ditos no rótulo, nunca
+ * inventados. Sem custo nenhum, nada: linha inventada é pior que linha
+ * nenhuma. A linha é só referência: não há L/P aqui, nem veredito.
  */
-export function onchainAverage(vals: AssetValuation[]): OnchainAverage | undefined {
-  const onchain = vals.filter((v) => v.asset.kind === 'btc-onchain')
-  const priced = onchain.filter((v) => v.costUsd > 0 && v.avgPriceUsd > 0)
-  const cost = priced.reduce((s, v) => s + v.costUsd, 0)
-  const btc = priced.reduce((s, v) => s + v.costUsd / v.avgPriceUsd, 0)
-  if (cost <= 0 || btc <= 0) return undefined
-  return {
-    priceUsd: cost / btc,
-    estimated: priced.some((v) => v.pnlEstimated),
-    partial:
-      onchain.some((v) => v.asset.quantity > 0 && !(v.costUsd > 0 && v.avgPriceUsd > 0)) ||
-      onchain.some((v) => v.unpricedSats > 0 || (historyMakesPartial(v) && v.costUsd > 0)),
+export function btcAverage(assets: Asset[], history?: PriceHistory): BtcAverage | undefined {
+  let cost = 0
+  let known = 0
+  let unknown = 0
+  for (const asset of assets) {
+    const qtySats = Math.round(asset.quantity * 1e8)
+    if (qtySats <= 0) continue
+    if (asset.kind === 'btc-onchain') {
+      const basis = btcCostBasis(asset, history?.btcUsd, history?.usdcBrl)
+      if (!basis) {
+        unknown += qtySats
+        continue
+      }
+      cost += basis.costUsd
+      known += basis.pricedSats
+      unknown += basis.unpricedSats + Math.max(0, qtySats - basis.pricedSats - basis.unpricedSats)
+    } else if (asset.kind === 'lbtc') {
+      const lots = lbtcLots(asset, history?.btcUsd ?? [], history?.usdcBrl ?? [])
+      let lotSats = 0
+      for (const lot of lots) {
+        lotSats += lot.sats
+        if (lot.usdPerBtc !== undefined) {
+          cost += (lot.sats / 1e8) * lot.usdPerBtc
+          known += lot.sats
+        } else {
+          unknown += lot.sats
+        }
+      }
+      unknown += Math.max(0, qtySats - lotSats)
+    } else if (asset.kind === 'lightning') {
+      if ((asset.avgPriceUsd ?? 0) > 0) {
+        cost += asset.quantity * (asset.avgPriceUsd ?? 0)
+        known += qtySats
+      } else {
+        unknown += qtySats
+      }
+    }
   }
+  if (cost <= 0 || known <= 0) return undefined
+  return { priceUsd: cost / (known / 1e8), unknownSats: unknown, knownSats: known }
 }
 
 /** Separa o que é bitcoin de verdade do que é dólar/real. */

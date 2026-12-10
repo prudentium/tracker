@@ -120,9 +120,10 @@ export interface LbtcPurchase {
 
 /**
  * Uma entrada on-chain marcada como vinda do Liquid. Guarda o que saiu do
- * Liquid, a taxa que ficou no caminho e o custo por BTC carregado das
- * compras — nunca inventado como compra nova. Desmarcar devolve o L-BTC
- * e o custo, sem tocar no registro de compra.
+ * Liquid e a taxa que ficou no caminho. O custo por BTC carregado só
+ * existe em links antigos: ele nunca aparece na tela, só faz o desfazer
+ * devolver o L-BTC — e o médio — exatamente como estavam. Link novo sem
+ * custo conhecido não tem o campo, e marca do mesmo jeito.
  */
 export interface LiquidLink {
   /** Txid da entrada on-chain. */
@@ -133,8 +134,8 @@ export interface LiquidLink {
   sats: number
   /** Sats que ficaram no caminho: saíram menos o que chegou. */
   feeSats: number
-  /** Custo por BTC em USD carregado do L-BTC na hora da marcação. */
-  usdPerBtc: number
+  /** Custo por BTC em USD do que saiu, só em links antigos (ver acima). */
+  usdPerBtc?: number
   /** YYYY-MM-DD local do bloco da entrada. */
   date: string
 }

@@ -55,7 +55,7 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).toContain('stroke="var(--color-muted)"')
   })
 
-  it('sem linha de médio: gráfico nu, sem tracejada nem rótulo', () => {
+  it('sem médio, gráfico nu, sem tracejada nem rótulo', () => {
     const html = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} />)
     expect(html).not.toContain('médio')
     expect(html).not.toContain('stroke-dasharray')
@@ -64,6 +64,28 @@ describe('gráfico e acúmulo na tela', () => {
     // A linha de preço e as marcas continuam.
     expect(html).toContain('Ponto claro, entrada · anel, saída')
     expect(html).toContain('fill="var(--color-foreground)"')
+  })
+
+  it('médio aprox. volta como referência: tracejada, rótulo e sats sem custo ditos', () => {
+    // 100 mil está dentro da faixa (mínimo 100 mil, folga de 800): linha desenhada.
+    const html = renderToStaticMarkup(
+      <Chart history={history} assets={[wallet]} average={{ priceUsd: 100_000, unknownSats: 0, knownSats: 10_000 }} hidden={false} />,
+    )
+    expect(html).toContain('médio aprox. US$\u00a0100.000')
+    expect(html).toContain('stroke-dasharray')
+    expect(html).not.toContain('sobre o médio')
+    expect(html).not.toContain('est.')
+    expect(html).not.toContain('↓')
+    // 90 mil está fora da faixa: só o rótulo na borda com seta, sem esticar o eixo.
+    const fora = renderToStaticMarkup(
+      <Chart history={history} assets={[wallet]} average={{ priceUsd: 90_000, unknownSats: 0, knownSats: 10_000 }} hidden={false} />,
+    )
+    expect(fora).toContain('médio aprox. US$\u00a090.000 ↓')
+    // Sats sem custo conhecido são ditos junto ao rótulo.
+    const comSemCusto = renderToStaticMarkup(
+      <Chart history={history} assets={[wallet]} average={{ priceUsd: 100_000, unknownSats: 12_000, knownSats: 10_000 }} hidden={false} />,
+    )
+    expect(comSemCusto).toContain('médio aprox. US$\u00a0100.000 · 12.000 sats sem custo')
   })
 
   it('compra manual com data marca o dia com o mesmo ponto; sem data não marca', () => {

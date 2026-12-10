@@ -1,13 +1,19 @@
 /**
  * Compra de L-BTC registrada à mão: sats que entraram, DePix que saiu.
  * Nada aqui vai para a rede: o câmbio do dia vem da série já guardada no
- * aparelho, e o custo real sai do que foi de fato pago, não de uma
- * cotação de fora. A transferência ligada segue o mesmo espírito: marcar
- * uma entrada on-chain como vinda do Liquid é dizer de onde ela veio, e
- * o custo é carregado do que já foi registrado — nunca adivinhado.
+ * aparelho, e o custo de uma compra sai do que foi de fato pago, não de
+ * uma cotação de fora. A transferência ligada segue o mesmo espírito:
+ * marcar uma entrada on-chain como vinda do Liquid é dizer de onde ela
+ * veio e baixar o L-BTC para não contar duas vezes — sem carregar custo
+ * para lugar nenhum, sem exigir custo conhecido.
+ *
+ * Os lotes FIFO continuam porque a linha do médio aprox. fala do que
+ * restou: sem consumir os lotes nas saídas, compra já gasta seguiria
+ * pesando na linha. O médio guardado e os lotes são contabilidade da
+ * linha, não L/P — nada disto aparece na tela.
  */
 import { fmtQty, toLocalDate } from './format'
-import { isInflow } from './pl'
+import { btcPriceOn, isInflow, priceOn } from './pl'
 import type { Asset, LbtcPurchase, LiquidLink } from './types'
 
 /** Teto de registros por ativo: folga para anos de compras, sem pesar o cofre. */
@@ -109,6 +115,29 @@ const minusSats = (btc: number, sats: number) => Math.max(0, toSats(btc) - sats)
 /** Sats que restaram de uma compra: o lote inteiro quando nunca houve saída. */
 const remainingSatsOf = (p: LbtcPurchase) => p.remainingSats ?? p.sats
 
+/**
+ * Custo por BTC de uma compra, em dólar, para a linha do médio aprox.:
+ * o preço guardado na compra antiga, se houver; senão o custo real do
+ * DePix pago pelo câmbio do dia da compra; senão o mercado na entrada
+ * naquele dia. Sem data, sem preço guardado e sem DePix, não há custo
+ * conhecido — e nada é inventado. A série é a diária já guardada no
+ * aparelho; sem ela, só o preço guardado vale.
+ */
+export function purchaseUsdPerBtc(
+  p: LbtcPurchase,
+  btcUsd: [string, number][] = [],
+  usdcBrl: [string, number][] = [],
+): number | undefined {
+  if (p.usdPerBtc !== undefined) return p.usdPerBtc
+  if (!p.date) return undefined
+  if (p.depix !== undefined) {
+    const fx = priceOn(usdcBrl, p.date)
+    if (fx !== undefined) return realCostUsdPerBtc(p.depix, p.sats, fx)
+  }
+  const day = btcPriceOn(btcUsd, p.date)
+  return 'error' in day ? undefined : day.usd
+}
+
 /** Um lote do L-BTC: uma compra que restou, ou o saldo de abertura. */
 export interface LbtcLot {
   /** Sats que restaram deste lote. */
@@ -127,20 +156,29 @@ export interface LbtcLot {
  * é o resíduo — saldo menos compras registradas — então o custo dela é
  * derivado, nunca inventado: compra velha lançada depois abate a abertura
  * e o custo dela continua o mesmo. Sem médio guardado ou com números que
- * não fecham, não há custo conhecido para a abertura.
+ * não fecham, não há custo conhecido para a abertura. O custo de cada
+ * compra é o efetivo (guardado, DePix com câmbio do dia, ou mercado no
+ * dia); sem série, só o guardado vale.
  */
-export function lbtcOpeningAvg(asset: Asset): number | undefined {
+export function lbtcOpeningAvg(
+  asset: Asset,
+  btcUsd: [string, number][] = [],
+  usdcBrl: [string, number][] = [],
+): number | undefined {
   const qtySats = toSats(asset.quantity)
   const covered = (asset.purchases ?? []).reduce((s, p) => s + remainingSatsOf(p), 0)
   const openingSats = qtySats - covered
   if (openingSats <= 0) return undefined
   const avg = asset.avgPriceUsd
   if (!avg || avg <= 0) return undefined
-  // Compra sem preço guardado (era sem-L/P) não tem custo conhecido: sem
-  // ela, o custo da abertura não dá para derivar — e 0 × indefinido é
+  // Compra sem custo conhecido (nem guardado, nem derivável da série):
+  // sem ela, o custo da abertura não dá para derivar — e 0 × indefinido é
   // NaN, não zero.
-  if ((asset.purchases ?? []).some((p) => remainingSatsOf(p) > 0 && p.usdPerBtc === undefined)) return undefined
-  const lotsCost = (asset.purchases ?? []).reduce((s, p) => s + (remainingSatsOf(p) / 1e8) * (p.usdPerBtc ?? 0), 0)
+  if ((asset.purchases ?? []).some((p) => remainingSatsOf(p) > 0 && purchaseUsdPerBtc(p, btcUsd, usdcBrl) === undefined)) return undefined
+  const lotsCost = (asset.purchases ?? []).reduce(
+    (s, p) => s + (remainingSatsOf(p) / 1e8) * (purchaseUsdPerBtc(p, btcUsd, usdcBrl) ?? 0),
+    0,
+  )
   const openingAvg = ((qtySats / 1e8) * avg - lotsCost) / (openingSats / 1e8)
   if (!Number.isFinite(openingAvg) || openingAvg <= 0) return undefined
   return openingAvg
@@ -149,19 +187,25 @@ export function lbtcOpeningAvg(asset: Asset): number | undefined {
 /**
  * Lotes em ordem FIFO: a abertura primeiro, depois as compras por data —
  * a mais velha primeiro, mesmo lançada depois — e as sem data por último,
- * na ordem em que foram registradas. Só lotes com sats que restaram.
+ * na ordem em que foram registradas. Só lotes com sats que restaram. O
+ * custo de cada lote é o efetivo (ver purchaseUsdPerBtc); sem série, só
+ * o preço guardado na compra antiga vale.
  */
-export function lbtcLots(asset: Asset): LbtcLot[] {
+export function lbtcLots(
+  asset: Asset,
+  btcUsd: [string, number][] = [],
+  usdcBrl: [string, number][] = [],
+): LbtcLot[] {
   const qtySats = toSats(asset.quantity)
   const covered = (asset.purchases ?? []).reduce((s, p) => s + remainingSatsOf(p), 0)
   const openingSats = Math.max(0, qtySats - covered)
   const out: LbtcLot[] = []
   if (openingSats > 0) {
-    const avg = lbtcOpeningAvg(asset)
+    const avg = lbtcOpeningAvg(asset, btcUsd, usdcBrl)
     out.push({ sats: openingSats, ...(avg !== undefined ? { usdPerBtc: avg } : {}), opening: true })
   }
   const lots = (asset.purchases ?? [])
-    .map((p, idx) => ({ sats: remainingSatsOf(p), usdPerBtc: p.usdPerBtc, date: p.date, idx }))
+    .map((p, idx) => ({ sats: remainingSatsOf(p), usdPerBtc: purchaseUsdPerBtc(p, btcUsd, usdcBrl), date: p.date, idx }))
     .filter((l) => l.sats > 0)
     .sort((a, b) => (a.date ?? '9999-12-31').localeCompare(b.date ?? '9999-12-31') || a.idx - b.idx)
   for (const l of lots) out.push({ sats: l.sats, usdPerBtc: l.usdPerBtc, ...(l.date ? { date: l.date } : {}), opening: false })
@@ -173,13 +217,18 @@ export function lbtcLots(asset: Asset): LbtcLot[] {
  * primeiro, depois as compras mais velhas. Qualquer pedaço sem custo
  * conhecido derruba a conta inteira, em vez de inventar preço para ele.
  * Sair mais do que os lotes cobrem também é nada — a conta é do que
- * existe, não do que falta.
+ * existe, não do que falta. Sem série, só o preço guardado vale.
  */
-export function lbtcOutflowCost(asset: Asset, satsOut: number): number | undefined {
+export function lbtcOutflowCost(
+  asset: Asset,
+  satsOut: number,
+  btcUsd: [string, number][] = [],
+  usdcBrl: [string, number][] = [],
+): number | undefined {
   if (!Number.isInteger(satsOut) || satsOut <= 0) return undefined
   let left = satsOut
   let cost = 0
-  for (const lot of lbtcLots(asset)) {
+  for (const lot of lbtcLots(asset, btcUsd, usdcBrl)) {
     if (left <= 0) break
     const take = Math.min(left, lot.sats)
     if (lot.usdPerBtc === undefined) return undefined
@@ -191,37 +240,27 @@ export function lbtcOutflowCost(asset: Asset, satsOut: number): number | undefin
 }
 
 /**
- * Custo médio ponderado do que restou das compras registradas, por BTC em
- * dólar. Sem compra registrada, nada: o médio informado à mão é outro caminho.
- */
-export function lbtcWeightedAvgCost(purchases: LbtcPurchase[]): number | undefined {
-  const sats = purchases.reduce((s, p) => s + remainingSatsOf(p), 0)
-  if (sats <= 0) return undefined
-  // Compra sem preço guardado não tem custo conhecido: a média dela
-  // também não.
-  if (purchases.some((p) => remainingSatsOf(p) > 0 && p.usdPerBtc === undefined)) return undefined
-  const cost = purchases.reduce((s, p) => s + (remainingSatsOf(p) / 1e8) * (p.usdPerBtc ?? 0), 0)
-  return cost / (sats / 1e8)
-}
-
-/**
  * Aplica uma saída de sats no L-BTC: consome os lotes FIFO e devolve as
  * compras com o que restou de cada uma, o médio do que restou e o custo
  * do que saiu. O médio é o custo total que restou dividido pela
  * quantidade que restou — nunca a média de tudo que já passou. Sem
  * quantidade, sem médio; sem custo conhecido para o que restou, sem médio
- * honesto. Não mexe na quantidade: quem chama já baixou.
+ * honesto. Não mexe na quantidade: quem chama já baixou. É o mínimo do
+ * FIFO que a linha do médio aprox. precisa: sem consumir os lotes, compra
+ * já gasta seguiria pesando na linha.
  */
 export function applyLbtcOutflow(
   asset: Asset,
   satsOut: number,
+  btcUsd: [string, number][] = [],
+  usdcBrl: [string, number][] = [],
 ): { purchases?: LbtcPurchase[]; avgPriceUsd?: number; consumedAvg?: number } {
   const qtySats = toSats(asset.quantity)
   if (!Number.isInteger(satsOut) || satsOut <= 0) {
     return { purchases: asset.purchases, avgPriceUsd: asset.avgPriceUsd }
   }
   const out = Math.min(satsOut, qtySats)
-  const consumedAvg = lbtcOutflowCost(asset, out)
+  const consumedAvg = lbtcOutflowCost(asset, out, btcUsd, usdcBrl)
   // A abertura é consumida primeiro e some sozinha, porque ela é o
   // resíduo do saldo; só as compras registradas precisam de conta.
   const covered = (asset.purchases ?? []).reduce((s, p) => s + remainingSatsOf(p), 0)
@@ -243,10 +282,15 @@ export function applyLbtcOutflow(
   let avg: number | undefined
   if (newQtySats > 0) {
     const restSats = purchases.reduce((s, p) => s + remainingSatsOf(p), 0)
-    // Compra sem preço guardado não tem custo conhecido: o médio do que
-    // restou também não — e a soma com indefinido seria NaN, não zero.
-    const costKnown = purchases.every((p) => remainingSatsOf(p) === 0 || p.usdPerBtc !== undefined)
-    const restCost = costKnown ? purchases.reduce((s, p) => s + (remainingSatsOf(p) / 1e8) * (p.usdPerBtc ?? 0), 0) : undefined
+    // Compra sem custo conhecido (nem guardado, nem derivável da série):
+    // o médio do que restou também não — e a soma com indefinido seria
+    // NaN, não zero.
+    const costKnown = purchases.every(
+      (p) => remainingSatsOf(p) === 0 || purchaseUsdPerBtc(p, btcUsd, usdcBrl) !== undefined,
+    )
+    const restCost = costKnown
+      ? purchases.reduce((s, p) => s + (remainingSatsOf(p) / 1e8) * (purchaseUsdPerBtc(p, btcUsd, usdcBrl) ?? 0), 0)
+      : undefined
     const restOpeningSats = Math.max(0, newQtySats - restSats)
     if (restOpeningSats === 0) {
       // Tudo que restou tem lote com custo: a média é a dos lotes.
@@ -271,11 +315,16 @@ export function applyLbtcOutflow(
  * vence — é correção, não conta — mas os lotes são consumidos do mesmo
  * jeito, para nunca somarem mais que o saldo.
  */
-export function applyLbtcSave(oldAsset: Asset, newAsset: Asset): Asset {
+export function applyLbtcSave(
+  oldAsset: Asset,
+  newAsset: Asset,
+  btcUsd: [string, number][] = [],
+  usdcBrl: [string, number][] = [],
+): Asset {
   if (oldAsset.kind !== 'lbtc' || newAsset.kind !== 'lbtc') return newAsset
   const outSats = toSats(oldAsset.quantity) - toSats(newAsset.quantity)
   if (outSats <= 0) return newAsset
-  const applied = applyLbtcOutflow(oldAsset, outSats)
+  const applied = applyLbtcOutflow(oldAsset, outSats, btcUsd, usdcBrl)
   const manualAvg = newAsset.avgPriceUsd !== oldAsset.avgPriceUsd
   // O médio guardado é dado congelado desde a remoção do L/P: quando a
   // conta não chega a um médio (custo desconhecido no que restou), o
@@ -284,17 +333,6 @@ export function applyLbtcSave(oldAsset: Asset, newAsset: Asset): Asset {
     ? newAsset.avgPriceUsd
     : (applied.avgPriceUsd ?? (toSats(newAsset.quantity) > 0 ? oldAsset.avgPriceUsd : undefined))
   return { ...newAsset, purchases: applied.purchases, avgPriceUsd: avg }
-}
-
-/**
- * Custo a carregar para uma entrada on-chain vinda do Liquid: a média do
- * saldo L-BTC, que já inclui as compras registradas (e, sem médio
- * informado, a média do que restou das compras). Sem nenhum dos dois, não
- * há custo para carregar — e a marcação não acontece, em vez de inventar preço.
- */
-export function carriedCostUsdPerBtc(lbtc: Asset): number | undefined {
-  if ((lbtc.avgPriceUsd ?? 0) > 0) return lbtc.avgPriceUsd
-  return lbtcWeightedAvgCost(lbtc.purchases ?? [])
 }
 
 /**
@@ -312,16 +350,28 @@ export type LinkLiquidResult = { assets: Asset[] } | { error: string }
 
 /**
  * Marca uma entrada on-chain como vinda do Liquid: baixa o L-BTC pelo
- * que saiu de lá, carrega o custo médio para a entrada, e a diferença
- * entre o que saiu e o que chegou fica registrada como taxa. Sem conta
- * dupla: depois de marcada, o L-BTC já baixou e só o on-chain conta.
- * Antes de marcar, o app não sabe que é transferência — a sugestão na
- * folha de L/P é o que chama para marcar, nunca uma baixa silenciosa.
+ * que saiu de lá, e a diferença entre o que saiu e o que chegou fica
+ * registrada como taxa. Sem conta dupla: depois de marcada, o L-BTC já
+ * baixou e só o on-chain conta. Antes de marcar, o app não sabe que é
+ * transferência — a sugestão nos Movimentos é o que chama para marcar,
+ * nunca uma baixa silenciosa. Não carrega custo nem exige custo conhecido:
+ * a marcação acontece mesmo sem ele.
  *
- * Se o que saiu for maior que o saldo L-BTC, recusa: partir a entrada
- * em "parte do Liquid, parte compra" seria adivinhar a origem do resto.
+ * O custo do que saiu, quando conhecido, fica guardado no link sem nunca
+ * aparecer na tela — só para o desfazer devolver o médio exatamente como
+ * estava. Sem custo conhecido, o link nasce sem o campo e o desfazer
+ * devolve só a quantidade. Se o que saiu for maior que o saldo L-BTC,
+ * recusa: partir a entrada em "parte do Liquid, parte compra" seria
+ * adivinhar a origem do resto.
  */
-export function linkLiquidTransfer(assets: Asset[], onchainId: string, txid: string, sentSats: number): LinkLiquidResult {
+export function linkLiquidTransfer(
+  assets: Asset[],
+  onchainId: string,
+  txid: string,
+  sentSats: number,
+  btcUsd: [string, number][] = [],
+  usdcBrl: [string, number][] = [],
+): LinkLiquidResult {
   const onchain = assets.find((a) => a.id === onchainId && a.kind === 'btc-onchain')
   if (!onchain) return { error: 'Ativo on-chain não encontrado' }
   const event = (onchain.txHistory?.events ?? []).find((e) => e.txid === txid)
@@ -332,23 +382,28 @@ export function linkLiquidTransfer(assets: Asset[], onchainId: string, txid: str
   if (sentSats < event.netSats) return { error: 'Saiu menos do que chegou — confira os sats que saíram do Liquid' }
   const lbtc = assets.find((a) => a.kind === 'lbtc' && toSats(a.quantity) >= sentSats)
   if (!lbtc) return { error: 'Sats que saíram maiores que o saldo L-BTC' }
-  // O que sai consome os lotes mais antigos primeiro: o custo carregado é
-  // o custo dos sats que saíram, e o médio que fica é o custo do que restou.
-  const applied = applyLbtcOutflow(lbtc, sentSats)
-  const cost = applied.consumedAvg
-  if (cost === undefined) return { error: 'O L-BTC não tem custo conhecido para carregar — registre compras ou informe o médio' }
+  // O que sai consome os lotes mais antigos primeiro: sem isto, compra já
+  // gasta seguiria pesando na linha do médio aprox. — e o on-chain, que
+  // já conta esses sats, contaria duas vezes no médio.
+  const applied = applyLbtcOutflow(lbtc, sentSats, btcUsd, usdcBrl)
+  const newQtySats = toSats(lbtc.quantity) - sentSats
   const link: LiquidLink = {
     txid,
     lbtcId: lbtc.id,
     sats: sentSats,
     feeSats: sentSats - event.netSats,
-    usdPerBtc: cost,
+    ...(applied.consumedAvg !== undefined ? { usdPerBtc: applied.consumedAvg } : {}),
     date: event.time !== undefined ? toLocalDate(new Date(event.time * 1000)) : toLocalDate(new Date()),
   }
   return {
     assets: assets.map((a) => {
       if (a.id === lbtc.id) {
-        return { ...a, quantity: minusSats(a.quantity, sentSats), purchases: applied.purchases, avgPriceUsd: applied.avgPriceUsd }
+        return {
+          ...a,
+          quantity: minusSats(a.quantity, sentSats),
+          purchases: applied.purchases,
+          avgPriceUsd: newQtySats > 0 ? (applied.avgPriceUsd ?? lbtc.avgPriceUsd) : undefined,
+        }
       }
       if (a.id === onchain.id) return { ...a, liquidLinks: [...(a.liquidLinks ?? []), link].slice(-MAX_LIQUID_LINKS) }
       return a
@@ -359,9 +414,10 @@ export function linkLiquidTransfer(assets: Asset[], onchainId: string, txid: str
 /**
  * Desfaz a marcação: o L-BTC volta pelo que tinha saído e a entrada volta
  * ao preço de mercado na entrada (ou à correção manual, se houver). Os
- * sats devolvidos entram no saldo de abertura, ao custo que foi carregado
+ * sats devolvidos entram no saldo de abertura, ao custo que ficou guardado
  * no link — então o médio volta a ser o de antes da marcação. O registro
- * de compra não é tocado — ele continua lá, como estava.
+ * de compra não é tocado — ele continua lá, como estava. Link sem custo
+ * guardado devolve só a quantidade; o médio fica como está.
  */
 export function unlinkLiquidTransfer(assets: Asset[], onchainId: string, txid: string): Asset[] {
   const onchain = assets.find((a) => a.id === onchainId && a.kind === 'btc-onchain')
@@ -379,9 +435,12 @@ export function unlinkLiquidTransfer(assets: Asset[], onchainId: string, txid: s
     if (a.id === targetId) {
       const qtySats = toSats(a.quantity)
       const newQtySats = qtySats + link.sats
+      // Sem custo guardado no link, não há como devolver o médio: a
+      // quantidade volta e o médio fica como está.
+      if (link.usdPerBtc === undefined) return { ...a, quantity: newQtySats / 1e8 }
       // Custo total que restou, mais os sats devolvidos ao custo do link.
       // Sem médio guardado e sem abertura, o total é só o dos lotes.
-      // Compra sem preço guardado não tem custo conhecido: o total dos
+      // Compra sem custo conhecido não tem custo conhecido: o total dos
       // lotes também não — e a soma com indefinido seria NaN, não zero.
       const costKnown = (a.purchases ?? []).every((p) => remainingSatsOf(p) === 0 || p.usdPerBtc !== undefined)
       const lotsCost = costKnown

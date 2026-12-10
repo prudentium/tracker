@@ -1,13 +1,15 @@
 /**
- * L/P híbrido do BTC on-chain: quantidades e datas vêm da cadeia, o preço de
- * cada entrada é o mercado na entrada (estimativa) ou a correção manual do preço
- * pago. Nada aqui vai para a rede: a série de preços é ampla e o casamento
- * de datas acontece no aparelho, então nenhum servidor fica sabendo em que
- * dias as moedas chegaram.
+ * Custo do BTC on-chain e das compras, para a linha do médio aprox. do
+ * gráfico — só ela: não há mais L/P no app. Quantidades e datas vêm da
+ * cadeia; o preço de cada entrada é o mercado na entrada (estimativa),
+ * a correção manual do preço pago, quando existe, ou o custo carregado
+ * de um link antigo do Liquid. Nada aqui vai para a rede: a série de
+ * preços é ampla e o casamento de datas acontece no aparelho, então
+ * nenhum servidor fica sabendo em que dias as moedas chegaram.
  *
  * Custo médio, com duas pilhas: sats com preço e sats sem preço. Entrada sem
- * preço (anterior à série, por exemplo) fica fora do L/P,
- * nunca vira lucro de custo zero. Saída reduz as duas pilhas na proporção e
+ * preço (anterior à série, por exemplo) fica fora da linha,
+ * nunca vira custo zero. Saída reduz as duas pilhas na proporção e
  * o custo junto; taxa de transferência própria reduz a quantidade e mantém
  * o custo. Não há L/P realizado: a cadeia não sabe se a saída foi venda,
  * pagamento ou transferência para outra carteira própria, e inventar o
@@ -204,18 +206,6 @@ export function migrateTxPrices(asset: Asset, usdcBrl: [string, number][] = []):
     return { ...c, usd: c.brl / fx }
   })
   return changed ? { ...asset, txPrices } : asset
-}
-
-/**
- * Média ponderada quando a quantidade manual aumenta: o custo antigo fica,
- * só a diferença ganha o preço informado (compra nova ou custo antigo de
- * uma transferência própria). Diminuir não muda a média, como manda o
- * custo médio. Sem quantidade antiga, a média é o preço da diferença.
- */
-export function weightedAvgPrice(oldQty: number, oldAvg: number, newQty: number, diffPrice: number): number {
-  if (newQty <= oldQty) return oldAvg
-  if (oldQty <= 0) return diffPrice
-  return (oldQty * oldAvg + (newQty - oldQty) * diffPrice) / newQty
 }
 
 /** Preço do BTC em dólar no dia escolhido, ou por que não há. */

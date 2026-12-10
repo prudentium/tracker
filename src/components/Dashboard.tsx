@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
 import { applyLbtcSave, debitDepix, linkLiquidTransfer, unlinkLiquidTransfer } from '../lib/liquid'
-import { breakdown, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
+import { btcAverage, breakdown, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
@@ -14,7 +14,6 @@ import AssetList from './AssetList'
 import AssetForm from './AssetForm'
 import AssetDetail from './AssetDetail'
 import DataActions from './DataActions'
-import PnlSheet from './PnlSheet'
 import Privacy from './Privacy'
 import TabBar, { TABS, type Tab } from './TabBar'
 
@@ -33,7 +32,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const abort = useRef<AbortController | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [editing, setEditing] = useState<Asset | 'new' | null>(null)
-  const [pnlId, setPnlId] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('carteira')
   const [privacy, setPrivacy] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -96,8 +94,11 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   }, [])
 
   const hidden = data.settings.hideBalances
-  const vals = useMemo(() => data.assets.map((a) => valueAsset(a, data.prices, data.history)), [data.assets, data.prices, data.history])
+  const vals = useMemo(() => data.assets.map((a) => valueAsset(a, data.prices)), [data.assets, data.prices])
   const total = useMemo(() => totals(vals), [vals])
+  // Médio aprox. de todos os BTC com custo, para a linha do gráfico: só
+  // referência, sem L/P. Recalcula quando ativos ou séries mudam.
+  const average = useMemo(() => btcAverage(data.assets, data.history), [data.assets, data.history])
   const detail = vals.find((v) => v.asset.id === detailId)
 
   /** Entra um ativo recém-atualizado sem desfazer edição feita no meio. */
@@ -165,7 +166,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     const old = exists ? data.assets.find((a) => a.id === asset.id) : undefined
     // L-BTC: diminuir consome os lotes mais antigos primeiro, e o médio
     // passa a ser o custo do que restou — nunca a média de tudo que passou.
-    const saved = old ? applyLbtcSave(old, asset) : asset
+    // A série é a diária já guardada; sem ela, só o preço guardado vale.
+    const saved = old ? applyLbtcSave(old, asset, data.history?.btcUsd, data.history?.usdcBrl) : asset
     let assets = exists ? data.assets.map((a) => (a.id === asset.id ? saved : a)) : [...data.assets, saved]
     // Compra de L-BTC com DePix: o débito sai no mesmo salvar que a subida
     // do L-BTC, então o patrimônio nunca conta os mesmos sats duas vezes
@@ -180,21 +182,29 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   }
 
   /**
-   * Marcar uma entrada como vinda do Liquid baixa o L-BTC e carrega o
-   * custo, tudo num só salvar: o patrimônio nunca conta os mesmos sats
-   * duas vezes depois de marcada. Devolve o erro quando recusa.
+   * Marcar uma entrada como vinda do Liquid baixa o L-BTC, tudo num só
+   * salvar: o patrimônio nunca conta os mesmos sats duas vezes depois de
+   * marcada. Sem custo carregado e sem exigir custo conhecido. Devolve o
+   * erro quando recusa.
    */
   function linkTransfer(txid: string, sentSats: number): string | undefined {
-    if (!pnlId) return 'Ativo não encontrado'
-    const r = linkLiquidTransfer(dataRef.current.assets, pnlId, txid, sentSats)
+    if (!detailId) return 'Ativo não encontrado'
+    const r = linkLiquidTransfer(
+      dataRef.current.assets,
+      detailId,
+      txid,
+      sentSats,
+      dataRef.current.history?.btcUsd,
+      dataRef.current.history?.usdcBrl,
+    )
     if ('error' in r) return r.error
     onChange(recordTodaySnapshot({ ...dataRef.current, assets: r.assets }))
     return undefined
   }
 
   function unlinkTransfer(txid: string) {
-    if (!pnlId) return
-    onChange(recordTodaySnapshot({ ...dataRef.current, assets: unlinkLiquidTransfer(dataRef.current.assets, pnlId, txid) }))
+    if (!detailId) return
+    onChange(recordTodaySnapshot({ ...dataRef.current, assets: unlinkLiquidTransfer(dataRef.current.assets, detailId, txid) }))
   }
 
   function deleteAsset(id: string) {
@@ -288,7 +298,9 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
               leaving={leaving}
               onBack={closeDetail}
               onEdit={() => setEditing(detail.asset)}
-              onShowPnl={() => setPnlId(detail.asset.id)}
+              lbtc={data.assets.find((a) => a.kind === 'lbtc')}
+              onLink={linkTransfer}
+              onUnlink={unlinkTransfer}
             />
           )}
 
@@ -327,7 +339,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                 </ul>
               )}
 
-              <Chart history={data.history} prices={data.prices} assets={data.assets} hidden={hidden} />
+              <Chart history={data.history} prices={data.prices} assets={data.assets} average={average} hidden={hidden} />
 
               <Breakdown vals={vals} hidden={hidden} />
 
@@ -412,20 +424,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
           onSave={saveAsset}
           onDelete={deleteAsset}
           onClose={() => setEditing(null)}
-        />
-      )}
-      {pnlId && data.assets.some((a) => a.id === pnlId) && (
-        <PnlSheet
-          asset={data.assets.find((a) => a.id === pnlId) as Asset}
-          history={data.history}
-          hidden={hidden}
-          onPrices={(txPrices) =>
-            onChange({ ...dataRef.current, assets: dataRef.current.assets.map((a) => (a.id === pnlId ? { ...a, txPrices } : a)) })
-          }
-          lbtc={data.assets.find((a) => a.kind === 'lbtc')}
-          onLink={linkTransfer}
-          onUnlink={unlinkTransfer}
-          onClose={() => setPnlId(null)}
         />
       )}
     </div>

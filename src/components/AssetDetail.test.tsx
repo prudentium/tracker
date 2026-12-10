@@ -33,31 +33,77 @@ const val: AssetValuation = {
   valueBrl: 1000,
   valueUsd: 200,
   sats: 1_000_000,
-  costUsd: 800,
-  pnlUsd: 200,
-  pnlPct: 0.25,
-  avgPriceUsd: 80_000,
-  pnlEstimated: true,
-  unpricedSats: 500,
   pendingSats: 0,
 }
 
-const render = (v: AssetValuation, hidden = false) =>
+const lbtc = {
+  id: 'l',
+  kind: 'lbtc' as const,
+  label: 'L-BTC',
+  quantity: 0.002,
+  avgPriceBrl: 0,
+}
+
+const render = (v: AssetValuation, hidden = false, extra: { lbtc?: typeof lbtc } = {}) =>
   renderToStaticMarkup(
-    <AssetDetail val={v} hasPrices hidden={hidden} onBack={() => {}} onEdit={() => {}} onShowPnl={() => {}} />,
+    <AssetDetail
+      val={v}
+      hasPrices
+      hidden={hidden}
+      onBack={() => {}}
+      onEdit={() => {}}
+      lbtc={extra.lbtc}
+      onLink={() => undefined}
+      onUnlink={() => {}}
+    />,
   )
 
 describe('AssetDetail', () => {
-  it('sem seção de L/P: valor, movimentos do cache, origem mascarada e o botão da folha', () => {
+  it('sem seção de L/P nem folha: valor, movimentos do cache, origem mascarada', () => {
     const html = render(val)
     expect(html).toContain('Entrada')
-    expect(html).toContain('Entradas e preços')
     expect(html).toContain('Editar ativo')
     expect(html).not.toContain('L/P')
+    expect(html).not.toContain('Entradas e preços')
     expect(html).not.toContain('estimado')
     expect(html).not.toContain('médio')
     expect(html).not.toContain('fora do L/P')
     expect(html).not.toContain(val.asset.source as string)
+  })
+
+  it('entrada com L-BTC vira botão para ligar; sem L-BTC, linha comum', () => {
+    const comLbtc = render(val, false, { lbtc })
+    // A linha da entrada é botão (abre o painel): dois aria-expanded na
+    // tela, o da linha e o do Revelar. Sem L-BTC, só o do Revelar.
+    expect(comLbtc).toContain('aria-expanded="false"')
+    expect((comLbtc.match(/aria-expanded/g) ?? []).length).toBe(2)
+    expect((render(val).match(/aria-expanded/g) ?? []).length).toBe(1)
+  })
+
+  it('entrada já ligada mostra "· do Liquid" na linha', () => {
+    const ligado: AssetValuation = {
+      ...val,
+      asset: {
+        ...val.asset,
+        liquidLinks: [{ txid: 'a', lbtcId: 'l', sats: 12_345, feeSats: 0, date: '2023-11-14' }],
+      },
+    }
+    expect(render(ligado, false, { lbtc })).toContain('· do Liquid')
+    expect(render(val, false, { lbtc })).not.toContain('· do Liquid')
+  })
+
+  it('aviso de cobertura só quando o histórico está incompleto', () => {
+    const parcial: AssetValuation = {
+      ...val,
+      coverage: { partial: true, reason: 'incompleto', known: 1, total: 60 },
+    }
+    expect(render(parcial)).toContain('Ainda faltam movimentos antigos — atualize para continuar.')
+    const completo: AssetValuation = {
+      ...val,
+      coverage: { partial: false, known: 1, total: 1 },
+    }
+    expect(render(completo)).not.toContain('Ainda faltam movimentos antigos')
+    expect(render(val)).not.toContain('Ainda faltam movimentos antigos')
   })
 
   it('modo oculto tira valores, percentual e a história inteira', () => {
@@ -70,10 +116,6 @@ describe('AssetDetail', () => {
     const manual: AssetValuation = {
       ...val,
       asset: { id: 'm', kind: 'lightning', label: 'Bolso', quantity: 0.001, avgPriceBrl: 0 },
-      costUsd: 0,
-      pnlUsd: 0,
-      pnlPct: NaN,
-      unpricedSats: 0,
     }
     const html = render(manual)
     expect(html).toContain('Bolso')
@@ -98,7 +140,6 @@ describe('AssetDetail', () => {
           { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true },
         ],
       },
-      unpricedSats: 0,
     }
     const html = render(lbtc)
     expect(html).toContain('2 compras registradas')
@@ -125,7 +166,6 @@ describe('AssetDetail', () => {
         avgPriceUsd: 90_000,
         purchases: [{ sats: 50_000, usdPerBtc: 90_000, real: false }],
       },
-      unpricedSats: 0,
     }
     const html = render(semData)
     expect(html).toContain('1 compra registrada')
@@ -145,7 +185,6 @@ describe('AssetDetail', () => {
         avgPriceUsd: 90_000,
         purchases: [{ date: '2026-12-10', sats: 50_000, depix: 350 }],
       },
-      unpricedSats: 0,
     }
     const html = render(semPreco)
     expect(html).toContain('1 compra registrada')

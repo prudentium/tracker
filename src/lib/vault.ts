@@ -270,9 +270,17 @@ function validLiquidLinks(x: unknown): Asset['liquidLinks'] {
     if (!isDay(l.date)) continue
     if (!Number.isInteger(l.sats) || !num(l.sats, 2.1e15) || l.sats <= 0) continue
     if (!Number.isInteger(l.feeSats) || !num(l.feeSats, 2.1e15) || l.feeSats < 0 || l.feeSats >= l.sats) continue
-    if (!num(l.usdPerBtc, 1e12) || (l.usdPerBtc as number) <= 0) continue
+    // Custo só em link antigo; quando vem, tem de ser positivo.
+    if (l.usdPerBtc !== undefined && (!num(l.usdPerBtc, 1e12) || (l.usdPerBtc as number) <= 0)) continue
     seen.add(l.txid)
-    out.push({ txid: l.txid, lbtcId: l.lbtcId, sats: l.sats, feeSats: l.feeSats, usdPerBtc: l.usdPerBtc as number, date: l.date })
+    out.push({
+      txid: l.txid,
+      lbtcId: l.lbtcId,
+      sats: l.sats,
+      feeSats: l.feeSats,
+      ...(l.usdPerBtc !== undefined ? { usdPerBtc: l.usdPerBtc as number } : {}),
+      date: l.date,
+    })
   }
   return out.length ? out : undefined
 }
