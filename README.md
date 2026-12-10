@@ -6,7 +6,7 @@ PWA em português, feito primeiro para o iPhone, para acompanhar uma carteira
 *sats-first* sem conta, sem servidor e sem entregar a carteira inteira a
 ninguém. Os dados vivem cifrados no aparelho, atrás de uma senha.
 
-No ar em [prudentium.github.io/tracker](https://prudentium.github.io/tracker/).
+No ar em [prudentium.github.io/vigia](https://prudentium.github.io/vigia/).
 
 ## O que é, e o que não é
 
@@ -62,7 +62,7 @@ em [VIGIA-002](docs/VIGIA-002-fronteiras.md).
 
 ## Usar no iPhone
 
-1. Abra [prudentium.github.io/tracker](https://prudentium.github.io/tracker/)
+1. Abra [prudentium.github.io/vigia](https://prudentium.github.io/vigia/)
    no Safari.
 2. Compartilhar → **Adicionar à Tela de Início**.
 3. Crie uma senha forte — a gerada pelo iOS é uma boa ideia — e adicione os
