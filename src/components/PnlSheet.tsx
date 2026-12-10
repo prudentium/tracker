@@ -15,7 +15,7 @@ interface Props {
 }
 
 /**
- * Entradas BTC e o preço de cada uma. O preço do dia é estimativa: a cadeia
+ * Entradas BTC e o preço de cada uma. O mercado na entrada é estimativa: a cadeia
  * sabe quando chegou, não quanto foi pago fora dela. Tocar numa entrada
  * deixa corrigir o preço pago; a correção fica só no cofre cifrado.
  */
@@ -71,7 +71,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
               <p className="text-muted">
                 {h(fmtSats(basis.unpricedSats))} sem preço, fora do L/P.
                 {history?.btcUsd.length
-                  ? ` A série de preços neste aparelho vai de ${new Date(`${history.btcUsd[0][0]}T12:00:00`).toLocaleDateString('pt-BR')} até hoje${history.btcUsd.length < 300 ? ', mais curta que o ano esperado: atualize os saldos para buscar a série ampla' : ''}.`
+                  ? ` A série de preços neste aparelho vai de ${new Date(`${history.btcUsd[0][0]}T12:00:00`).toLocaleDateString('pt-BR')} até ${new Date(`${history.btcUsd.at(-1)?.[0]}T12:00:00`).toLocaleDateString('pt-BR')}.`
                   : ' Ainda não há série de preços neste aparelho: atualize os saldos.'}{' '}
                 Entrada anterior à série precisa do preço à mão, tocando nela.
               </p>
@@ -117,7 +117,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
                       {r.priceUsd ? (
                         <>
                           {fmtUsd(r.priceUsd)}
-                          <span className="block text-xs text-muted">{r.corrected ? 'corrigido' : 'estimado'}</span>
+                          <span className="block text-xs text-muted">{r.corrected ? 'corrigido' : 'mercado'}</span>
                         </>
                       ) : (
                         <span className="text-loss">sem preço</span>
@@ -173,7 +173,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
             </p>
           )}
           <p className="text-xs leading-relaxed text-muted">
-            Estimado é o preço do dia em que as moedas chegaram, não o da compra. Saídas reduzem o
+            Mercado é o preço de mercado na entrada, não o da compra. Saídas reduzem o
             custo médio sem virar lucro realizado, porque a cadeia não sabe se foi venda ou
             transferência para outra carteira sua. Não é cálculo de imposto.
           </p>

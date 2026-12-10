@@ -29,7 +29,8 @@ No ar em [prudentium.github.io/vigia](https://prudentium.github.io/vigia/).
 
 - Patrimônio em dólar ou sats, alocação e equivalente em sats.
 - Lucro/prejuízo híbrido: o histórico on-chain vem sozinho, os preços das
-  entradas são estimados por uma série ampla e podem ser corrigidos à mão.
+  entradas são o mercado na entrada, de uma série completa, e podem ser
+  corrigidos à mão.
   Entrada sem preço fica marcada como tal — nenhum número é inventado.
 - Um gráfico só: o preço do Bitcoin com as entradas on-chain marcadas nele
   (saída ganha marca própria), da série e do histórico que já estavam no
@@ -52,9 +53,10 @@ as consultas invisíveis:
   endereços BTC consultados, e pode ligá-los entre si. O xpub em si nunca
   sai do aparelho: os endereços são derivados aqui.
 - Um **RPC público da Base** vê o IP e o endereço do USDC.
-- A **CoinGecko** recebe pedidos de preços em séries amplas, nunca uma
-  consulta por data de compra. O casamento com as suas entradas acontece no
-  aparelho.
+- O histórico de preço do BTC vem do **mempool.space** numa série genérica
+  completa; a **CoinGecko** recebe o preço de agora e o câmbio em séries
+  amplas. Nunca uma consulta por data de compra: o casamento com as suas
+  entradas acontece no aparelho.
 
 Nenhum servidor conhece a carteira inteira, mas quem observa a rede vê mais
 do que nada. A tela de Privacidade do app diz o mesmo, e as fronteiras estão
