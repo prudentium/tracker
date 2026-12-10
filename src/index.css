@@ -61,12 +61,20 @@ input[type='date'].field {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
+  /* Sem a aparência nativa, o Safari cola o valor no topo da caixa, alto
+   * e desalinhado do calendário ao lado. Flex centra a parte interna do
+   * campo na altura inteira, nos dois lugares que usam a data. */
+  display: flex;
+  align-items: center;
 }
 input[type='date'].field::-webkit-date-and-time-value {
   margin: 0;
   text-align: left;
 }
 input[type='date'].field::-webkit-datetime-edit {
+  display: flex;
+  align-items: center;
+  height: 100%;
   padding: 0;
 }
 
@@ -174,8 +182,8 @@ a:focus-visible {
 }
 
 /*
- * Casca do app. No PWA instalado do iOS (viewport-fit=cover +
- * black-translucent), 100dvh vem uma barra de estado mais curto que a tela
+ * Casca do app. No PWA instalado do iOS (viewport-fit=cover), 100dvh já
+ * veio uma barra de estado mais curto que a tela
  * e sobra uma faixa preta embaixo; 100vh é a tela inteira. Na aba do
  * navegador é o contrário, dvh é o visível. Por isso a troca só no
  * standalone.
@@ -193,7 +201,8 @@ a:focus-visible {
  * Vidro: a web não tem o material da Apple, isto é a aproximação honesta —
  * conteúdo rolando por baixo, desfoque com saturação, borda especular fina
  * e brilho interno no topo. Sem conteúdo embaixo não há blur para ver, por
- * isso cabeçalho e barra flutuam sobre a rolagem.
+ * isso a barra de abas flutua sobre a rolagem. O cabeçalho não: ver
+ * Dashboard.
  */
 .glass {
   background: rgb(28 28 30 / 0.52);
@@ -204,19 +213,6 @@ a:focus-visible {
     inset 0 1px 0 rgb(255 255 255 / 0.18),
     inset 0 -1px 0 rgb(255 255 255 / 0.05),
     0 12px 32px rgb(0 0 0 / 0.45);
-}
-/*
- * Cabeçalho rolado: véu escuro, sem desfoque. O vidro atrás do título
- * foi tentado de três jeitos (no elemento, em camada separada, camada só
- * quando ligada) e no iPhone o título e os ícones continuaram borrados
- * com conteúdo embaixo. Legibilidade ganha do material: véu quase opaco
- * e fio embaixo, como a barra do iOS com transparência reduzida. O vidro
- * continua nas abas e nas pílulas, onde a foto mostra tudo nítido.
- */
-.header-veil {
-  pointer-events: none;
-  background: rgb(0 0 0 / 0.9);
-  border-bottom: 1px solid rgb(255 255 255 / 0.08);
 }
 @media (prefers-reduced-transparency: reduce) {
   .glass {

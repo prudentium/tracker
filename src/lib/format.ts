@@ -23,9 +23,12 @@ export const fmtQty = (v: number, max = 8) => {
 
 export const signedUsd = (v: number) => (v > 0 ? '+' : '') + usd.format(v)
 
-/** L/P de linha de lista: sem centavos e percentual com uma casa. O total
- * no topo continua com centavos; na linha, centavo só roubava o nome. */
-export const signedUsdShort = (v: number) => (v > 0 ? '+' : '') + usdWhole.format(v)
+/** L/P de linha de lista, percentual com uma casa. Abaixo de US$ 100 vão
+ * os centavos: dólar inteiro fazia ganho pequeno ler como zero ao lado de
+ * uma porcentagem, e as linhas não fechavam com o total do topo. Daí para
+ * cima centavo é ruído e só rouba largura da quantidade. */
+export const signedUsdShort = (v: number) =>
+  (v > 0 ? '+' : '') + (Math.abs(v) < 100 ? usd.format(v) : usdWhole.format(v))
 export const fmtPctShort = (v: number) => (Number.isFinite(v) ? pctShort.format(v) : '—')
 
 /** Data local no formato YYYY-MM-DD. */

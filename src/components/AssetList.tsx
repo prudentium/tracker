@@ -19,7 +19,7 @@ interface Props {
  * O L/P divide a segunda linha com a quantidade, em vez de morar numa
  * coluna da direita: antes a coluna tinha a largura da frase mais larga
  * (o L/P com centavos) e era o nome que truncava — "BTC on-c…". Agora o
- * nome só disputa com o valor, o L/P da lista vem sem centavos e sem a
+ * nome só disputa com o valor, o L/P da lista vem curto (ver format) e sem a
  * setinha (a linha inteira é o toque, como nas listas de finanças do iOS).
  * Nome salvo nunca é encurtado nos dados; nome personalizado muito longo
  * continua truncando na tela, inteiro no formulário.

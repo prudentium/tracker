@@ -40,15 +40,10 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   // uma aba encontra o lugar onde ela estava, como no iOS.
   const scrollRef = useRef<HTMLElement>(null)
   const scrollTops = useRef<Record<string, number>>({})
-  // Véu do cabeçalho só com conteúdo embaixo dele (ver .header-veil): no
-  // topo de qualquer tela, transparente e nítido. A folga de 4px evita
-  // ligar e desligar no elástico do fim da rolagem.
-  const [scrolled, setScrolled] = useState(false)
   // Detalhe tem rolagem própria; a da Carteira fica onde estava ao voltar.
   const view = tab === 'carteira' && detailId ? `ativo-${detailId}` : tab === 'ajustes' && privacy ? 'privacidade' : tab
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollTops.current[view] ?? 0
-    setScrolled((scrollRef.current?.scrollTop ?? 0) > 4)
   }, [view])
 
   function selectTab(t: Tab) {
@@ -58,7 +53,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
       setDetailId(null)
       scrollTops.current[t] = 0
       scrollRef.current?.scrollTo({ top: 0 })
-      setScrolled(false)
       return
     }
     setTab(t)
@@ -168,13 +162,24 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
 
   return (
     // Casca de tela cheia (ver .app-shell: dvh no PWA do iOS sobra faixa
-    // preta). Cabeçalho e pílula flutuam em vidro sobre a rolagem, com a
-    // área segura de cada um; o conteúdo começa abaixo da Dynamic Island.
+    // preta). Só a pílula de abas flutua sobre a rolagem.
+    //
+    // Cabeçalho sólido e no fluxo, de propósito. Título e ícones ficaram
+    // borrados no iPhone através de três desenhos (vidro no elemento,
+    // camada separada só ao rolar, véu escuro sem desfoque) — inclusive
+    // no topo, onde o código anterior não punha camada, filtro, opacidade
+    // nem transform nenhum sobre ele, e arrastar a tela para baixo o
+    // deixava nítido. Isso livra o nosso CSS e aponta para fora dele: a
+    // camada absoluta sobre a rolagem, ou a faixa que o próprio iOS
+    // desfoca no topo com a barra de estado translúcida. Sem como provar
+    // qual das duas aqui, saem as duas: nada sobreposto à rolagem, nenhum
+    // estado de rolagem, e barra de estado preta opaca (index.html) —
+    // num app preto ela não muda a cara, só para de deixar o conteúdo
+    // passar por baixo da Dynamic Island. O preço: o progresso de
+    // atualização empurra o conteúdo enquanto dura, em vez de flutuar.
     <div className="app-shell relative flex flex-col overflow-hidden">
-      <header className="absolute inset-x-0 top-0 z-20 pt-[env(safe-area-inset-top)]">
-        {/* Véu escuro atrás do cabeçalho, sem desfoque (ver .header-veil). */}
-        {(scrolled || refreshing) && <div aria-hidden className="header-veil absolute inset-0" />}
-        <div className="relative z-10 mx-auto flex h-12 w-full max-w-xl items-center justify-between px-4">
+      <header className="shrink-0 border-b border-white/10 bg-background pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-12 w-full max-w-xl items-center justify-between px-4">
           <h1 className="text-[17px] font-semibold">{TABS.find((t) => t.id === tab)?.label}</h1>
           <nav className="flex items-center" aria-label="Ações">
             <IconButton label={hidden ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={toggleHidden}>
@@ -187,7 +192,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         </div>
         {refreshing && (
           // Progresso na casca, visível em qualquer aba, com o cancelar junto.
-          <div className="relative z-10 mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-4 pb-1">
+          <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-4 pb-1">
             <p className="text-xs text-muted" aria-live="polite">
               {progress
                 ? `Atualizando ${progress.current} de ${progress.total}: ${progress.label}${progress.scanned ? ` (${progress.scanned} endereços)` : ''}…`
@@ -208,9 +213,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         ref={scrollRef}
         onScroll={(e) => {
           scrollTops.current[view] = e.currentTarget.scrollTop
-          setScrolled(e.currentTarget.scrollTop > 4)
         }}
-        className="min-h-0 flex-1 overflow-y-auto pt-[calc(env(safe-area-inset-top)+3rem)]"
+        className="min-h-0 flex-1 overflow-y-auto"
       >
         <div
           role="tabpanel"
@@ -363,8 +367,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   )
 }
 // Ícone na cor do título, não cinza: traço fino cinza sobre preto lê como
-// fosco, ainda mais em captura comprimida. É contraste, não desfoque —
-// nenhum filtro toca o cabeçalho no topo (ver .header-veil).
+// fosco, ainda mais em captura comprimida.
 function IconButton({
   label,
   onClick,
