@@ -160,10 +160,22 @@ function validTxHistory(x: unknown): BtcHistoryCache | undefined {
   const int = (n: unknown, max: number): n is number => Number.isInteger(n) && num(n, max)
   const ref = (r: unknown): r is string => typeof r === 'string' && /^(endereco|\d*\/\d+)$/.test(r)
   const counts: BtcHistoryCache['counts'] = []
+  const txid = (t: unknown): t is string => typeof t === 'string' && /^[0-9a-f]{64}$/.test(t)
   for (const c of x.counts) {
     if (!isRecord(c) || !ref(c.ref) || !int(c.chain, 1e6) || !int(c.mempool, 1e6)) return undefined
-    counts.push({ ref: c.ref, chain: c.chain, mempool: c.mempool })
+    // Aditivos: cofre antigo não tem; presente e torto derruba o cache, como o resto.
+    if (c.chainSats !== undefined && !int(c.chainSats, 2.1e15)) return undefined
+    if (c.mempoolSats !== undefined && (!Number.isInteger(c.mempoolSats) || Math.abs(c.mempoolSats as number) > 2.1e15)) return undefined
+    if (c.complete !== undefined && typeof c.complete !== 'boolean') return undefined
+    if ((c.cursor !== undefined && !txid(c.cursor)) || (c.gap !== undefined && !txid(c.gap))) return undefined
+    counts.push({
+      ref: c.ref, chain: c.chain, mempool: c.mempool,
+      chainSats: c.chainSats as number | undefined, mempoolSats: c.mempoolSats as number | undefined,
+      complete: c.complete as boolean | undefined, cursor: c.cursor as string | undefined,
+      gap: c.gap as string | undefined,
+    })
   }
+  if (x.capped !== undefined && typeof x.capped !== 'boolean') return undefined
   if (new Set(counts.map((c) => c.ref)).size !== counts.length) return undefined
   const events: BtcHistoryCache['events'] = []
   for (const e of x.events) {
@@ -182,7 +194,7 @@ function validTxHistory(x: unknown): BtcHistoryCache | undefined {
     })
   }
   if (new Set(events.map((e) => e.txid)).size !== events.length) return undefined
-  return { source: x.source, script: x.script as BtcHistoryCache['script'], counts, events }
+  return { source: x.source, script: x.script as BtcHistoryCache['script'], counts, events, capped: x.capped as boolean | undefined }
 }
 
 /**

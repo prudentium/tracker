@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { HIDDEN, fmtSats, fmtUsd, parseNumber } from '../lib/format'
+import { historyCoverage, historyPartialText } from '../lib/btc'
 import { btcCostBasis, type PricedReceive } from '../lib/pl'
 import type { Asset, PriceHistory } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -24,6 +25,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
   const [opened, setOpened] = useState('')
   const [error, setError] = useState('')
   const basis = btcCostBasis(asset, history?.btcUsd, history?.usdcBrl)
+  const coverage = historyCoverage(asset.txHistory)
   const h = (s: string) => (hidden ? HIDDEN : s)
 
   function open(r: PricedReceive) {
@@ -71,12 +73,18 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
                 {history?.btcUsd.length
                   ? ` A série de preços neste aparelho vai de ${new Date(`${history.btcUsd[0][0]}T12:00:00`).toLocaleDateString('pt-BR')} até hoje${history.btcUsd.length < 300 ? ', mais curta que o ano esperado: atualize os saldos para buscar a série ampla' : ''}.`
                   : ' Ainda não há série de preços neste aparelho: atualize os saldos.'}{' '}
-                Entrada anterior à série precisa do preço à mão, tocando nela. A lista abaixo é
-                todo o histórico confirmado, não só o período com preço.
+                Entrada anterior à série precisa do preço à mão, tocando nela.
               </p>
             )}
-            {basis.incomplete && (
-              <p className="text-muted">O histórico parece incompleto, então trate o custo com cuidado.</p>
+            {coverage?.partial ? (
+              <p className="text-muted">
+                {historyPartialText(coverage.reason)} A lista abaixo é só o que já foi buscado;
+                atualize para continuar de onde parou.
+              </p>
+            ) : (
+              basis.incomplete && (
+                <p className="text-muted">O histórico parece incompleto, então trate o custo com cuidado.</p>
+              )
             )}
             {((asset.avgPriceUsd ?? 0) > 0 || asset.avgPriceBrl > 0) && (
               <p className="text-muted">
@@ -90,7 +98,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
             <p className="text-sm text-muted">Nenhuma entrada confirmada ainda.</p>
           ) : (
             <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl bg-surface-2">
-              {[...basis.receives].reverse().map((r) => (
+              {[...basis.receives].reverse().slice(0, 200).map((r) => (
                 <li key={r.event.txid} className="flex flex-col">
                   <button
                     type="button"
@@ -159,6 +167,11 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
             </ul>
           )}
 
+          {basis.receives.length > 200 && (
+            <p className="text-xs text-muted">
+              200 entradas mais recentes de {basis.receives.length.toLocaleString('pt-BR')}; a conta usa todas.
+            </p>
+          )}
           <p className="text-xs leading-relaxed text-muted">
             Estimado é o preço do dia em que as moedas chegaram, não o da compra. Saídas reduzem o
             custo médio sem virar lucro realizado, porque a cadeia não sabe se foi venda ou

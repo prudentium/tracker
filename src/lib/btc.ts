@@ -7,7 +7,7 @@ import { HDKey } from '@scure/bip32'
 import * as btc from '@scure/btc-signer'
 import { isAbortError, readJson, sleep, throwIfAborted, withTimeout } from './net'
 import { isInt, isRecord } from './validate'
-import type { BtcChainScan, BtcHistoryCache, BtcScanCache, BtcTxEvent, ScriptType } from './types'
+import type { BtcChainScan, BtcHistoryCache, BtcHistoryCount, BtcScanCache, BtcTxEvent, ScriptType } from './types'
 
 const ESPLORA = ['https://mempool.space/api', 'https://blockstream.info/api']
 /** Intervalo da varredura completa: para depois de 20 endereços seguidos sem uso. */
@@ -123,6 +123,8 @@ interface AddrStats {
   used: boolean
   chainTx: number
   mempoolTx: number
+  chainSats: number
+  mempoolSats: number
 }
 
 const MAX_ATTEMPTS = 6
@@ -146,7 +148,10 @@ async function esploraJson(path: string, maxBytes: number, signal?: AbortSignal,
     await sleep(1000 * 2 ** Math.floor(attempt / ESPLORA.length), signal)
     return esploraJson(path, maxBytes, signal, attempt + 1)
   }
-  if ((res.status === 429 || res.status >= 500) && attempt + 1 < MAX_ATTEMPTS) {
+  // 429 dito é para parar, não para insistir nem trocar de servidor: quem
+  // busca histórico guarda o parcial e retoma noutra atualização.
+  if (res.status === 429) throw new Error('Servidor BTC limitou as consultas. Tente de novo mais tarde.')
+  if (res.status >= 500 && attempt + 1 < MAX_ATTEMPTS) {
     await sleep(1000 * 2 ** Math.floor(attempt / ESPLORA.length), signal)
     return esploraJson(path, maxBytes, signal, attempt + 1)
   }
@@ -170,7 +175,7 @@ export function parseAddressStats(j: unknown): AddrStats {
   // O mempool sozinho pode ser negativo (gasto de saldo confirmado); o total, não.
   const sats = c.funded - c.spent + m.funded - m.spent
   if (sats < 0 || sats > MAX_SATS) throw new Error(BTC_INVALID)
-  return { balance: sats, used: c.count + m.count > 0, chainTx: c.count, mempoolTx: m.count }
+  return { balance: sats, used: c.count + m.count > 0, chainTx: c.count, mempoolTx: m.count, chainSats: c.funded - c.spent, mempoolSats: m.funded - m.spent }
 }
 
 async function fetchAddress(addr: string, signal?: AbortSignal): Promise<AddrStats> {
@@ -261,7 +266,7 @@ async function scanChain(
       sats += r.balance
       if (r.used) {
         used.push(indices[k])
-        usedAddresses.push({ ref: `${prefix.join('/')}/${indices[k]}`, address: addresses[k], chain: r.chainTx, mempool: r.mempoolTx })
+        usedAddresses.push({ ref: `${prefix.join('/')}/${indices[k]}`, address: addresses[k], chain: r.chainTx, mempool: r.mempoolTx, chainSats: r.chainSats, mempoolSats: r.mempoolSats })
       }
       unusedStreak = r.used ? 0 : unusedStreak + 1
     }
@@ -282,6 +287,8 @@ interface UsedAddress {
   address: string
   chain: number
   mempool: number
+  chainSats: number
+  mempoolSats: number
 }
 
 /** O pedaço da transação do Esplora que o histórico usa. */
@@ -357,8 +364,8 @@ export function classifyTx(tx: EsploraTx, wallet: Map<string, string>): BtcTxEve
 /**
  * Endereço sem mudança de contagem e sem nada no mempool não é consultado
  * de novo. Com mempool, sempre: RBF troca o txid sem mudar a contagem.
- * Varredura completa refaz tudo, o que também corrige um reorg raro de
- * mesma contagem.
+ * Forçar refaz tudo, o que também corrige um reorg raro de mesma contagem;
+ * a varredura completa semanal de endereços, sozinha, não rebusca histórico.
  */
 export function needsHistoryFetch(
   cached: { chain: number; mempool: number } | undefined,
@@ -373,18 +380,6 @@ export function needsHistoryFetch(
 export function chainPageCursor(txs: EsploraTx[]): string | undefined {
   const confirmed = txs.filter((t) => t.status.confirmed)
   return confirmed.length >= 25 ? confirmed.at(-1)?.txid : undefined
-}
-
-/**
- * Junta o cache com o que acabou de vir: movimento que toca um índice
- * reconsultado sai do cache (RBF e reorg somem) e volta, se ainda existir,
- * pela resposta nova. O resto fica como estava.
- */
-export function mergeTxEvents(cached: BtcTxEvent[], refetched: Set<string>, fresh: BtcTxEvent[]): BtcTxEvent[] {
-  const kept = cached.filter((e) => !e.refs.some((r) => refetched.has(r)))
-  const byTxid = new Map(kept.map((e) => [e.txid, e]))
-  for (const e of fresh) byTxid.set(e.txid, e)
-  return [...byTxid.values()].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.txid.localeCompare(b.txid))
 }
 
 /**
@@ -445,21 +440,243 @@ export function parseEsploraTxs(x: unknown): EsploraTx[] {
   return txs
 }
 
-async function fetchAddressTxs(addr: string, signal?: AbortSignal): Promise<EsploraTx[]> {
-  const byTxid = new Map<string, EsploraTx>()
-  let page = parseEsploraTxs(await esploraJson(`/address/${addr}/txs`, 16_000_000, signal))
-  for (const t of page) byTxid.set(t.txid, t)
-  // Teto de páginas: endereço com milhares de movimentos não trava o app.
-  for (let i = 0; i < 40; i++) {
-    const cursor = chainPageCursor(page)
-    if (!cursor) break
-    await sleep(BATCH_DELAY_MS, signal)
-    page = parseEsploraTxs(await esploraJson(`/address/${addr}/txs/chain/${cursor}`, 16_000_000, signal))
-    const before = byTxid.size
-    for (const t of page) byTxid.set(t.txid, t)
-    if (!page.length || byTxid.size === before) break
+/** Teto de eventos do cofre (o mesmo do validador). Bater nele é parcial dito. */
+export const MAX_HISTORY_EVENTS = 20_000
+
+const confirmedTouching = (events: Iterable<BtcTxEvent>, ref: string) =>
+  [...events].filter((e) => e.confirmed && e.refs.includes(ref))
+
+/**
+ * Endereço concluído? Campo novo manda; cofre antigo, sem campo, é derivado
+ * da contagem: eventos confirmados conhecidos cobrindo a contagem do servidor
+ * era o caso normal, e o truncado antigo (milhares no servidor, ~1.025 no
+ * cofre) aparece aqui como incompleto, sem apagar evento nem correção.
+ */
+const addressComplete = (c: BtcHistoryCount, known: number) => (c.complete ?? known >= c.chain) && !c.gap
+
+export interface HistoryCoverage {
+  partial: boolean
+  reason?: 'incompleto' | 'limite' | 'divergente'
+  /** Confirmados conhecidos, contados por endereço. */
+  known: number
+  /** Confirmados que o servidor diz existir, somados por endereço. */
+  total: number
+}
+
+/**
+ * O histórico guardado cobre o que o servidor diz? Contagem por endereço e,
+ * quando o saldo confirmado por endereço está guardado, soma líquida dos
+ * confirmados contra esse saldo. É isto que faz "parcial" nascer de fato
+ * conferido, não de flag otimista: truncado, cancelado, teto do cofre e
+ * servidor divergente caem todos aqui.
+ */
+export function historyCoverage(cache: BtcHistoryCache | undefined): HistoryCoverage | undefined {
+  if (!cache) return undefined
+  let known = 0
+  let total = 0
+  let incomplete = false
+  let missing = false
+  let extra = false
+  for (const c of cache.counts) {
+    const n = confirmedTouching(cache.events, c.ref).length
+    known += Math.min(n, c.chain)
+    total += c.chain
+    if (!addressComplete(c, n)) incomplete = true
+    if (n < c.chain) missing = true
+    if (n > c.chain) extra = true
   }
-  return [...byTxid.values()]
+  const confirmed = cache.events.filter((e) => e.confirmed)
+  const balanceMismatch =
+    cache.counts.length > 0 &&
+    cache.counts.every((c) => c.chainSats !== undefined) &&
+    confirmed.reduce((s, e) => s + e.netSats, 0) !== cache.counts.reduce((s, c) => s + (c.chainSats ?? 0), 0)
+  const orphan = cache.counts.length === 0 && confirmed.length > 0
+  const partial = !!cache.capped || incomplete || missing || extra || balanceMismatch || orphan
+  return {
+    partial,
+    reason: cache.capped ? 'limite' : incomplete || missing ? 'incompleto' : partial ? 'divergente' : undefined,
+    known,
+    total,
+  }
+}
+
+/** O motivo do parcial em uma frase curta, a mesma em detalhe e folha. */
+export function historyPartialText(reason: HistoryCoverage['reason']): string {
+  return reason === 'limite'
+    ? 'Histórico parcial: bateu no limite do cofre.'
+    : reason === 'divergente'
+      ? 'Histórico parcial: não bate com o saldo do servidor.'
+      : 'Histórico parcial: ainda falta buscar movimentos antigos.'
+}
+
+interface HistoryRun {
+  events: Map<string, BtcTxEvent>
+  counts: Map<string, BtcHistoryCount>
+  wallet: Map<string, string>
+  capped: boolean
+  requests: number
+  onProgress?: (known: number, total: number) => void
+}
+
+function historyProgress(run: HistoryRun) {
+  let known = 0
+  let total = 0
+  for (const c of run.counts.values()) {
+    known += Math.min(confirmedTouching(run.events.values(), c.ref).length, c.chain)
+    total += c.chain
+  }
+  run.onProgress?.(known, total)
+}
+
+async function historyPage(run: HistoryRun, path: string, signal?: AbortSignal): Promise<EsploraTx[]> {
+  // Uma consulta de cada vez, com respiro entre elas: endereço com milhares
+  // de transações são centenas de páginas, e martelar a mempool só ganha 429.
+  if (run.requests++ > 0) await sleep(BATCH_DELAY_MS, signal)
+  return parseEsploraTxs(await esploraJson(path, 16_000_000, signal))
+}
+
+/** Entra a página no cache. Falso só no teto do cofre, sem avançar cursor. */
+function applyTxs(run: HistoryRun, txs: EsploraTx[]): boolean {
+  for (const tx of txs) {
+    const event = classifyTx(tx, run.wallet)
+    if (!event) continue
+    if (event.refs.length > 1000 || (!run.events.has(event.txid) && run.events.size >= MAX_HISTORY_EVENTS)) {
+      run.capped = true
+      return false
+    }
+    run.events.set(event.txid, event)
+  }
+  historyProgress(run)
+  return true
+}
+
+type PageEnd = 'end' | 'known' | 'capped'
+
+/**
+ * Páginas cada vez mais velhas a partir de um txid, até o fim, até reencontrar
+ * o conhecido ou até o teto. O cursor pedido anda a cada página gravada:
+ * cancelar ou tomar limite no meio deixa o estado exatamente onde parou.
+ */
+async function olderPages(
+  run: HistoryRun,
+  u: UsedAddress,
+  state: BtcHistoryCount,
+  from: string,
+  track: 'cursor' | 'gap',
+  known: Set<string> | undefined,
+  seen: Set<string> | undefined,
+  signal?: AbortSignal,
+): Promise<PageEnd> {
+  let cursor = from
+  for (;;) {
+    const page = await historyPage(run, `/address/${u.address}/txs/chain/${cursor}`, signal)
+    const confirmed = page.filter((t) => t.status.confirmed)
+    if (!confirmed.length) return 'end'
+    for (const t of confirmed) seen?.add(t.txid)
+    if (!applyTxs(run, page)) return 'capped'
+    const last = confirmed.at(-1)?.txid as string
+    state[track] = last
+    if (known && confirmed.some((t) => known.has(t.txid))) return 'known'
+    if (confirmed.length < 25 || last === cursor) return 'end'
+    cursor = last
+  }
+}
+
+function dropUnconfirmed(run: HistoryRun, ref: string) {
+  for (const e of [...run.events.values()]) {
+    if (!e.confirmed && e.refs.includes(ref)) run.events.delete(e.txid)
+  }
+}
+
+/**
+ * O endereço inteiro, do mais novo ao fim. Só no fim é que confirmado velho
+ * que não apareceu sai do cache (reorg): cancelar ou falhar no meio mantém o
+ * cache bom e o cursor onde parou, e a próxima atualização retoma daí.
+ */
+async function fullAddress(run: HistoryRun, u: UsedAddress, state: BtcHistoryCount, signal?: AbortSignal) {
+  state.complete = false
+  state.gap = undefined
+  const page = await historyPage(run, `/address/${u.address}/txs`, signal)
+  dropUnconfirmed(run, u.ref)
+  const confirmed = page.filter((t) => t.status.confirmed)
+  const seen = new Set(confirmed.map((t) => t.txid))
+  if (!applyTxs(run, page)) return
+  let end: PageEnd = 'end'
+  if (confirmed.length >= 25) {
+    state.cursor = confirmed.at(-1)?.txid
+    end = await olderPages(run, u, state, state.cursor as string, 'cursor', undefined, seen, signal)
+  }
+  if (end === 'capped') return
+  for (const e of confirmedTouching(run.events.values(), u.ref)) {
+    if (!seen.has(e.txid)) run.events.delete(e.txid)
+  }
+  state.cursor = undefined
+  state.complete = true
+}
+
+/**
+ * Um endereço: concluído e sem mudança custa zero consultas; com mudança, só
+ * páginas novas até reencontrar o conhecido; incompleto retoma do cursor (e
+ * da lacuna, se uma busca de páginas novas parou no meio). Forçado, ou sem
+ * cache aproveitável, busca inteiro. Contagem que não bate no fim ganha uma
+ * busca inteira de conserto, uma vez: servidor divergente depois disso fica
+ * parcial dito, sem laço de rebusca a cada atualização.
+ */
+async function syncAddress(run: HistoryRun, u: UsedAddress, force: boolean, signal?: AbortSignal) {
+  const state = run.counts.get(u.ref) as BtcHistoryCount
+  const prev = { ...state }
+  const knownBefore = new Set(confirmedTouching(run.events.values(), u.ref).map((e) => e.txid))
+  const completeBefore = addressComplete(prev, knownBefore.size)
+  const changed = prev.chain !== u.chain || prev.mempool !== u.mempool
+  Object.assign(state, { chain: u.chain, mempool: u.mempool, chainSats: u.chainSats, mempoolSats: u.mempoolSats })
+  if (u.mempool === 0) dropUnconfirmed(run, u.ref)
+  if (!force && completeBefore && !needsHistoryFetch(prev, u.chain, u.mempool, false)) {
+    state.complete = true
+    return
+  }
+  // Cofre antigo truncado: o cursor é o confirmado mais velho já guardado.
+  if (!state.cursor && !completeBefore && knownBefore.size) {
+    state.cursor = confirmedTouching(run.events.values(), u.ref)
+      .sort((a, b) => (a.blockHeight ?? Infinity) - (b.blockHeight ?? Infinity) || (a.time ?? 0) - (b.time ?? 0))[0]?.txid
+  }
+  if (force || knownBefore.size === 0 || (!completeBefore && !state.cursor && !state.gap)) {
+    await fullAddress(run, u, state, signal)
+    return
+  }
+
+  state.complete = false
+  if (changed || u.mempool > 0) {
+    const page = await historyPage(run, `/address/${u.address}/txs`, signal)
+    dropUnconfirmed(run, u.ref)
+    const confirmed = page.filter((t) => t.status.confirmed)
+    if (!applyTxs(run, page)) return
+    if (confirmed.length < 25) {
+      state.cursor = undefined
+      state.gap = undefined
+    } else if (!confirmed.some((t) => knownBefore.has(t.txid))) {
+      state.gap = confirmed.at(-1)?.txid
+      const end = await olderPages(run, u, state, state.gap as string, 'gap', knownBefore, undefined, signal)
+      if (end === 'capped') return
+      state.gap = undefined
+      if (end === 'end') state.cursor = undefined
+    }
+  }
+  if (state.gap) {
+    const known = new Set(confirmedTouching(run.events.values(), u.ref).map((e) => e.txid))
+    const end = await olderPages(run, u, state, state.gap, 'gap', known, undefined, signal)
+    if (end === 'capped') return
+    state.gap = undefined
+    if (end === 'end') state.cursor = undefined
+  }
+  if (state.cursor) {
+    const end = await olderPages(run, u, state, state.cursor, 'cursor', undefined, undefined, signal)
+    if (end === 'capped') return
+    state.cursor = undefined
+  }
+  state.complete = true
+  if (confirmedTouching(run.events.values(), u.ref).length !== u.chain) {
+    await fullAddress(run, u, state, signal)
+  }
 }
 
 /** O histórico só vale para a origem e o tipo que o geraram. */
@@ -471,57 +688,61 @@ export function usableHistory(
   return cache && cache.source === source.trim() && cache.script === script ? cache : undefined
 }
 
+/**
+ * Histórico é o melhor esforço, mas o progresso é de verdade: falha, limite
+ * do servidor, teto do cofre e até o cancelar devolvem o que já entrou, com
+ * cursor e lacuna onde pararam, para a próxima atualização retomar em vez de
+ * começar do zero. Cache bom nunca é apagado por falha; o erro volta junto
+ * para a tela dizer, em vez de cache velho passar por novo.
+ */
 async function updateHistory(
   used: UsedAddress[],
   cached: BtcHistoryCache | undefined,
-  full: boolean,
+  force: boolean,
   source: string,
   script: Exclude<ScriptType, 'auto'> | undefined,
   signal?: AbortSignal,
-): Promise<BtcHistoryCache> {
-  const counts = new Map((cached?.counts ?? []).map((c) => [c.ref, c]))
-  const changed = used.filter((u) => needsHistoryFetch(counts.get(u.ref), u.chain, u.mempool, full))
-  const wallet = new Map(used.map((u) => [u.address.toLowerCase(), u.ref]))
-  const fresh = new Map<string, BtcTxEvent>()
-  for (let i = 0; i < changed.length; i += CONCURRENCY) {
-    throwIfAborted(signal)
-    const batch = changed.slice(i, i + CONCURRENCY)
-    const lists = await Promise.all(batch.map((u) => fetchAddressTxs(u.address, signal)))
-    for (const tx of lists.flat()) {
-      const event = classifyTx(tx, wallet)
-      if (event) fresh.set(event.txid, event)
-    }
-    if (i + CONCURRENCY < changed.length) await sleep(BATCH_DELAY_MS, signal)
+  onProgress?: (known: number, total: number) => void,
+): Promise<{ history: BtcHistoryCache; error?: string }> {
+  const run: HistoryRun = {
+    events: new Map((used.length ? (cached?.events ?? []) : []).map((e) => [e.txid, e])),
+    // Endereço que a rodada não alcançar (cancelamento) fica com o estado
+    // antigo inteiro; novo nasce incompleto, com as contagens de agora.
+    counts: new Map(
+      used.map((u) => [
+        u.ref,
+        { ...(cached?.counts.find((c) => c.ref === u.ref) ?? { ref: u.ref, chain: u.chain, mempool: u.mempool, complete: false }) },
+      ]),
+    ),
+    wallet: new Map(used.map((u) => [u.address.toLowerCase(), u.ref])),
+    capped: false,
+    requests: 0,
+    onProgress,
   }
-  const events = mergeTxEvents(cached?.events ?? [], new Set(changed.map((u) => u.ref)), [...fresh.values()])
-  if (events.length > 20_000 || events.some((e) => e.refs.length > 1000)) throw new Error('Histórico grande demais para o cofre')
-  return {
-    source: source.trim(),
-    script,
-    counts: used.map(({ ref, chain, mempool }) => ({ ref, chain, mempool })),
-    events,
-  }
-}
-
-/**
- * Histórico é o melhor esforço: servidor fora do ar ou resposta quebrada
- * mantém o cache anterior e não derruba o saldo que acabou de vir, mas o
- * erro volta junto para a tela dizer, em vez de cache velho passar por novo.
- * Cancelar, não: cancela tudo.
- */
-async function historyOrCached(
-  used: UsedAddress[],
-  cached: BtcHistoryCache | undefined,
-  full: boolean,
-  source: string,
-  script: Exclude<ScriptType, 'auto'> | undefined,
-  signal?: AbortSignal,
-): Promise<{ history?: BtcHistoryCache; error?: string }> {
+  let error: string | undefined
   try {
-    return { history: await updateHistory(used, cached, full, source, script, signal) }
+    for (const u of used) {
+      await syncAddress(run, u, force, signal)
+      if (run.capped) break
+    }
   } catch (e) {
-    if (isAbortError(e) || signal?.aborted) throw new DOMException('Cancelado', 'AbortError')
-    return { history: cached, error: e instanceof Error ? e.message : 'Falha ao buscar o histórico' }
+    // Cancelar não é erro do ativo: o parcial fica e a tela já sabe que parou.
+    if (!isAbortError(e) && !signal?.aborted) error = e instanceof Error ? e.message : 'Falha ao buscar o histórico'
+  }
+  if (run.capped) {
+    error = `Histórico grande demais para o cofre (${MAX_HISTORY_EVENTS.toLocaleString('pt-BR')} movimentos). O que coube ficou, marcado parcial.`
+  }
+  return {
+    history: {
+      source: source.trim(),
+      script,
+      counts: used.map((u) => run.counts.get(u.ref) as BtcHistoryCount),
+      events: [...run.events.values()].sort(
+        (a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.txid.localeCompare(b.txid),
+      ),
+      capped: run.capped || undefined,
+    },
+    error,
   }
 }
 
@@ -532,6 +753,8 @@ export interface BtcFetchOptions {
   signal?: AbortSignal
   /** Endereços consultados até aqui, para a tela mostrar progresso. */
   onProgress?: (scanned: number) => void
+  /** Confirmados conhecidos de quantos o servidor diz, durante o histórico. */
+  onHistoryProgress?: (known: number, total: number) => void
   now?: number
 }
 
@@ -550,9 +773,9 @@ export async function fetchBtcBalance(input: string, scriptType?: ScriptType, op
   if (spec.type === 'address') {
     const r = await fetchAddress(spec.address, options.signal)
     options.onProgress?.(1)
-    const used = r.used ? [{ ref: 'endereco', address: spec.address, chain: r.chainTx, mempool: r.mempoolTx }] : []
-    const history = await historyOrCached(
-      used, usableHistory(options.history, input, undefined), !!options.forceFullScan, input, undefined, options.signal,
+    const used = r.used ? [{ ref: 'endereco', address: spec.address, chain: r.chainTx, mempool: r.mempoolTx, chainSats: r.chainSats, mempoolSats: r.mempoolSats }] : []
+    const history = await updateHistory(
+      used, usableHistory(options.history, input, undefined), !!options.forceFullScan, input, undefined, options.signal, options.onHistoryProgress,
     )
     return { btc: r.balance / 1e8, addressCount: 1, scanCache: undefined, txHistory: history.history, historyError: history.error }
   }
@@ -579,8 +802,9 @@ export async function fetchBtcBalance(input: string, scriptType?: ScriptType, op
     chains,
     fullScanAt: full || !cached ? new Date(now).toISOString() : cached.fullScanAt,
   }
-  const history = await historyOrCached(
-    usedAddresses, usableHistory(options.history, input, spec.script), full, input, spec.script, options.signal,
+  // Semanal completa é dos endereços; histórico só refaz inteiro se forçado.
+  const history = await updateHistory(
+    usedAddresses, usableHistory(options.history, input, spec.script), !!options.forceFullScan, input, spec.script, options.signal, options.onHistoryProgress,
   )
   if (sats > MAX_SATS) throw new Error(BTC_INVALID)
   return { btc: sats / 1e8, addressCount: count, scanCache, txHistory: history.history, historyError: history.error }

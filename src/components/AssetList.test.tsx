@@ -15,6 +15,7 @@ const val: AssetValuation = {
   avgPriceUsd: 1,
   pnlEstimated: true,
   unpricedSats: 0,
+  pendingSats: 0,
 }
 
 describe('AssetList', () => {

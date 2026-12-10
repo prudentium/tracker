@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
 import { HIDDEN, fmtBrl, fmtPct, fmtQty, fmtSats, fmtUsd, relativeTime, signedUsd } from '../lib/format'
+import { historyPartialText } from '../lib/btc'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { BtcTxEvent } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -97,6 +98,12 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
             {h(quantity)}
           </p>
         </div>
+        {!hidden && val.pendingSats !== 0 && (
+          <p className="tabular text-sm text-muted">
+            {val.pendingSats > 0 ? '+' : ''}
+            {fmtSats(val.pendingSats)} pendente, sem confirmação.
+          </p>
+        )}
         {asset.error && (
           <p role="alert" className="text-sm text-loss">
             Última atualização falhou. O saldo mostrado é o anterior.
@@ -138,6 +145,9 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                   ? 'Ainda sem entradas com preço. Atualize os saldos.'
                   : 'Sem custo conhecido. O preço médio fica em Editar.'}
             </p>
+          )}
+          {!hidden && val.coverage?.partial && (
+            <p className="text-sm text-muted">{historyPartialText(val.coverage.reason)}</p>
           )}
           {asset.kind === 'btc-onchain' && (
             <button
