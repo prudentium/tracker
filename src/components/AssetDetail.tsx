@@ -190,6 +190,7 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                         {e.confirmed && e.time
                           ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
                           : 'sem confirmação'}
+                        {(asset.liquidLinks ?? []).some((l) => l.txid === e.txid) && ' · do Liquid'}
                       </span>
                     </span>
                     <span className="tabular shrink-0 text-[15px] whitespace-nowrap">

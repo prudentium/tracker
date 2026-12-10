@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { HIDDEN, fmtSats, fmtUsd, parseNumber } from '../lib/format'
 import { historyCoverage, historyPartialText } from '../lib/btc'
+import { carriedCostUsdPerBtc, looksLikeLiquidTransfer } from '../lib/liquid'
 import { btcCostBasis, type PricedReceive } from '../lib/pl'
 import type { Asset, PriceHistory } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -11,28 +12,41 @@ interface Props {
   history?: PriceHistory
   hidden: boolean
   onPrices: (txPrices: Asset['txPrices']) => void
+  /** L-BTC de onde a transferência pode ter saído; sem ele, não há o que ligar. */
+  lbtc?: Asset
+  /** Marca a entrada como vinda do Liquid; devolve o erro, se recusar. */
+  onLink?: (txid: string, sentSats: number) => string | undefined
+  onUnlink?: (txid: string) => void
   onClose: () => void
 }
 
 /**
  * Entradas BTC e o preço de cada uma. O mercado na entrada é estimativa: a cadeia
  * sabe quando chegou, não quanto foi pago fora dela. Tocar numa entrada
- * deixa corrigir o preço pago; a correção fica só no cofre cifrado.
+ * deixa corrigir o preço pago; a correção fica só no cofre cifrado. E
+ * deixa marcar a entrada como vinda do Liquid: o L-BTC baixa, o custo
+ * das compras é carregado, e a diferença fica como taxa.
  */
-export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: Props) {
+export default function PnlSheet({ asset, history, hidden, onPrices, lbtc, onLink, onUnlink, onClose }: Props) {
   const [editing, setEditing] = useState<string | null>(null)
   const [value, setValue] = useState('')
   const [opened, setOpened] = useState('')
   const [error, setError] = useState('')
+  const [sent, setSent] = useState('')
+  const [linkError, setLinkError] = useState('')
   const basis = btcCostBasis(asset, history?.btcUsd, history?.usdcBrl)
   const coverage = historyCoverage(asset.txHistory)
   const h = (s: string) => (hidden ? HIDDEN : s)
+  const linkOf = (txid: string) => (asset.liquidLinks ?? []).find((l) => l.txid === txid)
+  const carried = lbtc ? carriedCostUsdPerBtc(lbtc) : undefined
 
   function open(r: PricedReceive) {
     setEditing(editing === r.event.txid ? null : r.event.txid)
     setValue(r.priceUsd ? String(Math.round(r.priceUsd)) : '')
     setOpened(r.priceUsd ? String(Math.round(r.priceUsd)) : '')
     setError('')
+    setSent(String(r.event.netSats))
+    setLinkError('')
   }
 
   function save(txid: string) {
@@ -48,6 +62,16 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
     const rest = (asset.txPrices ?? []).filter((c) => c.txid !== txid)
     onPrices(rest.length ? rest : undefined)
     setEditing(null)
+  }
+
+  function link(r: PricedReceive) {
+    if (!onLink) return
+    const sats = Math.round(parseNumber(sent))
+    if (!Number.isFinite(sats) || sats <= 0) return setLinkError('Sats que saíram inválidos')
+    const err = onLink(r.event.txid, sats)
+    if (err) return setLinkError(err)
+    setEditing(null)
+    setLinkError('')
   }
 
   return (
@@ -117,7 +141,9 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
                       {r.priceUsd ? (
                         <>
                           {fmtUsd(r.priceUsd)}
-                          <span className="block text-xs text-muted">{r.corrected ? 'corrigido' : 'mercado'}</span>
+                          <span className="block text-xs text-muted">
+                            {r.corrected ? 'corrigido' : r.linked ? 'do Liquid' : 'mercado'}
+                          </span>
                         </>
                       ) : (
                         <span className="text-loss">sem preço</span>
@@ -126,6 +152,80 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
                   </button>
                   {editing === r.event.txid && (
                     <div className="flex flex-col gap-2 px-4 pb-4">
+                      {(() => {
+                        const linked = linkOf(r.event.txid)
+                        if (!lbtc || !onLink || !onUnlink) return null
+                        if (linked) {
+                          return (
+                            <div className="flex flex-col gap-2 rounded-xl bg-surface p-3">
+                              <p className="text-sm">
+                                Do Liquid · {fmtSats(linked.sats)} enviados · taxa {fmtSats(linked.feeSats)} · custo{' '}
+                                {fmtUsd(linked.usdPerBtc)} por BTC.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUnlink(r.event.txid)
+                                  setEditing(null)
+                                }}
+                                className="h-11 rounded-xl border border-border text-sm"
+                              >
+                                Desfazer marcação
+                              </button>
+                            </div>
+                          )
+                        }
+                        const lbtcSats = Math.round(lbtc.quantity * 1e8)
+                        const sentSats = Math.round(parseNumber(sent))
+                        const feeSats = Number.isFinite(sentSats) ? sentSats - r.event.netSats : NaN
+                        return (
+                          <div className="flex flex-col gap-2 rounded-xl bg-surface p-3">
+                            {looksLikeLiquidTransfer(r.event.netSats, lbtcSats) && (
+                              <p className="text-sm">
+                                Valor parecido com o seu L-BTC ({fmtSats(lbtcSats)}). Se veio de lá, marque: o
+                                L-BTC baixa e o patrimônio para de contar duas vezes.
+                              </p>
+                            )}
+                            {carried === undefined ? (
+                              <p className="text-sm text-muted">
+                                O L-BTC não tem custo conhecido para carregar — registre compras ou informe o
+                                médio em Editar.
+                              </p>
+                            ) : (
+                              <>
+                                <label className="flex flex-col gap-1.5">
+                                  <span className="text-sm text-muted">Sats que saíram do Liquid</span>
+                                  <input
+                                    autoComplete="off"
+                                    inputMode="decimal"
+                                    value={sent}
+                                    onChange={(e) => setSent(e.target.value)}
+                                    placeholder={String(r.event.netSats)}
+                                    className="field w-full bg-background"
+                                  />
+                                  <span className="text-xs leading-relaxed text-muted">
+                                    {Number.isFinite(feeSats) && feeSats >= 0
+                                      ? `Taxa: ${fmtSats(feeSats)} · custo carregado: ${fmtUsd(carried)} por BTC.`
+                                      : 'Saiu menos do que chegou — confira o valor.'}
+                                  </span>
+                                </label>
+                                {linkError && (
+                                  <p role="alert" className="text-sm text-loss">
+                                    {linkError}
+                                  </p>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => link(r)}
+                                  className="h-11 rounded-xl bg-primary text-sm font-medium text-primary-foreground"
+                                >
+                                  Marcar como vinda do Liquid
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )
+                      })()}
                       <label className="flex flex-col gap-1.5">
                         <span className="text-sm text-muted">Preço pago por BTC (US$)</span>
                         <input
@@ -143,7 +243,7 @@ export default function PnlSheet({ asset, history, hidden, onPrices, onClose }: 
                         </p>
                       )}
                       <div className="flex gap-3">
-                        {r.corrected && (
+                        {r.corrected && !r.linked && (
                           <button
                             type="button"
                             onClick={() => revert(r.event.txid)}

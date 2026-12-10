@@ -24,6 +24,8 @@ export interface PricedReceive {
   priceUsd?: number
   /** Veio da correção manual, não do mercado na entrada. */
   corrected: boolean
+  /** Veio do Liquid: custo carregado das compras, não mercado na entrada. */
+  linked: boolean
 }
 
 export interface CostBasis {
@@ -112,6 +114,9 @@ export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdc
   if (!events.length) return undefined
 
   const corrections = new Map((asset.txPrices ?? []).map((c) => [c.txid, c]))
+  // Entrada marcada como vinda do Liquid carrega o custo das compras, não
+  // o preço do dia da transferência. A correção manual continua vencendo.
+  const links = new Map((asset.liquidLinks ?? []).map((l) => [l.txid, l]))
   const receives: PricedReceive[] = []
   let pricedSats = 0
   let unpricedSats = 0
@@ -144,11 +149,15 @@ export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdc
       const fx = priceOn(usdcBrl, date)
       const corrected = c?.usd ?? (c?.brl && fx ? c.brl / fx : undefined)
       // Correção que não converte não é substituída por estimativa em silêncio.
-      // Sem correção: o ponto da hora casado na busca completa; entrada que
+      // Sem correção: o custo carregado do Liquid, se a entrada foi marcada;
+      // senão o ponto da hora casado na busca completa, e a entrada que
       // chegou depois dela usa a diária guardada até a próxima busca.
+      const link = links.get(event.txid)
       const daily = btcPriceOn(btcUsd, date, date)
-      const priceUsd = corrected ?? (c ? undefined : (event.marketUsd ?? ('error' in daily ? undefined : daily.usd)))
-      receives.push({ event, date, priceUsd, corrected: corrected !== undefined })
+      // Correção manual existe mas não converte: fica sem preço, e nem o
+      // custo ligado nem o mercado entram por cima em silêncio.
+      const priceUsd = corrected ?? (c ? undefined : (link?.usdPerBtc ?? (event.marketUsd ?? ('error' in daily ? undefined : daily.usd))))
+      receives.push({ event, date, priceUsd, corrected: corrected !== undefined, linked: link !== undefined && corrected === undefined && !c })
       if (priceUsd) {
         pricedSats += event.netSats
         costUsd += (event.netSats / 1e8) * priceUsd
@@ -168,7 +177,8 @@ export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdc
     unpricedSats,
     costUsd,
     receives,
-    estimated: receives.some((r) => r.priceUsd && !r.corrected),
+    // Custo ligado do Liquid é real, não estimativa de mercado.
+    estimated: receives.some((r) => r.priceUsd && !r.corrected && !r.linked),
     incomplete,
   }
 }

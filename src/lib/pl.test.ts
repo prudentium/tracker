@@ -100,6 +100,30 @@ describe('pl: custo médio', () => {
   it('sem histórico não há custo inventado', () => {
     expect(btcCostBasis(asset([]), series)).toBeUndefined()
   })
+
+  it('entrada do Liquid carrega o custo das compras, sem estimativa', () => {
+    // Entrada de 0,1 BTC: mercado do dia seria US$ 300 mil; o custo
+    // carregado do Liquid é US$ 90 mil — é ele que entra na conta.
+    const a = asset([ev(1, 'receive', 10_000_000, '2026-01-10')], {
+      liquidLinks: [{ txid: txid(1), lbtcId: 'l', sats: 10_100_000, feeSats: 100_000, usdPerBtc: 90_000, date: '2026-01-10' }],
+    })
+    const b = btcCostBasis(a, series)
+    expect(b?.costUsd).toBe(9_000)
+    expect(b?.estimated).toBe(false)
+    expect(b?.receives[0].linked).toBe(true)
+    expect(b?.receives[0].priceUsd).toBe(90_000)
+  })
+
+  it('correção manual vence até o custo ligado', () => {
+    const a = asset([ev(1, 'receive', 10_000_000, '2026-01-10')], {
+      liquidLinks: [{ txid: txid(1), lbtcId: 'l', sats: 10_100_000, feeSats: 100_000, usdPerBtc: 90_000, date: '2026-01-10' }],
+      txPrices: [{ txid: txid(1), usd: 100_000 }],
+    })
+    const b = btcCostBasis(a, series)
+    expect(b?.costUsd).toBe(10_000)
+    expect(b?.receives[0].corrected).toBe(true)
+    expect(b?.receives[0].linked).toBe(false)
+  })
 })
 
 describe('pl: na carteira', () => {

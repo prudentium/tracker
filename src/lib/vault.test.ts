@@ -88,6 +88,35 @@ describe('normalize', () => {
     expect(normalize(vault({ assets: [{ ...asset, purchases: [compra] }] })).assets[0].purchases).toBeUndefined()
   })
 
+  it('transferências ligadas são aditivas: antigo abre, torta cai uma a uma', () => {
+    const txid = 'a'.repeat(64)
+    const link = { txid, lbtcId: 'l1', sats: 101_000, feeSats: 1_000, usdPerBtc: 90_000, date: '2026-12-10' }
+    const onchain = { ...asset, kind: 'btc-onchain', source: 'x' }
+    expect(normalize(vault({ assets: [onchain] })).assets[0].liquidLinks).toBeUndefined()
+    expect(normalize(vault({ assets: [{ ...onchain, liquidLinks: [link] }] })).assets[0].liquidLinks).toEqual([link])
+    // Taxa maior ou igual ao que saiu não é taxa; txid repetido e data torta caem.
+    const d = normalize(
+      vault({
+        assets: [
+          {
+            ...onchain,
+            liquidLinks: [
+              link,
+              { ...link, txid: 'b'.repeat(64), feeSats: 101_000 },
+              { ...link },
+              { ...link, txid: 'c'.repeat(64), date: 'ontem' },
+              { ...link, txid: 'd'.repeat(64), usdPerBtc: 0 },
+            ],
+          },
+        ],
+      }),
+    )
+    expect(d.assets[0].liquidLinks).toEqual([link])
+    // Link em ativo que não é on-chain não entra.
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0 }
+    expect(normalize(vault({ assets: [{ ...lbtc, liquidLinks: [link] }] })).assets[0].liquidLinks).toBeUndefined()
+  })
+
   it('rejeita ativo inválido', () => {
     for (const bad of [
       { ...asset, kind: 'doge' },

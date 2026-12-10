@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
-import { debitDepix } from '../lib/liquid'
+import { debitDepix, linkLiquidTransfer, unlinkLiquidTransfer } from '../lib/liquid'
 import { breakdown, KIND_INFO, onchainAverage, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
@@ -163,6 +163,24 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     // forem de hoje, o registro do dia acompanha, sem trabalho a mais.
     onChange(KIND_INFO[asset.kind].auto ? next : recordTodaySnapshot(next))
     setEditing(null)
+  }
+
+  /**
+   * Marcar uma entrada como vinda do Liquid baixa o L-BTC e carrega o
+   * custo, tudo num só salvar: o patrimônio nunca conta os mesmos sats
+   * duas vezes depois de marcada. Devolve o erro quando recusa.
+   */
+  function linkTransfer(txid: string, sentSats: number): string | undefined {
+    if (!pnlId) return 'Ativo não encontrado'
+    const r = linkLiquidTransfer(dataRef.current.assets, pnlId, txid, sentSats)
+    if ('error' in r) return r.error
+    onChange(recordTodaySnapshot({ ...dataRef.current, assets: r.assets }))
+    return undefined
+  }
+
+  function unlinkTransfer(txid: string) {
+    if (!pnlId) return
+    onChange(recordTodaySnapshot({ ...dataRef.current, assets: unlinkLiquidTransfer(dataRef.current.assets, pnlId, txid) }))
   }
 
   function deleteAsset(id: string) {
@@ -382,6 +400,9 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
           onPrices={(txPrices) =>
             onChange({ ...dataRef.current, assets: dataRef.current.assets.map((a) => (a.id === pnlId ? { ...a, txPrices } : a)) })
           }
+          lbtc={data.assets.find((a) => a.kind === 'lbtc')}
+          onLink={linkTransfer}
+          onUnlink={unlinkTransfer}
           onClose={() => setPnlId(null)}
         />
       )}
