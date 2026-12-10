@@ -133,6 +133,27 @@ describe('AssetDetail', () => {
     expect(html).not.toContain('última em')
   })
 
+  it('L-BTC: compra sem preço guardado não afirma origem de custo', () => {
+    const semPreco: AssetValuation = {
+      ...val,
+      asset: {
+        id: 'l',
+        kind: 'lbtc',
+        label: 'L-BTC',
+        quantity: 0.01,
+        avgPriceBrl: 0,
+        avgPriceUsd: 90_000,
+        purchases: [{ date: '2026-12-10', sats: 50_000, depix: 350 }],
+      },
+      unpricedSats: 0,
+    }
+    const html = render(semPreco)
+    expect(html).toContain('1 compra registrada')
+    expect(html).toContain('50.000 sats')
+    expect(html).not.toContain('custo real')
+    expect(html).not.toContain('mercado na entrada')
+  })
+
   it('subtítulo não repete o título; apelido mantém o tipo', () => {
     const padrao = render({ ...val, asset: { ...val.asset, label: 'BTC on-chain' } })
     expect(padrao).toContain('Atualizado agora')

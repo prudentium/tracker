@@ -89,12 +89,12 @@ export interface BtcHistoryCache {
 }
 
 /**
- * Uma compra de L-BTC registrada à mão: sats que entraram, DePix que saiu
- * e o custo por BTC em dólar daquele dia. `real` é custo real (DePix pago,
- * com spread e taxas dentro); sem DePix, é o mercado na entrada. A data
- * fica guardada para o médio de hoje e, no futuro, para os degraus do
- * gráfico de sats — e é ausente quando a data não é conhecida, nunca
- * inventada como hoje em silêncio.
+ * Uma compra de L-BTC registrada à mão: sats que entraram e DePix que
+ * saiu. Desde a remoção do L/P, o registro não guarda mais preço: `usdPerBtc`
+ * e `real` só existem em compras antigas, congelados no cofre, e nunca são
+ * escritos de novo. A data fica guardada para os degraus do gráfico de
+ * sats — e é ausente quando a data não é conhecida, nunca inventada como
+ * hoje em silêncio.
  */
 export interface LbtcPurchase {
   /** YYYY-MM-DD da compra; ausente quando a data não é conhecida. */
@@ -103,10 +103,13 @@ export interface LbtcPurchase {
   sats: number
   /** DePix que saiu; ausente quando a compra foi sem DePix. */
   depix?: number
-  /** Custo por BTC em USD: real ou mercado na entrada. */
-  usdPerBtc: number
-  /** Veio do DePix pago. */
-  real: boolean
+  /**
+   * Custo por BTC em USD, só em compras antigas: real (DePix pago) ou
+   * mercado na entrada. Ausente nas compras novas, que não guardam preço.
+   */
+  usdPerBtc?: number
+  /** Veio do DePix pago; ausente sem preço guardado. */
+  real?: boolean
   /**
    * Sats deste lote que ainda estão no saldo. Saídas consomem os lotes
    * mais antigos primeiro (FIFO); ausente é o lote inteiro. O registro

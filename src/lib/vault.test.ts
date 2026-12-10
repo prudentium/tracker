@@ -91,6 +91,22 @@ describe('normalize', () => {
     expect(normalize(vault({ assets: [{ ...asset, purchases: [compra] }] })).assets[0].purchases).toBeUndefined()
   })
 
+  it('compra nova sem preço sobrevive ao abrir; preço torto sem real coerente cai', () => {
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0, avgPriceUsd: 90_000 }
+    // Desde a remoção do L/P, a compra não guarda preço: sem usdPerBtc
+    // nem real, o registro fica — e não ganha preço inventado.
+    const semPreco = { date: '2026-12-10', sats: 100_000, depix: 550 }
+    expect(normalize(vault({ assets: [{ ...lbtc, purchases: [semPreco] }] })).assets[0].purchases).toEqual([semPreco])
+    const semDataSemPreco = { sats: 50_000 }
+    expect(normalize(vault({ assets: [{ ...lbtc, purchases: [semDataSemPreco] }] })).assets[0].purchases).toEqual([semDataSemPreco])
+    // Preço sem real é incoerente e cai; real sem preço é campo torto —
+    // cai o campo, fica a compra, como o restante do lote.
+    const d = normalize(
+      vault({ assets: [{ ...lbtc, purchases: [semPreco, { sats: 50_000, usdPerBtc: 90_000 }, { sats: 50_000, real: true }, { sats: 50_000, usdPerBtc: 0, real: false }] }] }),
+    )
+    expect(d.assets[0].purchases).toEqual([semPreco, { sats: 50_000 }])
+  })
+
   it('o que restou do lote é aditivo: válido fica, torto cai e a compra fica', () => {
     const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0, avgPriceUsd: 90_000 }
     const compra = { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true }

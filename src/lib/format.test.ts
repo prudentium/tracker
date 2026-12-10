@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPct, fmtPctShort, parseNumber, signedUsdShort, toLocalDate } from './format'
+import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPct, fmtPctShort, fmtQty, fmtQty2, parseNumber, signedUsdShort, toLocalDate } from './format'
 
 describe('parseNumber', () => {
   it('lê pt-BR e en com milhar e decimal', () => {
@@ -62,5 +62,12 @@ describe('format', () => {
   it('fmtPct não mostra NaN', () => {
     expect(fmtPct(NaN)).toBe('—')
     expect(fmtPct(Infinity)).toBe('—')
+  })
+
+  it('quantidade: sem casas quando dá, duas casas no dinheiro', () => {
+    expect(fmtQty(350, 2)).toBe('350')
+    expect(fmtQty(0.012, 8)).toBe('0,012')
+    expect(fmtQty2(350)).toBe('350,00')
+    expect(fmtQty2(510.5)).toBe('510,50')
   })
 })

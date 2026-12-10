@@ -223,9 +223,11 @@ function validTxPrices(x: unknown): Asset['txPrices'] {
 
 /**
  * Compras de L-BTC são registro do usuário: entrada torta é descartada uma
- * a uma, nunca tranca o cofre nem apaga as compras boas. `real` só vale
- * com DePix pago; sem ele, é mercado na entrada. A data é opcional: compra
- * sem data conhecida fica sem data, e data torta derruba só o registro.
+ * a uma, nunca tranca o cofre nem apaga as compras boas. Desde a remoção
+ * do L/P, a compra nova não guarda preço: `usdPerBtc` e `real` só existem
+ * em compras antigas, e só valem juntos e coerentes — `real` só com DePix
+ * pago. A data é opcional: compra sem data conhecida fica sem data, e
+ * data torta derruba só o registro.
  */
 function validPurchases(x: unknown): Asset['purchases'] {
   if (!Array.isArray(x)) return undefined
@@ -235,8 +237,10 @@ function validPurchases(x: unknown): Asset['purchases'] {
     if (!Number.isInteger(p.sats) || !num(p.sats, 2.1e15) || p.sats <= 0) continue
     const depix = p.depix === undefined ? undefined : num(p.depix, 1e15) && (p.depix as number) > 0 ? (p.depix as number) : undefined
     if (p.depix !== undefined && depix === undefined) continue
-    if (!num(p.usdPerBtc, 1e12) || (p.usdPerBtc as number) <= 0) continue
-    if (typeof p.real !== 'boolean' || p.real !== (depix !== undefined)) continue
+    const price = p.usdPerBtc === undefined ? undefined : num(p.usdPerBtc, 1e12) && (p.usdPerBtc as number) > 0 ? (p.usdPerBtc as number) : undefined
+    if (p.usdPerBtc !== undefined && price === undefined) continue
+    const real = price === undefined ? undefined : typeof p.real === 'boolean' && p.real === (depix !== undefined) ? p.real : undefined
+    if (price !== undefined && real === undefined) continue
     // O que restou do lote: inteiro de 0 até o que entrou. Torto, o campo
     // cai e o lote volta inteiro — o registro da compra não cai junto.
     const remaining =
@@ -245,7 +249,7 @@ function validPurchases(x: unknown): Asset['purchases'] {
         : Number.isInteger(p.remainingSats) && num(p.remainingSats, 2.1e15) && (p.remainingSats as number) >= 0 && (p.remainingSats as number) <= p.sats
           ? (p.remainingSats as number)
           : undefined
-    out.push({ ...(isDay(p.date) ? { date: p.date as string } : {}), sats: p.sats, ...(depix !== undefined ? { depix } : {}), usdPerBtc: p.usdPerBtc as number, real: p.real, ...(remaining !== undefined ? { remainingSats: remaining } : {}) })
+    out.push({ ...(isDay(p.date) ? { date: p.date as string } : {}), sats: p.sats, ...(depix !== undefined ? { depix } : {}), ...(price !== undefined ? { usdPerBtc: price, real } : {}), ...(remaining !== undefined ? { remainingSats: remaining } : {}) })
   }
   return out.length ? out : undefined
 }
