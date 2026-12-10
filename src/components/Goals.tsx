@@ -199,7 +199,6 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
               )
             })}
           </div>
-          <p className="mt-1 text-xs text-muted">Qualquer mudança no saldo, não só compras.</p>
         </div>
       )}
 
