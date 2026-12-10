@@ -105,6 +105,38 @@ export function totals(vals: AssetValuation[]) {
   return { ...t, cost, pnl, pnlPct: cost > 0 ? pnl / cost : NaN, partial, estimated }
 }
 
+export interface OnchainAverage {
+  /** Custo médio por BTC, em dólar. */
+  priceUsd: number
+  /** Algum custo incluído veio do preço do dia da entrada. */
+  estimated: boolean
+  /** Há on-chain com saldo sem custo, ou sats sem preço, fora da conta. */
+  partial: boolean
+}
+
+/**
+ * Preço médio do BTC on-chain inteiro, para a linha do gráfico: todas as
+ * carteiras on-chain com custo, ponderadas pela parte com custo de cada uma
+ * (custo ÷ médio, das valuations que o L/P já calculou — nenhum segundo
+ * caminho de conta). L-BTC e Lightning ficam fora, como as marcas do
+ * gráfico: ele é do on-chain. Sem custo nenhum, nada: linha inventada é
+ * pior que linha nenhuma.
+ */
+export function onchainAverage(vals: AssetValuation[]): OnchainAverage | undefined {
+  const onchain = vals.filter((v) => v.asset.kind === 'btc-onchain')
+  const priced = onchain.filter((v) => v.costUsd > 0 && v.avgPriceUsd > 0)
+  const cost = priced.reduce((s, v) => s + v.costUsd, 0)
+  const btc = priced.reduce((s, v) => s + v.costUsd / v.avgPriceUsd, 0)
+  if (cost <= 0 || btc <= 0) return undefined
+  return {
+    priceUsd: cost / btc,
+    estimated: priced.some((v) => v.pnlEstimated),
+    partial:
+      onchain.some((v) => v.asset.quantity > 0 && !(v.costUsd > 0 && v.avgPriceUsd > 0)) ||
+      onchain.some((v) => v.unpricedSats > 0),
+  }
+}
+
 /** Separa o que é bitcoin de verdade do que é dólar/real. */
 export function breakdown(vals: AssetValuation[]) {
   const btc = vals.filter((v) => KIND_INFO[v.asset.kind].btcBased)
@@ -117,10 +149,6 @@ export function breakdown(vals: AssetValuation[]) {
       usd: sum(btc, (v) => v.valueUsd),
     },
     fiat: { brl: sum(fiat, (v) => v.valueBrl), usd: sum(fiat, (v) => v.valueUsd) },
-    equivalentSats: sum(
-      vals.filter((v) => v.asset.inEquivalent !== false),
-      (v) => v.sats,
-    ),
   }
 }
 

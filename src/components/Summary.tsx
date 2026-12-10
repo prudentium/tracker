@@ -6,8 +6,6 @@ import Segmented from './Segmented'
 
 interface Props {
   total: ReturnType<typeof totals>
-  /** Equivalente em sats dos ativos escolhidos, a outra lente do total. */
-  equivalentSats: number
   pricesAt?: string
   hidden: boolean
 }
@@ -48,15 +46,16 @@ function useCounted(value: number, enabled: boolean): number {
   return shown
 }
 
-export default function Summary({ total, equivalentSats, pricesAt, hidden }: Props) {
+export default function Summary({ total, pricesAt, hidden }: Props) {
   const [lens, setLens] = useState<'usd' | 'sats'>('usd')
   const h = (s: string) => (hidden ? HIDDEN : s)
   const tone =
     total.pnl > 0 ? 'bg-gain/12 text-gain' : total.pnl < 0 ? 'bg-loss/12 text-loss' : 'bg-surface text-muted'
   const caveat = [total.estimated && 'estimado', total.partial && 'só na parte com preço'].filter(Boolean).join(', ')
   // Cada régua conta na sua: trocar de lente não conta de uma para a outra.
+  // Sats é o patrimônio inteiro convertido, todos os ativos, sem seleção.
   const usd = useCounted(total.usd, !hidden)
-  const sats = useCounted(equivalentSats, !hidden)
+  const sats = useCounted(total.sats, !hidden)
   const tags = [total.estimated && 'est.', total.partial && 'parcial'].filter(Boolean).join(' · ')
 
   return (

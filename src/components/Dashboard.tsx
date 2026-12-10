@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
-import { breakdown, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
+import { breakdown, KIND_INFO, onchainAverage, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
@@ -165,12 +165,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     if (detailId === id) setDetailId(null)
   }
 
-  const toggleEquivalent = (id: string) =>
-    onChange({
-      ...data,
-      assets: data.assets.map((a) => (a.id === id ? { ...a, inEquivalent: a.inEquivalent === false } : a)),
-    })
-
   const setGoal = (n?: number) => onChange({ ...data, settings: { ...data.settings, goalSats: n } })
   const markBackup = () => onChange({ ...dataRef.current, settings: { ...dataRef.current.settings, lastBackupAt: new Date().toISOString() } })
   const backupAge = data.settings.lastBackupAt ? (Date.now() - new Date(data.settings.lastBackupAt).getTime()) / 864e5 : Infinity
@@ -275,7 +269,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                 </div>
               )}
 
-              <Summary total={total} equivalentSats={b.equivalentSats} pricesAt={data.prices?.updatedAt} hidden={hidden} />
+              <Summary total={total} pricesAt={data.prices?.updatedAt} hidden={hidden} />
 
               {errors.length > 0 && (
                 <ul role="alert" className="flex flex-col gap-1 rounded-xl border border-loss/30 bg-loss/10 p-3 text-sm text-loss">
@@ -285,9 +279,9 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                 </ul>
               )}
 
-              <Chart history={data.history} prices={data.prices} assets={data.assets} hidden={hidden} />
+              <Chart history={data.history} prices={data.prices} assets={data.assets} average={onchainAverage(vals)} hidden={hidden} />
 
-              <Breakdown vals={vals} hidden={hidden} onToggle={toggleEquivalent} />
+              <Breakdown vals={vals} hidden={hidden} />
 
               <section className="flex flex-col gap-2" aria-labelledby="assets-title">
                 <div className="flex items-center justify-between">
