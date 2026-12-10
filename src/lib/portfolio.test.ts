@@ -1,13 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   breakdown,
-  buildSeries,
   canRecordSnapshot,
-  chartDomain,
   findDuplicateSource,
   normalizeSource,
   recordTodaySnapshot,
-  recordedWindow,
   refreshAll,
   totals,
   unitPrice,
@@ -121,7 +118,7 @@ describe('portfolio: valuation', () => {
   })
 })
 
-describe('portfolio: série e ganhos', () => {
+describe('portfolio: registro do dia', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 9, 12, 0, 0))
@@ -134,95 +131,6 @@ describe('portfolio: série e ganhos', () => {
     snapshots: [],
     settings: { hideBalances: false },
     ...partial,
-  })
-
-  const on = (points: ReturnType<typeof buildSeries>, date: string) => points.find((p) => p.date === date)
-
-  it('só o registrado: saldo de hoje e série de preços não viram história', () => {
-    const points = buildSeries(
-      vault({
-        assets: [asset({ quantity: 1 })],
-        snapshots: [{ date: '2026-12-08', brl: 999, usd: 123, sats: 0 }],
-        history: {
-          fetchedAt: '2026-12-09T12:00:00.000Z',
-          btcBrl: [],
-          btcUsd: [
-            ['2026-12-07', 490_000],
-            ['2026-12-08', 500_000],
-            ['2026-12-09', 510_000],
-          ],
-          usdcBrl: [],
-        },
-      }),
-    )
-    expect(points).toHaveLength(90)
-    expect(on(points, '2026-12-07')).toEqual({ date: '2026-12-07', recorded: null })
-    expect(on(points, '2026-12-08')).toEqual({ date: '2026-12-08', recorded: 123 })
-    expect(on(points, '2026-12-09')).toEqual({ date: '2026-12-09', recorded: null })
-  })
-
-  it('dia sem registro é buraco no seu lugar, não dia omitido', () => {
-    const points = buildSeries(
-      vault({
-        snapshots: [
-          { date: '2026-12-05', brl: 100, usd: 20, sats: 0 },
-          { date: '2026-12-09', brl: 110, usd: 22, sats: 0 },
-        ],
-      }),
-    )
-    expect(points.map((p) => p.date)).toContain('2026-12-07')
-    expect(on(points, '2026-12-07')).toEqual({ date: '2026-12-07', recorded: null })
-    expect(on(points, '2026-12-06')?.recorded).toBeNull()
-  })
-
-  it('janela curta corta o vazio antes, guarda buracos e o mínimo de uma semana', () => {
-    const points = buildSeries(
-      vault({
-        snapshots: [
-          { date: '2026-12-05', brl: 0, usd: 20, sats: 0 },
-          { date: '2026-12-09', brl: 0, usd: 22, sats: 0 },
-        ],
-      }),
-    )
-    const w = recordedWindow(points, 90)
-    expect(w).toHaveLength(7)
-    expect(w.at(-1)?.date).toBe('2026-12-09')
-    expect(w.filter((p) => p.recorded !== null)).toHaveLength(2)
-    // História longa: começa no primeiro registro da janela, não antes.
-    const old = buildSeries(
-      vault({
-        snapshots: [
-          { date: '2026-10-20', brl: 0, usd: 10, sats: 0 },
-          { date: '2026-12-09', brl: 0, usd: 22, sats: 0 },
-        ],
-      }),
-    )
-    expect(recordedWindow(old, 90)[0].date).toBe('2026-10-20')
-    expect(recordedWindow(old, 30)).toHaveLength(7)
-    expect(recordedWindow(buildSeries(vault({})), 90)).toEqual([])
-  })
-
-  it('um snapshot só, nenhum snapshot e fora da janela de 90 dias', () => {
-    const single = buildSeries(vault({ snapshots: [{ date: '2026-12-09', brl: 999, usd: 42, sats: 0 }] }))
-    expect(single.filter((p) => p.recorded !== null)).toEqual([{ date: '2026-12-09', recorded: 42 }])
-    expect(buildSeries(vault({})).every((p) => p.recorded === null)).toBe(true)
-    const points = buildSeries(vault({ snapshots: [{ date: '2026-01-01', brl: 1, usd: 0, sats: 0 }] }))
-    expect(points).toHaveLength(90)
-    expect(points.every((p) => p.recorded === null)).toBe(true)
-    expect(points[0].date).toBe('2026-09-11')
-    expect(points[89].date).toBe('2026-12-09')
-  })
-
-  it('domínio tem folga e não desce abaixo de zero', () => {
-    expect(chartDomain([{ date: '2026-12-09', recorded: null }])).toEqual([0, 1])
-    const [lo, hi] = chartDomain([
-      { date: '2026-12-08', recorded: 100 },
-      { date: '2026-12-09', recorded: 200 },
-    ])
-    expect(lo).toBeLessThan(100)
-    expect(hi).toBeGreaterThan(200)
-    expect(chartDomain([{ date: '2026-12-09', recorded: 1000 }])).toEqual([950, 1050])
-    expect(chartDomain([{ date: '2026-12-09', recorded: 0 }, { date: '2026-12-10', recorded: 10 }])[0]).toBe(0)
   })
 
   it('edição manual atualiza o dia só com preços e automáticos de hoje', () => {

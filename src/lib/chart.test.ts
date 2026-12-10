@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { areaPath, linePath, nearestIndex, paddedDomain, scale, segments, stepPath } from './chart'
+import { areaPath, linePath, nearestIndex, paddedDomain, scale, segments } from './chart'
 
 describe('geometria do gráfico', () => {
   it('escala, inclusive domínio de um valor só', () => {
@@ -23,17 +23,10 @@ describe('geometria do gráfico', () => {
     expect(areaPath(pts, 20)).toBe('M0 10 L10 0 L10 20 L0 20 Z M30 5 L40 5 L40 20 L30 20 Z')
   })
 
-  it('degrau só muda de altura no movimento, mesmo em instante repetido', () => {
-    expect(stepPath([{ x: 0, y: 20 }, { x: 10, y: 10 }, { x: 10, y: 5 }, { x: 30, y: 5 }])).toBe(
-      'M0 20 L10 20 L10 10 L10 10 L10 5 L30 5 L30 5',
-    )
-    expect(stepPath([{ x: 0, y: 0 }])).toBe('')
-  })
 
   it('o dedo escolhe o ponto mais perto; empate fica com o último', () => {
     expect(nearestIndex([0, 100, 110, 300], 104)).toBe(1)
     expect(nearestIndex([0, 100, 110, 300], 108)).toBe(2)
-    // Abertura e primeira entrada no mesmo instante: lê-se a entrada.
     expect(nearestIndex([50, 50, 300], 50)).toBe(1)
     expect(nearestIndex([0, 100], -40)).toBe(0)
     expect(nearestIndex([0, 100], 999)).toBe(1)

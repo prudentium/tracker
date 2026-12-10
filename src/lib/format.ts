@@ -10,6 +10,8 @@ export const HIDDEN = '••••••'
 
 export const fmtBrl = (v: number) => brl.format(v)
 export const fmtUsd = (v: number) => usd.format(v)
+/** Preço do BTC: centavo num número de cinco dígitos é só ruído. */
+export const fmtUsdWhole = (v: number) => usdWhole.format(v)
 export const fmtSats = (v: number) => `${int.format(Math.round(v))} sats`
 export const fmtPct = (v: number) => (Number.isFinite(v) ? pct.format(v) : '—')
 export const fmtQty = (v: number, max = 8) => {

@@ -1,140 +1,147 @@
 import { useMemo, useState } from 'react'
-import { fmtUsd, fmtSats } from '../lib/format'
-import { chartDomain, recordedWindow, type ChartPoint } from '../lib/portfolio'
-import { btcSatsTimeline, timelineRange } from '../lib/timeline'
-import type { Asset } from '../lib/types'
-import ScrubChart from './ScrubChart'
+import { paddedDomain } from '../lib/chart'
+import { fmtPctShort, fmtSats, fmtUsdWhole } from '../lib/format'
+import { btcPriceWindow, priceChange, type BtcPricePoint } from '../lib/timeline'
+import type { Asset, PriceHistory, Prices } from '../lib/types'
+import ScrubChart, { type ChartMarker } from './ScrubChart'
 import Segmented from './Segmented'
 
 interface Props {
-  points: ChartPoint[]
+  history?: PriceHistory
+  prices?: Prices
   assets: Asset[]
   hidden: boolean
 }
 
+const RANGES = { '1s': 7, '1m': 30, '3m': 90, '1a': 365 } as const
+type Range = keyof typeof RANGES
+const RANGE_LABEL: Record<Range, string> = { '1s': '1S', '1m': '1M', '3m': '3M', '1a': '1A' }
+
+const at = (date: string) => Date.parse(`${date}T12:00:00`)
 const day = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
-const dayYear = (t: number) =>
-  new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
-const fullDay = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
-const signedSats = (v: number) => `${v > 0 ? '+' : ''}${fmtSats(v)}`
+const month = (t: number) => new Date(t).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' })
+const fullDay = (date: string) =>
+  new Date(at(date)).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
+
+/** "+10.000 sats", "−2.000 sats", ou os dois: entrada nunca some atrás de saída. */
+function moveText(p: BtcPricePoint): string {
+  return [p.inSats > 0 && `+${fmtSats(p.inSats)}`, p.outSats > 0 && `-${fmtSats(p.outSats)}`]
+    .filter(Boolean)
+    .join(' · ')
+}
 
 /**
- * Dois gráficos, duas verdades, um gesto — e nenhuma estimativa. BTC
- * on-chain: saldo confirmado exato, em degraus, todo o histórico, porque a
- * rede sabe as datas. Patrimônio: só os registros diários automáticos, um
- * por dia em que o app atualizou inteiro. Curto no começo e crescendo
- * sozinho, sem formulário de movimentações: enquanto há menos de uma semana
- * de registros, a home abre no BTC, que já tem história; o Geral mostra os
- * pontos desde o primeiro, sem fingir linha onde há buraco.
+ * Um gráfico só na home: o preço do Bitcoin com as compras marcadas nele.
  *
- * Deslizar o dedo escolhe o dia ou o movimento e a leitura acima do gráfico
- * acompanha. Dia sem registro lê isso mesmo, não um valor interpolado. SVG
- * próprio (ver ScrubChart): o Recharts inteiro viajava no bundle por este
- * gráfico.
+ * Saiu a alternância Geral/BTC. O patrimônio registrado, com dois registros,
+ * era metade da tela vazia e uma rampa que parecia enriquecimento; os
+ * degraus de sats eram verdadeiros, mas não mudam na maioria dos dias. A
+ * linha do preço muda, e o ponto claro em cada dia em que sats entraram
+ * responde se a compra foi bem feita ou no topo. Saída é um anel cinza em
+ * volta: a cadeia não sabe se foi venda ou transferência própria, então ela
+ * aparece sem fingir compra nem prejuízo. Dados e regras em timeline.ts —
+ * série e histórico que já estavam no cofre, zero consulta nova.
+ *
+ * Sem intradiário e sem livro de ofertas: preço do dia, variação do período
+ * e as tuas marcas. Deslizar o dedo lê o dia; dia sem preço lê isso mesmo.
+ * No modo oculto nada disto entra no DOM — as marcas são pessoais, e preço
+ * com variação ao lado de saldos mascarados só convida a fazer conta.
  */
-export default function Chart({ points, assets, hidden }: Props) {
-  const timeline = useMemo(() => btcSatsTimeline(assets), [assets])
-  const recordCount = points.filter((p) => p.recorded !== null).length
-  // História registrada ainda curta: abre no gráfico que já sabe o passado.
-  const [view, setView] = useState<'geral' | 'btc'>(() => (timeline.length > 0 && recordCount < 7 ? 'btc' : 'geral'))
-  const [btcRange, setBtcRange] = useState<'3m' | '1a' | 'tudo'>('tudo')
-  const [geralRange, setGeralRange] = useState<'1m' | '3m'>('3m')
+export default function Chart({ history, prices, assets, hidden }: Props) {
+  const [range, setRange] = useState<Range>('1m')
   const [selected, setSelected] = useState<number | null>(null)
-  const showBtc = view === 'btc' && timeline.length > 0
-  const plotted = recordedWindow(points, geralRange === '1m' ? 30 : 90)
-  const plottedCount = plotted.filter((p) => p.recorded !== null).length
-  const sats = timelineRange(timeline, btcRange === '3m' ? 90 : btcRange === '1a' ? 365 : undefined)
-  const maxSats = Math.max(...sats.map((p) => p.sats), 1)
-
-  const change = <T,>(set: (v: T) => void) => (v: T) => {
-    setSelected(null)
-    set(v)
-  }
-
-  const geralText = (p: ChartPoint) => (p.recorded !== null ? fmtUsd(p.recorded) : 'Sem registro neste dia')
-  const chosen = selected === null ? undefined : plotted[selected]
-  const movement = selected === null ? undefined : sats[selected]
+  const points = useMemo(
+    () =>
+      btcPriceWindow(
+        history?.btcUsd,
+        assets,
+        RANGES[range],
+        prices ? { usd: prices.btc.usd, at: prices.updatedAt } : undefined,
+      ),
+    [history, assets, range, prices],
+  )
+  const change = priceChange(points)
+  const chosen = selected === null ? undefined : points[selected]
+  const hasMoves = points.some((p) => p.inSats > 0 || p.outSats > 0)
+  // Anel da saída primeiro, ponto da entrada por cima: dia com os dois lê os dois.
+  const markers: ChartMarker[] = points.flatMap((p, index) =>
+    p.price === null
+      ? []
+      : [
+          ...(p.outSats > 0
+            ? [{ index, value: p.price, r: 6.5, fill: 'none', stroke: 'var(--color-muted)', strokeWidth: 1.5 }]
+            : []),
+          ...(p.inSats > 0
+            ? [{ index, value: p.price, r: 4, fill: 'var(--color-foreground)', stroke: 'var(--color-background)' }]
+            : []),
+        ],
+  )
 
   return (
     <section aria-label="Gráfico" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[15px] font-semibold">{showBtc ? 'BTC on-chain' : 'Patrimônio'}</h2>
-        {timeline.length > 0 && (
-          <Segmented value={view} onChange={change(setView)} label="Gráfico" options={[['geral', 'Geral'], ['btc', 'BTC']]} />
-        )}
-      </div>
+      <h2 className="text-[15px] font-semibold">Bitcoin</h2>
 
       {hidden ? (
         <div className="grid h-48 place-items-center rounded-xl border border-dashed border-border text-sm text-muted">Valores ocultos</div>
-      ) : showBtc ? (
-        <>
-          <div className="tabular flex min-h-11 flex-col justify-center px-1">
-            {movement ? (
-              <>
-                <p className="text-[17px] font-semibold">
-                  {fmtSats(movement.sats)}
-                  {movement.delta !== 0 && (
-                    <span className={movement.delta > 0 ? 'text-gain' : 'text-loss'}> {signedSats(movement.delta)}</span>
-                  )}
-                </p>
-                <p className="text-xs text-muted">{fullDay(movement.t)}</p>
-              </>
-            ) : (
-              <p className="text-xs text-muted">Saldo confirmado · deslize para ver os movimentos</p>
-            )}
-          </div>
-          <ScrubChart
-            xs={sats.map((p) => p.t)}
-            series={[{ values: sats.map((p) => p.sats), color: 'var(--color-primary)', step: true, dots: true, fill: 0.14 }]}
-            yDomain={[0, maxSats * 1.08]}
-            formatTick={sats.length && sats[sats.length - 1].t - sats[0].t > 400 * 864e5 ? dayYear : day}
-            selected={selected}
-            onSelect={setSelected}
-            label="Saldo confirmado de BTC on-chain. Setas escolhem o movimento."
-            valueText={
-              movement
-                ? `${fullDay(movement.t)}: ${fmtSats(movement.sats)}${movement.delta ? `, movimento de ${signedSats(movement.delta)}` : ''}`
-                : `Saldo atual ${fmtSats(sats.at(-1)?.sats ?? 0)}`
-            }
-          />
-          <div className="flex justify-center">
-            <Segmented value={btcRange} onChange={change(setBtcRange)} label="Período" options={[['3m', '3M'], ['1a', '1A'], ['tudo', 'Tudo']]} />
-          </div>
-        </>
-      ) : plotted.length > 0 ? (
+      ) : points.length > 0 ? (
         <>
           <div className="tabular flex min-h-11 flex-col justify-center px-1">
             {chosen ? (
               <>
-                <p className="text-[15px] leading-tight font-semibold">{geralText(chosen)}</p>
-                <p className="text-xs text-muted">{fullDay(Date.parse(`${chosen.date}T12:00:00`))}</p>
+                <p className="text-[17px] font-semibold">
+                  {chosen.price !== null ? fmtUsdWhole(chosen.price) : 'Sem preço neste dia'}
+                  {moveText(chosen) && <span className="text-primary"> {moveText(chosen)}</span>}
+                </p>
+                <p className="text-xs text-muted">{fullDay(chosen.date)}</p>
+              </>
+            ) : change ? (
+              <>
+                <p className="text-[17px] font-semibold">
+                  {fmtUsdWhole(change.last)}{' '}
+                  <span className={change.pct >= 0 ? 'text-gain' : 'text-loss'}>
+                    {fmtPctShort(change.pct)} em {RANGE_LABEL[range]}
+                  </span>
+                </p>
+                <p className="text-xs text-muted">
+                  {hasMoves ? 'Ponto claro, entrada · anel, saída' : 'Deslize para ler o dia'}
+                </p>
               </>
             ) : (
-              <p className="text-xs text-muted">
-                {plottedCount} {plottedCount === 1 ? 'registro' : 'registros'} · um por dia, sozinho
-              </p>
+              <p className="text-xs text-muted">Um preço só neste período</p>
             )}
           </div>
           <ScrubChart
-            xs={plotted.map((p) => Date.parse(`${p.date}T12:00:00`))}
-            series={[{ values: plotted.map((p) => p.recorded), color: 'var(--color-primary)', dots: true, fill: 0.08 }]}
-            yDomain={chartDomain(plotted)}
-            formatTick={day}
+            xs={points.map((p) => at(p.date))}
+            series={[{ values: points.map((p) => p.price), color: 'var(--color-primary)', fill: 0.08 }]}
+            markers={markers}
+            yDomain={paddedDomain(points.map((p) => p.price))}
+            formatTick={range === '1a' ? month : day}
             selected={selected}
             onSelect={setSelected}
-            label="Patrimônio registrado dia a dia. Setas escolhem o dia."
-            valueText={chosen ? `${fullDay(Date.parse(`${chosen.date}T12:00:00`))}: ${geralText(chosen)}` : 'Nenhum dia escolhido'}
+            label="Preço do Bitcoin em dólar, com entradas e saídas on-chain marcadas. Setas escolhem o dia."
+            valueText={
+              chosen
+                ? `${fullDay(chosen.date)}: ${chosen.price !== null ? fmtUsdWhole(chosen.price) : 'sem preço'}${moveText(chosen) ? `, ${moveText(chosen)}` : ''}`
+                : change
+                  ? `${fmtUsdWhole(change.last)}, ${fmtPctShort(change.pct)} em ${RANGE_LABEL[range]}`
+                  : 'Nenhum dia escolhido'
+            }
           />
           <div className="flex justify-center">
-            <Segmented value={geralRange} onChange={change(setGeralRange)} label="Período" options={[['1m', '1M'], ['3m', '3M']]} />
+            <Segmented
+              value={range}
+              onChange={(v) => {
+                setSelected(null)
+                setRange(v)
+              }}
+              label="Período"
+              options={[['1s', '1S'], ['1m', '1M'], ['3m', '3M'], ['1a', '1A']]}
+            />
           </div>
         </>
       ) : (
         <div className="grid h-48 place-items-center rounded-xl border border-dashed border-border px-6 text-center">
-          <p className="text-sm text-muted">
-            Nenhum registro ainda
-            <span className="mt-1 block text-xs">O primeiro nasce na próxima atualização completa.</span>
-          </p>
+          <p className="text-sm text-muted">Atualize para ver o preço</p>
         </div>
       )}
     </section>
