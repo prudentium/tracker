@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { HIDDEN, fmtSats, fmtUsd, parseNumber } from '../lib/format'
 import { historyCoverage, historyPartialText } from '../lib/btc'
-import { carriedCostUsdPerBtc, looksLikeLiquidTransfer } from '../lib/liquid'
+import { carriedCostUsdPerBtc, lbtcOutflowCost, looksLikeLiquidTransfer } from '../lib/liquid'
 import { btcCostBasis, type PricedReceive } from '../lib/pl'
 import type { Asset, PriceHistory } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -38,7 +38,15 @@ export default function PnlSheet({ asset, history, hidden, onPrices, lbtc, onLin
   const coverage = historyCoverage(asset.txHistory)
   const h = (s: string) => (hidden ? HIDDEN : s)
   const linkOf = (txid: string) => (asset.liquidLinks ?? []).find((l) => l.txid === txid)
-  const carried = lbtc ? carriedCostUsdPerBtc(lbtc) : undefined
+  // Custo carregado: o custo dos sats mais antigos que sairiam, pelo
+  // valor digitado — não a média do saldo inteiro. Sem valor válido, a
+  // média do que restou, como referência; sem custo conhecido, nada.
+  const sentPreview = Math.round(parseNumber(sent))
+  const carried = lbtc
+    ? Number.isInteger(sentPreview) && sentPreview > 0
+      ? (lbtcOutflowCost(lbtc, sentPreview) ?? carriedCostUsdPerBtc(lbtc))
+      : carriedCostUsdPerBtc(lbtc)
+    : undefined
 
   function open(r: PricedReceive) {
     setEditing(editing === r.event.txid ? null : r.event.txid)

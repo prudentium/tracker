@@ -107,6 +107,12 @@ export interface LbtcPurchase {
   usdPerBtc: number
   /** Veio do DePix pago. */
   real: boolean
+  /**
+   * Sats deste lote que ainda estão no saldo. Saídas consomem os lotes
+   * mais antigos primeiro (FIFO); ausente é o lote inteiro. O registro
+   * da compra nunca some — o que some é o que restou dela.
+   */
+  remainingSats?: number
 }
 
 /**

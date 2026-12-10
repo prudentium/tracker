@@ -237,7 +237,15 @@ function validPurchases(x: unknown): Asset['purchases'] {
     if (p.depix !== undefined && depix === undefined) continue
     if (!num(p.usdPerBtc, 1e12) || (p.usdPerBtc as number) <= 0) continue
     if (typeof p.real !== 'boolean' || p.real !== (depix !== undefined)) continue
-    out.push({ ...(isDay(p.date) ? { date: p.date as string } : {}), sats: p.sats, ...(depix !== undefined ? { depix } : {}), usdPerBtc: p.usdPerBtc as number, real: p.real })
+    // O que restou do lote: inteiro de 0 até o que entrou. Torto, o campo
+    // cai e o lote volta inteiro — o registro da compra não cai junto.
+    const remaining =
+      p.remainingSats === undefined
+        ? undefined
+        : Number.isInteger(p.remainingSats) && num(p.remainingSats, 2.1e15) && (p.remainingSats as number) >= 0 && (p.remainingSats as number) <= p.sats
+          ? (p.remainingSats as number)
+          : undefined
+    out.push({ ...(isDay(p.date) ? { date: p.date as string } : {}), sats: p.sats, ...(depix !== undefined ? { depix } : {}), usdPerBtc: p.usdPerBtc as number, real: p.real, ...(remaining !== undefined ? { remainingSats: remaining } : {}) })
   }
   return out.length ? out : undefined
 }

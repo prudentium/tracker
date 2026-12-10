@@ -3,7 +3,7 @@ import { Calendar, Check } from 'lucide-react'
 import { isEvmAddress } from '../lib/base'
 import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
 import { fmtBrl, fmtDay, fmtQty, fmtSats, fmtUsd, parseNumber, toLocalDate } from '../lib/format'
-import { MAX_PURCHASES, planLbtcEntry, realCostUsdPerBtc } from '../lib/liquid'
+import { MAX_PURCHASES, applyLbtcOutflow, planLbtcEntry, realCostUsdPerBtc } from '../lib/liquid'
 import { btcPriceOn, priceOn, weightedAvgPrice, type BtcDayPrice } from '../lib/pl'
 import { KIND_INFO, findDuplicateSource, unitPrice } from '../lib/portfolio'
 import type { Asset, AssetKind, LbtcPurchase, PriceHistory, Prices, ScriptType } from '../lib/types'
@@ -208,6 +208,16 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
         : NaN
 
   const dayResult = (d: string) => (d ? btcPriceOn(history?.btcUsd ?? [], d) : undefined)
+  // Diminuir L-BTC consome as compras mais antigas primeiro: o médio que
+  // fica é o custo do que restou, e a prévia mostra antes de salvar.
+  // Médio editado à mão na mesma edição vence a prévia, por isso ela só
+  // aparece com o campo intocado.
+  const decreaseSats =
+    decreased && initial ? Math.round(initial.quantity * 1e8) - Math.round(parsedQty * 1e8) : 0
+  const decreaseAvg =
+    decreased && initial && kind === 'lbtc' && decreaseSats > 0 && baseAvg === (initial.avgPriceUsd ?? 0)
+      ? applyLbtcOutflow(initial, decreaseSats).avgPriceUsd
+      : undefined
   /** Dia escolhido preenche o preço; sem preço guardado, não apaga o que havia. */
   const pickDay = (d: string, setDate: (d: string) => void, setPrice: (v: string) => void) => {
     setDate(d)
@@ -389,7 +399,15 @@ export default function AssetForm({ initial, assets, prices, history, onSave, on
             </label>
           </div>
         )}
-        {decreased && <span className="-mt-2 text-xs text-muted">Diminuir não muda o preço médio.</span>}
+        {decreased && (
+          <span className="-mt-2 text-xs text-muted">
+            {kind === 'lbtc'
+              ? decreaseAvg !== undefined
+                ? `Diminuir consome as compras mais antigas. Nova média: US$ ${fmtQty(decreaseAvg, 6)} por ${info.unit}.`
+                : 'Diminuir consome as compras mais antigas; o médio passa a ser o custo do que restou.'
+              : 'Diminuir não muda o preço médio.'}
+          </span>
+        )}
 
         {info.auto ? (
           <label className="flex flex-col gap-1.5">
