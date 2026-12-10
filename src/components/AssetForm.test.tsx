@@ -1,54 +1,83 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Asset } from '../lib/types'
-import AssetForm from './AssetForm'
+import AssetForm, { formatEntryNotice } from './AssetForm'
 
 // Ativos inventados: o teste é do formulário, não de saldo de ninguém.
 const form = (a: Asset) =>
   renderToStaticMarkup(<AssetForm initial={a} assets={[a]} onSave={() => {}} onDelete={() => {}} onClose={() => {}} />)
+const createForm = () =>
+  renderToStaticMarkup(<AssetForm assets={[]} onSave={() => {}} onDelete={() => {}} onClose={() => {}} />)
 const asset = (extra: Partial<Asset>): Asset => ({ id: 'x', kind: 'lbtc', label: 'Teste', quantity: 1, avgPriceBrl: 0, ...extra })
 
 describe('AssetForm', () => {
-  it('manual BTC: nome e quantidade na mesma fileira, dia que preenche o preço embaixo', () => {
-    const html = form(asset({ kind: 'lightning' }))
+  it('manual BTC: nome e sats na mesma fileira, com eco em BTC; sem preço nem dia', () => {
+    const html = form(asset({ kind: 'lightning', quantity: 0.012 }))
     expect(html).toContain('grid-cols-[1.15fr_1fr]')
-    expect(html).toContain('Qtd. (BTC)')
-    expect(html).toContain('min-w-0')
-    expect(html).toContain('Dia da compra (opcional)')
-    expect(html).toContain('type="date"')
-    expect(html).toContain('Escolher o dia')
-    expect(html).toContain('Preço médio pago')
+    expect(html).toContain('Qtd. (sats)')
+    expect(html).toContain('value="1200000"')
+    expect(html).toContain('≈ 0,012 BTC')
+    expect(html).not.toContain('Qtd. (BTC)')
+    expect(html).not.toContain('type="date"')
+    expect(html).not.toContain('Dia da compra (opcional)')
+    expect(html).not.toContain('Preço médio pago')
   })
 
   it('L-BTC: sem aumento, o campo de DePix pago não aparece', () => {
     // O campo vive no painel unificado, que só abre com entrada de sats.
     const html = form(asset({ avgPriceUsd: 90_000 }))
-    expect(html).toContain('Preço médio pago')
     expect(html).not.toContain('DePix pago')
+    expect(html).not.toContain('Preço médio pago')
   })
 
-  it('L-BTC em edição: o dia que preenchia o preço e sumia não existe mais', () => {
-    // No L-BTC a data vive no painel unificado, onde é guardada; o campo
-    // solto que só preenchia o preço saiu da tela.
+  it('L-BTC em edição: nenhum campo de preço, nem o dia solto', () => {
     const html = form(asset({ avgPriceUsd: 90_000 }))
     expect(html).not.toContain('Dia da compra (opcional)')
     expect(html).not.toContain('type="date"')
-    expect(html).toContain('Preço médio pago')
+    expect(html).not.toContain('Preço médio pago')
+    expect(html).not.toContain('Nova média')
+    expect(html).not.toContain('Custo real')
   })
 
-  it('caixa manual tem a fileira, mas continua sem custo nem data', () => {
-    const html = form(asset({ kind: 'depix' }))
+  it('criação: lista os tipos, sem nenhum campo de preço', () => {
+    // O painel do L-BTC só abre ao escolher o tipo e digitar sats, o que
+    // a renderização estática não faz: aqui vale a ausência de preço.
+    const html = createForm()
+    expect(html).toContain('Novo ativo')
+    expect(html).toContain('L-BTC (Liquid)')
+    expect(html).not.toContain('DePix pago')
+    expect(html).not.toContain('Preço médio pago')
+    expect(html).not.toContain('Custo real')
+    expect(html).not.toContain('Dia da compra')
+  })
+
+  it('caixa manual tem a fileira, na unidade dela, sem custo nem data', () => {
+    const html = form(asset({ kind: 'depix', quantity: 510 }))
     expect(html).toContain('grid-cols-[1.15fr_1fr]')
+    expect(html).toContain('Qtd. (DePix)')
+    expect(html).toContain('value="510"')
     expect(html).not.toContain('type="date"')
     expect(html).not.toContain('Preço médio pago')
   })
 
-  it('automático: nome e origem inteiros, sem quantidade nem dia', () => {
+  it('automático: nome e origem inteiros, sem quantidade, dia ou preço', () => {
     const html = form(asset({ kind: 'btc-onchain', source: 'bc1qexemplo' }))
     expect(html).not.toContain('grid-cols-[1.15fr_1fr]')
     expect(html).not.toContain('Qtd.')
     // O histórico automático já sabe os dias; um dia só seria pior.
     expect(html).not.toContain('type="date"')
-    expect(html).toContain('Preço médio pago')
+    expect(html).not.toContain('Preço médio pago')
+  })
+})
+
+describe('formatEntryNotice', () => {
+  it('compra com data e DePix: sats, dia e DePix, sem custo', () => {
+    expect(formatEntryNotice('compra', 12_000, '2026-01-15', 350)).toBe('Registrado: +12.000 sats · 15 jan · 350,00 DePix')
+    expect(formatEntryNotice('compra', 12_000, undefined)).toBe('Registrado: +12.000 sats · sem data')
+  })
+
+  it('transferência e abertura não levam data: nada datado foi registrado', () => {
+    expect(formatEntryNotice('transferencia', 12_000, '2026-01-15')).toBe('Registrado: +12.000 sats')
+    expect(formatEntryNotice('abertura', 12_000, undefined)).toBe('Registrado: +12.000 sats')
   })
 })

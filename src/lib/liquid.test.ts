@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Asset, BtcTxEvent } from './types'
+import type { Asset, BtcTxEvent, LbtcPurchase } from './types'
 import {
   applyLbtcOutflow,
   applyLbtcSave,
@@ -67,6 +67,17 @@ const asset = (extra: Partial<Asset>): Asset => ({
   ...extra,
 })
 
+// Compra antiga, com preço congelado no cofre: o formulário novo não
+// escreve preço, mas o cofre antigo ainda tem — e as contas de custo que
+// restam leem ele, até a Remoção 3 apagá-las.
+const priced = (date: string | undefined, sats: number, usdPerBtc: number, depix?: number): LbtcPurchase => ({
+  ...(date ? { date } : {}),
+  sats,
+  ...(depix !== undefined ? { depix } : {}),
+  usdPerBtc,
+  real: depix !== undefined,
+})
+
 describe('realCostUsdPerBtc', () => {
   it('DePix pago pelo câmbio do dia, dividido pelos sats que entraram', () => {
     // 550 DePix a R$ 5,50 por dólar = US$ 100 por 0,001 BTC = US$ 100.000 por BTC.
@@ -86,100 +97,59 @@ describe('realCostUsdPerBtc', () => {
 
 describe('lbtcPurchase', () => {
   it('data ausente quando não é conhecida: sem data, nunca hoje inventado', () => {
-    const semData = lbtcPurchase(undefined, 100_000, 90_000)
+    const semData = lbtcPurchase(undefined, 100_000)
     expect(semData.date).toBeUndefined()
     expect('date' in semData).toBe(false)
-    expect(semData).toEqual({ sats: 100_000, usdPerBtc: 90_000, real: false })
-    expect(lbtcPurchase('2026-12-10', 100_000, 90_000).date).toBe('2026-12-10')
+    expect(semData).toEqual({ sats: 100_000 })
+    expect(lbtcPurchase('2026-12-10', 100_000).date).toBe('2026-12-10')
   })
 
-  it('real só com DePix pago; sem ele, mercado na entrada', () => {
-    expect(lbtcPurchase('2026-12-10', 100_000, 100_000, 550)).toEqual({
+  it('só data, sats e DePix: o registro não guarda preço', () => {
+    expect(lbtcPurchase('2026-12-10', 100_000, 550)).toEqual({
       date: '2026-12-10',
       sats: 100_000,
       depix: 550,
-      usdPerBtc: 100_000,
-      real: true,
     })
-    expect(lbtcPurchase('2026-12-10', 100_000, 90_000)).toEqual({
-      date: '2026-12-10',
-      sats: 100_000,
-      usdPerBtc: 90_000,
-      real: false,
-    })
-    const semDepix = lbtcPurchase('2026-12-10', 100_000, 90_000, 0)
-    expect(semDepix.real).toBe(false)
+    const comDepix = lbtcPurchase('2026-12-10', 100_000, 550)
+    expect('usdPerBtc' in comDepix).toBe(false)
+    expect('real' in comDepix).toBe(false)
+    const semDepix = lbtcPurchase('2026-12-10', 100_000, 0)
     expect(semDepix.depix).toBeUndefined()
     expect('depix' in semDepix).toBe(false)
   })
 })
 
 describe('planLbtcEntry', () => {
-  // Criação: saldo antigo zero. Aumento: 0,001 BTC a US$ 80.000 de média.
-  const criar = { entrySats: 100_000, oldQuantityBtc: 0, oldAvgUsd: 0, fieldPriceUsd: 90_000, depixPaid: 0 }
-  const aumentar = { ...criar, oldQuantityBtc: 0.001, oldAvgUsd: 80_000 }
+  // Criação: só a entrada e o DePix; preço não existe mais no plano.
+  const criar = { entrySats: 100_000, depixPaid: 0 }
 
   it('criação como compra vira registro com data; sem data, fica sem data', () => {
     expect(planLbtcEntry({ ...criar, reason: 'compra', date: '2026-12-10' })).toEqual({
-      avgPriceUsd: 90_000,
-      purchase: { date: '2026-12-10', sats: 100_000, usdPerBtc: 90_000, real: false },
+      purchase: { date: '2026-12-10', sats: 100_000 },
     })
     const semData = planLbtcEntry({ ...criar, reason: 'compra' })
-    expect(semData).toEqual({
-      avgPriceUsd: 90_000,
-      purchase: { sats: 100_000, usdPerBtc: 90_000, real: false },
-    })
+    expect(semData).toEqual({ purchase: { sats: 100_000 } })
     expect('date' in (semData as { purchase: object }).purchase).toBe(false)
   })
 
-  it('criação como compra com DePix: custo real, débito e registro real', () => {
-    // 550 DePix a R$ 5,50 por dólar = US$ 100 por 0,001 BTC.
-    expect(
-      planLbtcEntry({ ...criar, reason: 'compra', date: '2026-12-10', depixPaid: 550, depixBalance: 1000, fxBrlPerUsd: 5.5 }),
-    ).toEqual({
-      avgPriceUsd: 100_000,
-      purchase: { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true },
+  it('criação como compra com DePix: débito e registro, sem custo', () => {
+    expect(planLbtcEntry({ ...criar, reason: 'compra', date: '2026-12-10', depixPaid: 550, depixBalance: 1000 })).toEqual({
+      purchase: { date: '2026-12-10', sats: 100_000, depix: 550 },
       depixSpent: 550,
     })
   })
 
-  it('criação como compra recusa sem preço, DePix maior que o saldo e sem câmbio', () => {
-    expect(planLbtcEntry({ ...criar, reason: 'compra', fieldPriceUsd: 0 })).toEqual({ error: 'Informe o preço dessa compra' })
-    expect(planLbtcEntry({ ...criar, reason: 'compra', fieldPriceUsd: Number.NaN })).toEqual({ error: 'Informe o preço dessa compra' })
-    expect(
-      planLbtcEntry({ ...criar, reason: 'compra', depixPaid: 1001, depixBalance: 1000, fxBrlPerUsd: 5.5 }),
-    ).toEqual({ error: 'DePix pago maior que o saldo DePix (1.000).' })
-    expect(planLbtcEntry({ ...criar, reason: 'compra', depixPaid: 550 })).toEqual({
-      error: 'Sem câmbio guardado para esse dia. Atualize os preços e tente de novo, ou apague o DePix pago para usar o mercado do dia.',
+  it('criação como compra recusa DePix maior que o saldo e DePix inválido', () => {
+    expect(planLbtcEntry({ ...criar, reason: 'compra', depixPaid: 1001, depixBalance: 1000 })).toEqual({
+      error: 'DePix pago maior que o saldo DePix (1.000).',
     })
     expect(planLbtcEntry({ ...criar, reason: 'compra', depixPaid: Number.NaN })).toEqual({ error: 'DePix pago inválido' })
+    expect(planLbtcEntry({ ...criar, reason: 'compra', depixPaid: -5 })).toEqual({ error: 'DePix pago inválido' })
   })
 
-  it('criação como transferência carrega o custo antigo; sem ele, o médio fica sem valor', () => {
-    expect(planLbtcEntry({ ...criar, reason: 'transferencia', fieldPriceUsd: 70_000 })).toEqual({ avgPriceUsd: 70_000 })
-    expect(planLbtcEntry({ ...criar, reason: 'transferencia', fieldPriceUsd: 0 })).toEqual({})
-    expect(planLbtcEntry({ ...criar, reason: 'transferencia', fieldPriceUsd: Number.NaN })).toEqual({})
-  })
-
-  it('criação como abertura é só o saldo com o médio do campo, sem registro', () => {
-    expect(planLbtcEntry({ ...criar, reason: 'abertura', fieldPriceUsd: 70_000 })).toEqual({ avgPriceUsd: 70_000 })
-    expect(planLbtcEntry({ ...criar, reason: 'abertura', fieldPriceUsd: 0 })).toEqual({})
-  })
-
-  it('aumento usa a mesma regra: compra pondera a média, transferência exige o custo antigo', () => {
-    // 0,001 BTC a 80.000 + 0,001 BTC a 100.000 = média 90.000.
-    expect(planLbtcEntry({ ...aumentar, reason: 'compra', date: '2026-12-10', fieldPriceUsd: 100_000 })).toEqual({
-      avgPriceUsd: 90_000,
-      purchase: { date: '2026-12-10', sats: 100_000, usdPerBtc: 100_000, real: false },
-    })
-    expect(planLbtcEntry({ ...aumentar, reason: 'transferencia', fieldPriceUsd: 0 })).toEqual({
-      error: 'Informe o custo antigo dessa parte',
-    })
-    expect(planLbtcEntry({ ...aumentar, reason: 'transferencia', fieldPriceUsd: 70_000 })).toEqual({ avgPriceUsd: 75_000 })
-  })
-
-  it('só corrigir não toca na média nem cria registro; sem entrada, recusa', () => {
-    expect(planLbtcEntry({ ...aumentar, reason: 'manter', fieldPriceUsd: 1 })).toEqual({ avgPriceUsd: 80_000 })
+  it('transferência, abertura e só corrigir não criam registro nem tocam em preço', () => {
+    expect(planLbtcEntry({ ...criar, reason: 'transferencia' })).toEqual({})
+    expect(planLbtcEntry({ ...criar, reason: 'abertura' })).toEqual({})
     expect(planLbtcEntry({ ...criar, reason: 'manter' })).toEqual({})
     expect(planLbtcEntry({ ...criar, reason: 'compra', entrySats: 0 })).toEqual({ error: 'Quantidade inválida' })
   })
@@ -217,7 +187,7 @@ describe('lbtcLots', () => {
     const parcial = asset({
       quantity: 0.01,
       avgPriceUsd: 56_000,
-      purchases: [lbtcPurchase('2024-05-01', 400_000, 50_000)],
+      purchases: [priced('2024-05-01', 400_000, 50_000)],
     })
     expect(lbtcOpeningAvg(parcial)).toBeCloseTo(60_000, 6)
     const lotsParcial = lbtcLots(parcial)
@@ -234,9 +204,9 @@ describe('lbtcLots', () => {
       quantity: 0.0025,
       avgPriceUsd: 78_000,
       purchases: [
-        lbtcPurchase('2026-06-10', 100_000, 100_000),
-        lbtcPurchase('2026-01-10', 100_000, 50_000),
-        lbtcPurchase(undefined, 50_000, 90_000),
+        priced('2026-06-10', 100_000, 100_000),
+        priced('2026-01-10', 100_000, 50_000),
+        priced(undefined, 50_000, 90_000),
       ],
     })
     expect(lbtcLots(a).map((l) => l.date)).toEqual(['2026-01-10', '2026-06-10', undefined])
@@ -248,6 +218,19 @@ describe('lbtcLots', () => {
     expect(lbtcOpeningAvg(a)).toBeUndefined()
     expect(lbtcLots(a)).toEqual([{ sats: 1_000_000, opening: true }])
   })
+
+  it('compra sem preço guardado não tem custo: abertura, média e saída ficam sem valor', () => {
+    const a = asset({
+      quantity: 0.003,
+      avgPriceUsd: 90_000,
+      purchases: [lbtcPurchase('2026-12-01', 100_000), lbtcPurchase('2026-12-05', 100_000)],
+    })
+    expect(lbtcOpeningAvg(a)).toBeUndefined()
+    expect(lbtcWeightedAvgCost(a.purchases ?? [])).toBeUndefined()
+    // Os lotes existem, só sem custo — nunca NaN.
+    expect(lbtcLots(a).every((l) => l.usdPerBtc === undefined || Number.isFinite(l.usdPerBtc))).toBe(true)
+    expect(lbtcOutflowCost(a, 100_000)).toBeUndefined()
+  })
 })
 
 describe('lbtcOutflowCost', () => {
@@ -255,7 +238,7 @@ describe('lbtcOutflowCost', () => {
     const a = asset({
       quantity: 0.002,
       avgPriceUsd: 90_000,
-      purchases: [lbtcPurchase('2026-12-01', 100_000, 80_000, 440)],
+      purchases: [priced('2026-12-01', 100_000, 80_000, 440)],
     })
     // Abertura 0,001 BTC a 100.000 (180 − 80 de custo) + 50.000 sats da compra a 80.000.
     expect(lbtcOutflowCost(a, 150_000)).toBeCloseTo(93_333.33, 2)
@@ -276,7 +259,7 @@ describe('applyLbtcOutflow', () => {
   const duas = asset({
     quantity: 0.002,
     avgPriceUsd: 75_000,
-    purchases: [lbtcPurchase('2026-01-10', 100_000, 50_000), lbtcPurchase('2026-06-10', 100_000, 100_000)],
+    purchases: [priced('2026-01-10', 100_000, 50_000), priced('2026-06-10', 100_000, 100_000)],
   })
 
   it('diminuir consome a compra mais velha e o médio é o custo do que restou', () => {
@@ -313,28 +296,25 @@ describe('applyLbtcOutflow', () => {
     const plano = planLbtcEntry({
       reason: 'compra',
       entrySats: 400_000,
-      oldQuantityBtc: 0.006,
-      oldAvgUsd: 60_000,
-      fieldPriceUsd: 50_000,
       depixPaid: 0,
       date: '2024-05-01',
     })
     expect('error' in plano).toBe(false)
     if ('error' in plano) return
-    expect(plano.avgPriceUsd).toBeCloseTo(56_000, 6)
+    expect(plano.purchase).toEqual({ date: '2024-05-01', sats: 400_000 })
     const final = {
       ...meio,
       quantity: 0.01,
-      avgPriceUsd: plano.avgPriceUsd,
       purchases: [...(meio.purchases ?? []), plano.purchase].filter((p): p is NonNullable<typeof p> => !!p),
     }
-    // A abertura caiu de 0,01 para 0,006 BTC, e o custo dela continua 60.000.
+    // A abertura caiu de 0,01 para 0,006 BTC, e a compra nova não guarda
+    // preço — então o custo da abertura não dá mais para derivar.
     const lotsFinal = lbtcLots(final)
     expect(lotsFinal).toHaveLength(2)
     expect(lotsFinal[0].sats).toBe(600_000)
     expect(lotsFinal[0].opening).toBe(true)
-    expect(lotsFinal[0].usdPerBtc).toBeCloseTo(60_000, 6)
-    expect(lotsFinal[1]).toEqual({ sats: 400_000, usdPerBtc: 50_000, date: '2024-05-01', opening: false })
+    expect(lotsFinal[0].usdPerBtc).toBeUndefined()
+    expect(lotsFinal[1]).toEqual({ sats: 400_000, date: '2024-05-01', opening: false })
   })
 })
 
@@ -342,7 +322,7 @@ describe('applyLbtcSave', () => {
   const duas = asset({
     quantity: 0.002,
     avgPriceUsd: 75_000,
-    purchases: [lbtcPurchase('2026-01-10', 100_000, 50_000), lbtcPurchase('2026-06-10', 100_000, 100_000)],
+    purchases: [priced('2026-01-10', 100_000, 50_000), priced('2026-06-10', 100_000, 100_000)],
   })
 
   it('diminuir recomputa o médio dos lotes que restaram', () => {
@@ -354,6 +334,17 @@ describe('applyLbtcSave', () => {
   it('médio editado à mão na mesma edição vence, mas os lotes são consumidos', () => {
     const salvo = applyLbtcSave(duas, { ...duas, quantity: 0.001, avgPriceUsd: 80_000 })
     expect(salvo.avgPriceUsd).toBe(80_000)
+    expect(salvo.purchases?.[0].remainingSats).toBe(0)
+  })
+
+  it('diminuir com compra sem preço preserva o médio guardado, sem NaN', () => {
+    const semPreco = asset({
+      quantity: 0.002,
+      avgPriceUsd: 75_000,
+      purchases: [lbtcPurchase('2026-01-10', 100_000), lbtcPurchase('2026-06-10', 100_000)],
+    })
+    const salvo = applyLbtcSave(semPreco, { ...semPreco, quantity: 0.001 })
+    expect(salvo.avgPriceUsd).toBe(75_000)
     expect(salvo.purchases?.[0].remainingSats).toBe(0)
   })
 
@@ -371,8 +362,8 @@ describe('applyLbtcSave', () => {
 describe('lbtcWeightedAvgCost', () => {
   it('média só do que restou das compras, não de tudo que já passou', () => {
     const compras = [
-      { ...lbtcPurchase('2026-01-10', 100_000, 50_000), remainingSats: 0 },
-      lbtcPurchase('2026-06-10', 100_000, 100_000),
+      { ...priced('2026-01-10', 100_000, 50_000), remainingSats: 0 },
+      priced('2026-06-10', 100_000, 100_000),
     ]
     expect(lbtcWeightedAvgCost(compras)).toBe(100_000)
   })
@@ -384,8 +375,8 @@ describe('carriedCostUsdPerBtc', () => {
     const compras = lbtc({
       avgPriceUsd: undefined,
       purchases: [
-        lbtcPurchase('2026-12-01', 100_000, 80_000, 440),
-        lbtcPurchase('2026-12-05', 100_000, 100_000, 550),
+        priced('2026-12-01', 100_000, 80_000, 440),
+        priced('2026-12-05', 100_000, 100_000, 550),
       ],
     })
     expect(carriedCostUsdPerBtc(compras)).toBe(90_000)
@@ -429,7 +420,7 @@ describe('linkLiquidTransfer', () => {
 
   it('carrega o custo dos lotes que saíram e o médio fica o do que restou', () => {
     // 0,002 BTC a 90.000: abertura 0,001 BTC a 100.000 + compra 0,001 BTC a 80.000.
-    const comCompra = lbtc({ purchases: [lbtcPurchase('2026-12-01', 100_000, 80_000, 440)] })
+    const comCompra = lbtc({ purchases: [priced('2026-12-01', 100_000, 80_000, 440)] })
     const r = linkLiquidTransfer([onchain(), comCompra], 'o', txid(1), 101_000)
     expect('error' in r).toBe(false)
     if ('error' in r) return
@@ -467,7 +458,7 @@ describe('linkLiquidTransfer', () => {
 
 describe('unlinkLiquidTransfer', () => {
   it('devolve o L-BTC, tira a marcação e devolve o médio de antes', () => {
-    const compras = [lbtcPurchase('2026-12-01', 100_000, 80_000, 440)]
+    const compras = [priced('2026-12-01', 100_000, 80_000, 440)]
     const linked = linkLiquidTransfer([onchain(), lbtc({ purchases: compras })], 'o', txid(1), 101_000)
     expect('error' in linked).toBe(false)
     if ('error' in linked) return

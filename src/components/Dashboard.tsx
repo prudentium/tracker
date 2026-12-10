@@ -40,6 +40,15 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const [leaving, setLeaving] = useState(false)
   const leaveTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(leaveTimer.current), [])
+  // Confirmação transitória ao guardar uma entrada: só sats, dia e
+  // DePix, para provar na hora que o digitado está certo. Some sozinha.
+  const [notice, setNotice] = useState<string | null>(null)
+  const noticeTimer = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (!notice) return
+    noticeTimer.current = window.setTimeout(() => setNotice(null), 5000)
+    return () => window.clearTimeout(noticeTimer.current)
+  }, [notice])
 
   // Voltar desfaz o empurrão do detalhe, curto; a rolagem da Carteira só é
   // restaurada quando a tela troca de verdade. Movimento reduzido, e
@@ -151,7 +160,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     if (!data.settings.manualRefreshOnly && age > 10 * 60_000) refresh()
   }, [])
 
-  function saveAsset(asset: Asset, extra?: { depixSpent?: number }) {
+  function saveAsset(asset: Asset, extra?: { depixSpent?: number; notice?: string }) {
     const exists = data.assets.some((a) => a.id === asset.id)
     const old = exists ? data.assets.find((a) => a.id === asset.id) : undefined
     // L-BTC: diminuir consome os lotes mais antigos primeiro, e o médio
@@ -167,6 +176,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     // forem de hoje, o registro do dia acompanha, sem trabalho a mais.
     onChange(KIND_INFO[asset.kind].auto ? next : recordTodaySnapshot(next))
     setEditing(null)
+    if (extra?.notice) setNotice(extra.notice)
   }
 
   /**
@@ -258,6 +268,11 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       >
+        {notice && (
+          <div role="status" className="mx-auto mt-3 w-full max-w-xl px-4">
+            <p className="rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm">{notice}</p>
+          </div>
+        )}
         <div
           key={view}
           role="tabpanel"
@@ -394,8 +409,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         <AssetForm
           initial={editing === 'new' ? undefined : editing}
           assets={data.assets}
-          prices={data.prices}
-          history={data.history}
           onSave={saveAsset}
           onDelete={deleteAsset}
           onClose={() => setEditing(null)}

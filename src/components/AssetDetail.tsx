@@ -117,8 +117,14 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
             <p className="tabular text-sm text-muted">
               {(asset.purchases?.length ?? 0) === 1 ? '1 compra registrada' : `${asset.purchases?.length} compras registradas`}
               {' · '}última {lastPurchase.date ? `em ${fmtDay(lastPurchase.date)}` : 'sem data'}: {fmtSats(lastPurchase.sats)}
-              {' · '}
-              {lastPurchase.real ? 'custo real' : 'mercado na entrada'}
+              {/* Compra nova não guarda preço: sem ele, não há origem de
+                  custo para afirmar — nem "real", nem "mercado". */}
+              {lastPurchase.usdPerBtc !== undefined && (
+                <>
+                  {' · '}
+                  {lastPurchase.real ? 'custo real' : 'mercado na entrada'}
+                </>
+              )}
             </p>
           )}
           {asset.kind === 'btc-onchain' && (

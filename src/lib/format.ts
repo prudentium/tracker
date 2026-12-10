@@ -5,6 +5,7 @@ const pct = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDi
 const usdWhole = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const pctShort = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' })
 const qtyFormatters = new Map<number, Intl.NumberFormat>()
+const qty2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export const HIDDEN = '••••••'
 
@@ -22,6 +23,9 @@ export const fmtQty = (v: number, max = 8) => {
   }
   return f.format(v)
 }
+
+/** Quantidade com duas casas sempre: DePix e dinheiro pedem centavos. */
+export const fmtQty2 = (v: number) => qty2.format(v)
 
 export const signedUsd = (v: number) => (v > 0 ? '+' : '') + usd.format(v)
 
