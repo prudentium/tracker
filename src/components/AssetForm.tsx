@@ -86,7 +86,7 @@ function DayField({
           : 'error' in result
             ? result.error === 'futura'
               ? 'Esse dia ainda não chegou. O preço pode ser informado à mão abaixo.'
-              : 'Sem preço guardado para esse dia (a série cobre cerca de um ano). Informe o preço à mão abaixo.'
+              : 'Sem preço guardado para esse dia. Informe o preço à mão abaixo.'
             : `BTC em ${fmtDay(result.date)}: ${fmtUsd(result.usd)}. Preencheu o preço abaixo; ajuste se pagou outro valor.`}
       </span>
     </label>

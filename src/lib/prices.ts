@@ -1,7 +1,8 @@
-import type { PriceHistory, Prices } from './types'
+import type { Asset, BtcMarketPoint, PriceHistory, Prices } from './types'
 import { toLocalDate } from './format'
 import { isAbortError, readJson, sleep, withTimeout } from './net'
-import { isPositive, isRecord } from './validate'
+import { isInflow } from './pl'
+import { isInt, isPositive, isRecord } from './validate'
 
 const CG = 'https://api.coingecko.com/api/v3'
 // Os mesmos tetos do cofre: preço que a abertura recusaria nem entra.
@@ -16,6 +17,13 @@ async function coinGecko(path: string, maxBytes: number, signal?: AbortSignal): 
   return readJson(res, maxBytes, TOO_LARGE, INVALID)
 }
 
+/**
+ * Preço de agora continua na CoinGecko, numa consulta só: a mempool não tem
+ * real, e o DePix sai do par BTC/USD ÷ BTC/BRL da mesma resposta. Trocar só
+ * o BTC de agora somaria uma consulta e um modo de falha, e misturaria fontes
+ * dentro do câmbio; a diferença de centavos entre agora e a última hora da
+ * série não paga isso.
+ */
 export async function fetchPrices(signal?: AbortSignal): Promise<Prices> {
   const j = await coinGecko('/simple/price?ids=bitcoin,usd-coin&vs_currencies=brl,usd', 64_000, signal)
   const pair = (x: unknown) =>
@@ -46,48 +54,153 @@ async function daily(id: string, currency: string, days: number, signal?: AbortS
   return [...byDay.entries()]
 }
 
+const MEMPOOL_TOO_LARGE = 'mempool.space devolveu uma série de preços grande demais'
+
 /**
- * Séries diárias amplas, nas mesmas duas consultas de sempre: BTC/USD de 365
- * dias (o teto da CoinGecko sem chave) e USDC/BRL de 365 como câmbio, que é
- * o que dá preço ao DePix e converte correções antigas com data. Nunca se
- * pergunta o preço de uma data específica, que entregaria os dias de compra;
- * o casamento é local. Pontos já em cache são mantidos, então as séries só
- * crescem. A BTC/BRL legada fica preservada e sem uso: ponto além de 365 dias
- * não tem câmbio do dia, então não vira dólar inventado.
+ * A série completa BTC/USD da mempool, numa consulta genérica: só a moeda,
+ * nunca timestamp nem data de compra, que ao mesmo servidor que viu os
+ * endereços entregaria o jogo. Medido em 2026-12-10: 35.694 pontos de
+ * 2010-07-19 até a hora da busca, semanal até fevereiro de 2022, diária até
+ * o fim de 2022 e de hora em hora depois; 1,15 MB de JSON, uns 212 kB no fio
+ * com gzip, CORS liberado e ordem do mais novo para o mais velho. Os tetos
+ * têm folga para anos de pontos de hora, e bater neles é erro dito. Limite
+ * do servidor (429) para na hora, sem insistir nem trocar de fonte.
+ */
+async function mempoolBtc(signal?: AbortSignal): Promise<BtcMarketPoint[]> {
+  const res = await fetch('https://mempool.space/api/v1/historical-price?currency=USD', {
+    signal: withTimeout(signal, 30_000),
+  })
+  if (res.status === 429) throw new Error('mempool.space limitou os preços por agora (429)')
+  if (!res.ok) throw new Error(`mempool.space respondeu ${res.status}`)
+  const j = await readJson(res, 4_000_000, MEMPOOL_TOO_LARGE, INVALID)
+  if (!isRecord(j) || !Array.isArray(j.prices) || !j.prices.length) throw new Error(INVALID)
+  if (j.prices.length > 150_000) throw new Error(MEMPOOL_TOO_LARGE)
+  const latest = Math.floor(Date.now() / 1000) + 2 * 86_400
+  const points: BtcMarketPoint[] = []
+  for (const point of j.prices) {
+    if (!isRecord(point) || !isInt(point.time, latest) || point.time < Date.UTC(2009, 0, 1) / 1000) throw new Error(INVALID)
+    if (!isPositive(point.USD, MAX_PRICE)) throw new Error(INVALID)
+    points.push({ time: point.time, usd: point.USD })
+  }
+  points.sort((a, b) => a.time - b.time)
+  if (points.some((p, i) => i > 0 && p.time === points[i - 1].time)) throw new Error(INVALID)
+  return points
+}
+
+/** Um ponto por dia local, o último do dia: é o que fica no cofre. */
+function dailyBtc(points: BtcMarketPoint[]): [string, number][] {
+  const byDay = new Map<string, number>()
+  for (const p of points) byDay.set(toLocalDate(new Date(p.time * 1000)), p.usd)
+  const out = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  if (out.length > 10_000) throw new Error(MEMPOOL_TOO_LARGE)
+  return out
+}
+
+/**
+ * Quando a série completa vale outra busca. Cofre antigo, sem carimbo da
+ * mempool, busca já. Depois, no máximo uma vez por semana para o gráfico não
+ * acumular buraco — ou antes, se apareceu entrada confirmada dentro da série
+ * ainda sem o ponto da hora casado (carteira nova, entrada nova, histórico
+ * refeito), com um dia de respiro desde a última busca. No meio-tempo a
+ * entrada recente usa a diária guardada e o preço de agora, então série
+ * velha não vira "sem preço" nem download a cada abertura.
+ */
+export function btcHistoryDue(history: PriceHistory | undefined, assets: Asset[], now = Date.now()): boolean {
+  if (!history?.btcFetchedAt || !history.btcUsd.length) return true
+  const age = now - Date.parse(history.btcFetchedAt)
+  if (!Number.isFinite(age) || age < 0 || age >= 7 * 86_400_000) return true
+  if (age < 86_400_000) return false
+  const first = history.btcUsd.map((p) => p[0]).sort()[0]
+  return assets.some(
+    (a) =>
+      a.kind === 'btc-onchain' &&
+      (a.txHistory?.events ?? []).some(
+        (e) =>
+          e.confirmed &&
+          e.time !== undefined &&
+          e.marketUsd === undefined &&
+          isInflow(e) &&
+          toLocalDate(new Date(e.time * 1000)) >= first,
+      ),
+  )
+}
+
+/**
+ * O preço de agora, quando é de hoje, entra na diária guardada: o dia aberto
+ * não vira buraco até a próxima busca completa, que substitui a série
+ * inteira pela da mempool. Preço velho em cache nunca ganha data nova.
+ */
+export function withCurrentBtcPrice(history: PriceHistory, prices: Prices | undefined, today = toLocalDate(new Date())): PriceHistory {
+  if (!prices || toLocalDate(new Date(prices.updatedAt)) !== today) return history
+  const byDay = new Map(history.btcUsd)
+  byDay.set(today, prices.btc.usd)
+  return { ...history, btcUsd: [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])) }
+}
+
+export interface HistoryFetch {
+  history: PriceHistory
+  /** Série crua completa, só quando veio nesta rodada, para casar entradas. */
+  btcPoints?: BtcMarketPoint[]
+  btcError?: string
+  fxError?: string
+}
+
+/**
+ * Histórico de preços sem consulta por data: BTC/USD completo da mempool,
+ * quando devido, e câmbio USDC/BRL de 365 dias da CoinGecko, que é o que dá
+ * preço ao DePix e converte correções antigas com data. Pontos de câmbio em
+ * cache são mantidos, então ele só cresce. A BTC/BRL legada fica preservada
+ * e sem uso.
  *
- * Câmbio que falha ou vem quebrado não derruba a série do BTC que acabou de
- * chegar nem apaga o câmbio em cache: volta junto, como erro dito.
+ * Cada metade falha sozinha: série que falha ou vem quebrada mantém o cache
+ * bom e volta como erro dito, sem carimbo novo fingindo busca feita. Série
+ * completa que encolheu em relação à guardada também é recusada, para uma
+ * mudança do servidor não apagar o passado em silêncio.
  */
 export async function fetchHistory(
   signal?: AbortSignal,
   previous?: PriceHistory,
-): Promise<{ history: PriceHistory; fxError?: string }> {
-  // Sequencial e independente, nunca Promise.all: sem chave a CoinGecko
-  // limita por IP e devolve 429 com facilidade, e antes uma falha do USDC
-  // derrubava a série ampla do BTC junto, em silêncio. BTC vem primeiro;
-  // câmbio que falha mantém o cache.
-  const merge = (old: [string, number][] = [], fresh: [string, number][]) => {
-    const byDay = new Map(old)
-    for (const [day, price] of fresh) byDay.set(day, price)
-    return [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-4000)
+  want: { btc: boolean; fx: boolean } = { btc: true, fx: true },
+): Promise<HistoryFetch> {
+  let btcUsd = previous?.btcUsd ?? []
+  let btcFetchedAt = previous?.btcFetchedAt
+  let btcPoints: BtcMarketPoint[] | undefined
+  let btcError: string | undefined
+  if (want.btc) {
+    try {
+      const points = await mempoolBtc(signal)
+      const reduced = dailyBtc(points)
+      if (previous?.btcFetchedAt && btcUsd.length && reduced[0][0] > btcUsd[0][0]) throw new Error(INVALID)
+      btcPoints = points
+      btcUsd = reduced
+      btcFetchedAt = new Date().toISOString()
+    } catch (e) {
+      if (isAbortError(e)) throw e
+      btcError = e instanceof Error ? e.message : INVALID
+    }
   }
-  const btcUsd = merge(previous?.btcUsd, await daily('bitcoin', 'usd', 365, signal))
-  await sleep(1200, signal)
+
+  let usdcBrl = previous?.usdcBrl ?? []
+  let fetchedAt = previous?.fetchedAt ?? new Date(0).toISOString()
   let fxError: string | undefined
-  const fx = await daily('usd-coin', 'brl', 365, signal).catch((e: Error) => {
-    if (isAbortError(e)) throw e
-    fxError = e.message
-    return [] as [string, number][]
-  })
+  if (want.fx) {
+    // Respiro antes da CoinGecko sem chave, que limita por IP e já deu 429
+    // aqui: o preço de agora desta mesma rodada veio dela.
+    await sleep(1200, signal)
+    try {
+      const byDay = new Map(usdcBrl)
+      for (const [day, price] of await daily('usd-coin', 'brl', 365, signal)) byDay.set(day, price)
+      usdcBrl = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-4000)
+      fetchedAt = new Date().toISOString()
+    } catch (e) {
+      if (isAbortError(e)) throw e
+      fxError = e instanceof Error ? e.message : INVALID
+    }
+  }
   return {
-    history: {
-      // Câmbio falhou: o carimbo não diz "buscado hoje", senão a próxima
-      // atualização do dia nem tenta de novo.
-      fetchedAt: fxError ? (previous?.fetchedAt ?? new Date(0).toISOString()) : new Date().toISOString(),
-      btcBrl: previous?.btcBrl ?? [],
-      btcUsd,
-      usdcBrl: merge(previous?.usdcBrl, fx),
-    },
+    history: { fetchedAt, btcFetchedAt, btcBrl: previous?.btcBrl ?? [], btcUsd, usdcBrl },
+    btcPoints,
+    btcError,
     fxError,
   }
 }

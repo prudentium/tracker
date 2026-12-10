@@ -15,9 +15,9 @@ export interface BtcPricePoint {
 /**
  * O único gráfico da home: preço do BTC com os movimentos on-chain marcados.
  *
- * A linha é a série diária BTC/USD que já mora no cofre para o L/P (a mesma
- * consulta ampla da CoinGecko de sempre, nenhuma consulta nova, nada de
- * intradiário); os marcadores vêm do histórico on-chain já em cache. O
+ * A linha é a série diária BTC/USD que já mora no cofre para o L/P (a
+ * completa da mempool reduzida a um ponto por dia, nenhuma consulta nova,
+ * nada de intradiário); os marcadores vêm do histórico on-chain já em cache. O
  * casamento dia a dia acontece aqui, no aparelho, então nenhum servidor
  * fica sabendo em que dias as moedas chegaram. Responde a pergunta que
  * nenhum app genérico responde: comprei bem, ou comprei no topo?

@@ -1,12 +1,12 @@
 /**
  * L/P híbrido do BTC on-chain: quantidades e datas vêm da cadeia, o preço de
- * cada entrada é o BTC/USD do dia (estimativa) ou a correção manual do preço
+ * cada entrada é o mercado na entrada (estimativa) ou a correção manual do preço
  * pago. Nada aqui vai para a rede: a série de preços é ampla e o casamento
  * de datas acontece no aparelho, então nenhum servidor fica sabendo em que
  * dias as moedas chegaram.
  *
  * Custo médio, com duas pilhas: sats com preço e sats sem preço. Entrada sem
- * preço (mais antiga que a série gratuita, por exemplo) fica fora do L/P,
+ * preço (anterior à série, por exemplo) fica fora do L/P,
  * nunca vira lucro de custo zero. Saída reduz as duas pilhas na proporção e
  * o custo junto; taxa de transferência própria reduz a quantidade e mantém
  * o custo. Não há L/P realizado: a cadeia não sabe se a saída foi venda,
@@ -14,7 +14,7 @@
  * valor recebido seria mentira. Também não é ferramenta de imposto.
  */
 import { toLocalDate } from './format'
-import type { Asset, BtcTxEvent } from './types'
+import type { Asset, BtcMarketPoint, BtcTxEvent } from './types'
 
 export interface PricedReceive {
   event: BtcTxEvent
@@ -22,7 +22,7 @@ export interface PricedReceive {
   date: string
   /** Preço usado por BTC, em USD; ausente = sem preço. */
   priceUsd?: number
-  /** Veio da correção manual, não da série do dia. */
+  /** Veio da correção manual, não do mercado na entrada. */
   corrected: boolean
 }
 
@@ -31,16 +31,15 @@ export interface CostBasis {
   unpricedSats: number
   costUsd: number
   receives: PricedReceive[]
-  /** Alguma entrada com preço ainda usa a estimativa do dia. */
+  /** Alguma entrada com preço ainda usa o mercado na entrada. */
   estimated: boolean
   /** Saída maior que o saldo conhecido: histórico truncado ou incompleto. */
   incomplete: boolean
 }
 
 /**
- * Preço do dia na série local. Aceita o ponto mais recente até 3 dias antes
- * (fim de semana da fonte, entrada de hoje com série de ontem); antes do
- * começo da série não há preço, em vez de esticar o primeiro ponto.
+ * Preço do dia numa série diária local, para o câmbio: ponto mais recente até
+ * 3 dias antes. Antes do começo não há preço, em vez de esticar o primeiro.
  */
 export function priceOn(series: [string, number][], date: string): number | undefined {
   let best: [string, number] | undefined
@@ -52,6 +51,55 @@ export function priceOn(series: [string, number][], date: string): number | unde
 
 /** Entrada de moedas: recebimento externo, ou mistura com líquido positivo. */
 export const isInflow = (e: BtcTxEvent) => (e.kind === 'receive' || e.kind === 'mixed') && e.netSats > 0
+
+const DAY = 86_400
+
+/**
+ * Mercado na entrada, na série crua completa: o ponto mais próximo da hora
+ * do bloco, desde que os pontos que cercam a entrada estejam a no máximo
+ * 8 dias um do outro. A folga é a da própria fonte, medida em 2026-12-10:
+ * semanal de 2010 até fevereiro de 2022, diária até o fim de 2022 e de hora
+ * em hora depois, sem buraco maior que 7 dias. Buraco maior que isso, ou
+ * entrada antes do primeiro ponto, fica sem preço em vez de ganhar um preço
+ * de outra época. Depois do último ponto, só até 24 horas: cobre a entrada
+ * confirmada entre a última hora da série e a busca, sem esticar série velha.
+ * Empate fica com o ponto anterior. Continua sendo mercado na entrada, não
+ * preço pago: a hora do bloco é a do minerador e a compra pode ser de outro dia.
+ */
+export function marketPriceAt(points: BtcMarketPoint[], time: number): BtcMarketPoint | undefined {
+  if (!points.length || time < points[0].time) return undefined
+  let lo = 0
+  let hi = points.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (points[mid].time <= time) lo = mid + 1
+    else hi = mid
+  }
+  const before = points[lo - 1]
+  const after = points[lo]
+  if (!after) return time - before.time <= DAY ? before : undefined
+  if (after.time - before.time > 8 * DAY) return undefined
+  return time - before.time <= after.time - time ? before : after
+}
+
+/**
+ * Casa a série crua com as entradas confirmadas e devolve os ativos com só o
+ * ponto de cada entrada guardado. A série de horas morre aqui, em memória.
+ * Correção manual não é tocada e continua vencendo na conta; entrada que a
+ * série nova não cobre perde o mercado velho, em vez de ele passar por novo.
+ */
+export function matchMarketPrices(assets: Asset[], points: BtcMarketPoint[]): Asset[] {
+  if (!points.length) return assets
+  return assets.map((asset) => {
+    if (asset.kind !== 'btc-onchain' || !asset.txHistory) return asset
+    const events = asset.txHistory.events.map((event) => {
+      if (!event.confirmed || event.time === undefined || !isInflow(event)) return event
+      const point = marketPriceAt(points, event.time)
+      return { ...event, marketUsd: point?.usd, marketTime: point?.time }
+    })
+    return { ...asset, txHistory: { ...asset.txHistory, events } }
+  })
+}
 
 /**
  * Custo do ativo a partir do histórico em cache, ou nada sem histórico
@@ -96,7 +144,10 @@ export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdc
       const fx = priceOn(usdcBrl, date)
       const corrected = c?.usd ?? (c?.brl && fx ? c.brl / fx : undefined)
       // Correção que não converte não é substituída por estimativa em silêncio.
-      const priceUsd = corrected ?? (c ? undefined : priceOn(btcUsd, date))
+      // Sem correção: o ponto da hora casado na busca completa; entrada que
+      // chegou depois dela usa a diária guardada até a próxima busca.
+      const daily = btcPriceOn(btcUsd, date, date)
+      const priceUsd = corrected ?? (c ? undefined : (event.marketUsd ?? ('error' in daily ? undefined : daily.usd)))
       receives.push({ event, date, priceUsd, corrected: corrected !== undefined })
       if (priceUsd) {
         pricedSats += event.netSats
@@ -164,11 +215,12 @@ export type BtcDayPrice = { usd: number; date: string } | { error: 'invalida' | 
  * O dia da compra a pessoa acha no app da carteira; o preço do BTC em dólar
  * naquele dia, não — ainda mais tendo comprado em real. O preço sai da série
  * ampla BTC/USD já guardada no aparelho, casada aqui dentro: nenhuma consulta
- * por data, nenhum servidor fica sabendo o dia. Mesma regra do resto do L/P:
- * ponto mais recente até 3 dias antes, com a data dele devolvida para a tela
- * dizer qual preço usou. Fora da série (cerca de um ano), em buraco maior ou
- * em dia futuro, não inventa preço: o campo manual continua lá. É o preço do
- * dia, não o da hora exata, por isso quem chama deixa o número editável.
+ * por data, nenhum servidor fica sabendo o dia. A diária completa é semanal
+ * nos anos velhos, então vale o ponto mais próximo até 3 dias, com a data
+ * dele devolvida para a tela dizer qual preço usou; empate fica com o
+ * anterior. Antes do começo da série, em buraco maior ou em dia futuro, não
+ * inventa preço: o campo manual continua lá. É preço de mercado do dia, não
+ * o pago, por isso quem chama deixa o número editável.
  */
 export function btcPriceOn(btcUsd: [string, number][] = [], date: string, today = toLocalDate(new Date())): BtcDayPrice {
   const parsed = new Date(`${date}T00:00:00Z`)
@@ -176,8 +228,14 @@ export function btcPriceOn(btcUsd: [string, number][] = [], date: string, today 
     return { error: 'invalida' }
   }
   if (date > today) return { error: 'futura' }
+  const days = (d: string) => Math.abs(Date.parse(date) - Date.parse(d)) / 864e5
+  let first: string | undefined
   let best: [string, number] | undefined
-  for (const p of btcUsd) if (p[0] <= date && p[1] > 0 && (!best || p[0] > best[0])) best = p
-  if (!best || (Date.parse(date) - Date.parse(best[0])) / 864e5 > 3) return { error: 'sem-preco' }
+  for (const p of btcUsd) {
+    if (p[1] <= 0) continue
+    if (!first || p[0] < first) first = p[0]
+    if (!best || days(p[0]) < days(best[0]) || (days(p[0]) === days(best[0]) && p[0] < best[0])) best = p
+  }
+  if (!first || !best || date < first || days(best[0]) > 3) return { error: 'sem-preco' }
   return { usd: best[1], date: best[0] }
 }

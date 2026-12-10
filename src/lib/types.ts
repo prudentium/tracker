@@ -43,6 +43,14 @@ export interface BtcTxEvent {
   /** Hora do bloco, em segundos; ausente sem confirmação. */
   time?: number
   refs: string[]
+  /**
+   * Mercado na entrada: ponto da série completa da mempool mais próximo da
+   * hora do bloco, casado no aparelho. Não é preço pago nem correção manual;
+   * guardar só este ponto evita guardar dezenas de milhares de horas.
+   */
+  marketUsd?: number
+  /** Hora do ponto de mercado usado, em segundos. */
+  marketTime?: number
 }
 
 /**
@@ -141,12 +149,25 @@ export interface Snapshot {
   btcSats?: number
 }
 
-/** Séries diárias: BTC/USD, câmbio USDC/BRL e a BTC/BRL legada, sem uso. */
+/**
+ * Séries diárias: BTC/USD completo da mempool reduzido a um ponto por dia,
+ * câmbio USDC/BRL da CoinGecko e a BTC/BRL legada, sem uso. `fetchedAt` é o
+ * carimbo do câmbio; o BTC tem o seu, porque a cadência dos dois é outra.
+ */
 export interface PriceHistory {
   fetchedAt: string
+  /** Última busca da série completa da mempool; ausente em cofre antigo. */
+  btcFetchedAt?: string
   btcBrl: [string, number][]
   btcUsd: [string, number][]
   usdcBrl: [string, number][]
+}
+
+/** Ponto cru da série de mercado, só em memória durante o casamento. */
+export interface BtcMarketPoint {
+  /** Segundos desde a época. */
+  time: number
+  usd: number
 }
 
 export interface VaultData {

@@ -2,8 +2,8 @@ import { fetchUsdcBalance } from './base'
 import { addressInSource, fetchBtcBalance, historyCoverage, parseBtcSource, type HistoryCoverage } from './btc'
 import { isAbortError } from './net'
 import { toLocalDate } from './format'
-import { btcCostBasis, migrateTxPrices } from './pl'
-import { fetchHistory, fetchPrices } from './prices'
+import { btcCostBasis, matchMarketPrices, migrateTxPrices } from './pl'
+import { btcHistoryDue, fetchHistory, fetchPrices, withCurrentBtcPrice } from './prices'
 import type { Asset, AssetKind, PriceHistory, PricePair, Prices, Snapshot, VaultData } from './types'
 
 export const KIND_INFO: Record<
@@ -120,7 +120,7 @@ export function totals(vals: AssetValuation[]) {
 export interface OnchainAverage {
   /** Custo médio por BTC, em dólar. */
   priceUsd: number
-  /** Algum custo incluído veio do preço do dia da entrada. */
+  /** Algum custo incluído veio do mercado na entrada. */
   estimated: boolean
   /** Há on-chain com saldo sem custo, sats sem preço ou histórico parcial. */
   partial: boolean
@@ -309,7 +309,7 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
     })
 
   // BTC sequencial para respeitar o rate limit do mempool.space
-  const assets = [...data.assets]
+  let assets = [...data.assets]
   let cancelled = false
   for (const [i, a] of auto.entries()) {
     if (options.signal?.aborted) {
@@ -343,20 +343,30 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
   for (const a of assets) if (a.error && auto.some((x) => x.id === a.id)) errors.push(`${a.label}: ${a.error}`)
 
   let history = data.history
-  let historyError: string | undefined
+  const historyErrors: string[] = []
   const today = toLocalDate(new Date())
-  // Sem série em dólar (cofre de antes da moeda única) ou curta: busca mesmo no mesmo dia.
-  if (!history || toLocalDate(new Date(history.fetchedAt)) !== today || (history.btcUsd?.length ?? 0) < 300) {
-    const fetched = await fetchHistory(options.signal, data.history).catch((e: Error) => {
-      // Falha dita, não engolida: série curta sem aviso vira "sem preço" misterioso.
-      if (!isAbortError(e)) historyError = `Histórico de preços: ${e.message}. Atualize de novo em um minuto.`
+  // Cadências separadas: câmbio uma vez por dia, série completa do BTC só
+  // quando devida (ver btcHistoryDue), nunca a cada abertura.
+  const want = {
+    btc: btcHistoryDue(history, assets),
+    fx: !history || toLocalDate(new Date(history.fetchedAt)) !== today,
+  }
+  if (want.btc || want.fx) {
+    const fetched = await fetchHistory(options.signal, data.history, want).catch((e: Error) => {
+      // Falha dita, não engolida: série velha sem aviso vira "sem preço" misterioso.
+      if (!isAbortError(e)) historyErrors.push(`Histórico de preços: ${e.message}. Atualize de novo em um minuto.`)
       return undefined
     })
     if (fetched) {
       history = fetched.history
-      if (fetched.fxError) historyError = `Câmbio do histórico: ${fetched.fxError}. O câmbio em cache ficou.`
+      // A série crua casa as entradas aqui e morre em memória; no cofre
+      // ficam a diária reduzida e o ponto de cada entrada.
+      if (fetched.btcPoints) assets = matchMarketPrices(assets, fetched.btcPoints)
+      if (fetched.btcError) historyErrors.push(`Histórico de preços: ${fetched.btcError}. A série em cache ficou.`)
+      if (fetched.fxError) historyErrors.push(`Câmbio do histórico: ${fetched.fxError}. O câmbio em cache ficou.`)
     }
   }
+  if (history) history = withCurrentBtcPrice(history, pricesRes, today)
   if (options.signal?.aborted) {
     return { data: { ...data, assets, prices: pricesRes, history }, errors: [], cancelled: true }
   }
@@ -370,7 +380,7 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
     else errors.push('Registro do dia fora dos limites e não foi gravado.')
   }
 
-  if (historyError) errors.push(historyError)
+  errors.push(...historyErrors)
   return { data: { ...data, assets, prices: pricesRes, history, snapshots }, errors, cancelled: false }
 }
 

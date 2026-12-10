@@ -26,9 +26,10 @@ export default function Privacy({ onBack }: { onBack: () => void }) {
           veem o seu IP e podem ligar entre si os endereços consultados.
         </p>
         <p>
-          O xpub em si nunca sai daqui: os endereços são derivados no aparelho. Os preços vêm da
-          CoinGecko em séries amplas, nunca por data de compra: o casamento com as suas entradas
-          acontece aqui, e as correções de preço ficam só no cofre.
+          O xpub em si nunca sai daqui: os endereços são derivados no aparelho. O histórico de
+          preço do BTC vem do mempool.space numa série genérica completa, e o preço de agora e o
+          câmbio, da CoinGecko em séries amplas — nunca por data de compra: o casamento com as
+          suas entradas acontece aqui, e as correções de preço ficam só no cofre.
         </p>
         <p className="text-muted">
           O backup é cifrado com a sua senha atual. Para restaurar, você precisará dela. O CSV é

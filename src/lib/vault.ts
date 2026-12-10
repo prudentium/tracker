@@ -185,12 +185,16 @@ function validTxHistory(x: unknown): BtcHistoryCache | undefined {
     if (e.netSats !== e.inSats - e.outSats || typeof e.confirmed !== 'boolean') return undefined
     if (e.blockHeight !== undefined && !int(e.blockHeight, 1e8)) return undefined
     if (e.time !== undefined && !int(e.time, 1e11)) return undefined
+    if (e.marketUsd !== undefined && (!num(e.marketUsd, 1e12) || e.marketUsd <= 0)) return undefined
+    if (e.marketTime !== undefined && !int(e.marketTime, 1e11)) return undefined
+    if ((e.marketUsd === undefined) !== (e.marketTime === undefined)) return undefined
     if (!Array.isArray(e.refs) || !e.refs.length || e.refs.length > 1000 || !e.refs.every(ref)) return undefined
     events.push({
       txid: e.txid, kind: e.kind as BtcHistoryCache['events'][number]['kind'],
       netSats: e.netSats, inSats: e.inSats, outSats: e.outSats, feeSats: e.feeSats,
       confirmed: e.confirmed, blockHeight: e.blockHeight as number | undefined,
       time: e.time as number | undefined, refs: e.refs as string[],
+      marketUsd: e.marketUsd as number | undefined, marketTime: e.marketTime as number | undefined,
     })
   }
   if (new Set(events.map((e) => e.txid)).size !== events.length) return undefined
@@ -285,10 +289,13 @@ function validHistory(x: unknown): PriceHistory | undefined {
   // As séries acumulam anos no cache. Cofre de antes da moeda única não tem
   // btcUsd: abre com ela vazia e a próxima atualização busca.
   const btcBrl = series(x.btcBrl ?? [], 5000)
-  const btcUsd = series(x.btcUsd ?? [], 5000)
+  // Um ponto por dia desde 2010, com folga de décadas sem cortar o passado.
+  const btcUsd = series(x.btcUsd ?? [], 10_000)
   const usdcBrl = series(x.usdcBrl, 5000)
   const fetchedAt = timestamp(x.fetchedAt)
-  return btcBrl && btcUsd && usdcBrl && fetchedAt ? { fetchedAt, btcBrl, btcUsd, usdcBrl } : undefined
+  return btcBrl && btcUsd && usdcBrl && fetchedAt
+    ? { fetchedAt, btcFetchedAt: timestamp(x.btcFetchedAt), btcBrl, btcUsd, usdcBrl }
+    : undefined
 }
 
 /**
