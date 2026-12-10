@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { HIDDEN, fmtPct, fmtSats, fmtUsd, relativeTime, signedUsd } from '../lib/format'
+import { HIDDEN, fmtSats, fmtUsd, relativeTime } from '../lib/format'
 import { countAt, shouldCount } from '../lib/motion'
 import type { totals } from '../lib/portfolio'
 import Segmented from './Segmented'
@@ -7,14 +7,14 @@ import Segmented from './Segmented'
 interface Props {
   total: ReturnType<typeof totals>
   pricesAt?: string
+  /** Algum ativo com saldo sem preço: o total pode parecer completo sem ser. */
+  unpriced: boolean
   hidden: boolean
 }
 
 /**
- * O número da home, e só ele: lente dólar/sats e L/P numa
- * pílula curta. A ressalva inteira mora no detalhe do L/P; aqui fica
- * "est." e "parcial" separados — estimado é mercado na entrada,
- * parcial é faltar custo de BTC (caixa fica fora do L/P de propósito) — com o nome acessível dizendo o resto.
+ * O número da home, e só ele: lente dólar/sats, sem L/P. A única ressalva
+ * que resta é "sem preço", sobre o valor de hoje, não sobre ganho.
  */
 /**
  * O número conta até o valor novo quando a atualização chega — só mudança
@@ -46,23 +46,20 @@ function useCounted(value: number, enabled: boolean): number {
   return shown
 }
 
-export default function Summary({ total, pricesAt, hidden }: Props) {
+export default function Summary({ total, pricesAt, unpriced, hidden }: Props) {
   const [lens, setLens] = useState<'usd' | 'sats'>('usd')
   const h = (s: string) => (hidden ? HIDDEN : s)
-  const tone =
-    total.pnl > 0 ? 'bg-gain/12 text-gain' : total.pnl < 0 ? 'bg-loss/12 text-loss' : 'bg-surface text-muted'
-  const caveat = [total.estimated && 'estimado', total.partial && 'só na parte com preço'].filter(Boolean).join(', ')
   // Cada régua conta na sua: trocar de lente não conta de uma para a outra.
   // Sats é o patrimônio inteiro convertido, todos os ativos, sem seleção.
   const usd = useCounted(total.usd, !hidden)
   const sats = useCounted(total.sats, !hidden)
-  const tags = [total.estimated && 'est.', total.partial && 'parcial'].filter(Boolean).join(' · ')
 
   return (
     <section aria-label="Patrimônio total" className="flex flex-col gap-1 pt-3">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted">
           Patrimônio <span className="text-xs">· {relativeTime(pricesAt)}</span>
+          {!hidden && unpriced && <span className="text-xs"> · sem preço</span>}
         </p>
         <Segmented value={lens} onChange={setLens} label="Moeda do total" options={[['usd', 'US$'], ['sats', 'sats']]} />
       </div>
@@ -88,21 +85,11 @@ export default function Summary({ total, pricesAt, hidden }: Props) {
           </span>
         )}
       </p>
-      <div className="tabular flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-        {lens === 'sats' && <span className="text-muted">{h(fmtUsd(usd))}</span>}
-        {total.cost > 0 &&
-          (hidden ? (
-            <span className="text-muted">{HIDDEN}</span>
-          ) : (
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[13px] font-medium ${tone}`}
-              title={caveat || undefined}
-            >
-              {signedUsd(total.pnl)} · {fmtPct(total.pnlPct)}
-              {tags && <span className="opacity-70"> {tags}<span className="sr-only"> ({caveat})</span></span>}
-            </span>
-          ))}
-      </div>
+      {lens === 'sats' && (
+        <div className="tabular flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+          <span className="text-muted">{h(fmtUsd(usd))}</span>
+        </div>
+      )}
     </section>
   )
 }

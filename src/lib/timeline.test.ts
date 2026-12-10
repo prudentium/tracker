@@ -57,8 +57,25 @@ describe('preço do BTC com movimentos marcados', () => {
   it('movimento em dia sem preço fica no ponto, sem preço inventado', () => {
     const points = btcPriceWindow(series, [asset([ev('a', noon(2026, 12, 5), 4_000)])], 30, undefined, now)
     expect(points.find((p) => p.date === '2026-12-05')).toEqual({
-      date: '2026-12-05', price: null, inSats: 4_000, outSats: 0,
+      date: '2026-12-05', price: null, inSats: 4_000, outSats: 0, manualInSats: 0,
     })
+  })
+
+  it('compra manual com data marca o dia com o mesmo ponto; sem data não marca', () => {
+    const lbtc: Asset = {
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.02, avgPriceBrl: 0,
+      purchases: [
+        { date: '2026-12-03', sats: 12_000, usdPerBtc: 100_000, real: false },
+        { date: '2026-12-03', sats: 3_000, depix: 300, usdPerBtc: 90_000, real: true },
+        { sats: 50_000, usdPerBtc: 90_000, real: false },
+      ],
+    }
+    const points = btcPriceWindow(series, [lbtc], 30, undefined, now)
+    expect(points.find((p) => p.date === '2026-12-03')).toMatchObject({ manualInSats: 15_000, manualLabel: 'L-BTC' })
+    // A compra sem data não inventa dia: nenhum outro ponto ganha marca manual.
+    expect(points.filter((p) => p.manualInSats > 0).map((p) => p.date)).toEqual(['2026-12-03'])
+    // Só compras manuais, sem on-chain: o dia continua no gráfico.
+    expect(points.find((p) => p.date === '2026-12-03')).toMatchObject({ inSats: 0, outSats: 0 })
   })
 
   it('preço atual entra no dia em que foi buscado, por cima do diário', () => {

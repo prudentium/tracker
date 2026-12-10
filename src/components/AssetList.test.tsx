@@ -19,23 +19,30 @@ const val: AssetValuation = {
 }
 
 describe('AssetList', () => {
-  it('nome inteiro na linha, L/P curto na segunda linha', () => {
+  it('nome inteiro na linha, quantidade e valor, sem L/P', () => {
     const html = renderToStaticMarkup(<AssetList vals={[val]} hasPrices hidden={false} onSelect={() => {}} />)
     expect(html).toContain('BTC on-chain')
     expect(html).toContain('col-span-2')
-    expect(html).toContain('+25,1%')
-    expect(html).not.toContain('200,40')
-  })
-
-  it('parcial sem estimativa não vira est.', () => {
-    const html = renderToStaticMarkup(
-      <AssetList vals={[{ ...val, pnlEstimated: false, unpricedSats: 500 }]} hasPrices hidden={false} onSelect={() => {}} />,
-    )
-    expect(html).toContain('parcial')
+    expect(html).toContain('1.000.000 sats')
+    expect(html).toContain('US$\u00a0200,00')
+    expect(html).not.toContain('%')
     expect(html).not.toContain('est.')
+    expect(html).not.toContain('parcial')
   })
 
-  it('modo oculto continua sem valor, quantidade nem L/P', () => {
+  it('sem preços, ativo com saldo diz "sem preço", nunca US$ 0,00', () => {
+    const html = renderToStaticMarkup(<AssetList vals={[val]} hasPrices={false} hidden={false} onSelect={() => {}} />)
+    expect(html).toContain('sem preço')
+    expect(html).not.toContain('US$\u00a00,00')
+    // Quantidade zero é zero de verdade, não falta de preço.
+    const zero = renderToStaticMarkup(
+      <AssetList vals={[{ ...val, asset: { ...val.asset, quantity: 0 }, valueUsd: 0 }]} hasPrices={false} hidden={false} onSelect={() => {}} />,
+    )
+    expect(zero).toContain('US$\u00a00,00')
+    expect(zero).not.toContain('sem preço')
+  })
+
+  it('modo oculto continua sem valor nem quantidade', () => {
     const html = renderToStaticMarkup(<AssetList vals={[val]} hasPrices hidden onSelect={() => {}} />)
     expect(html).toContain('BTC on-chain')
     expect(html).not.toMatch(/1\.000|sats|%/)

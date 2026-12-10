@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Asset, PriceHistory } from '../lib/types'
-import Chart, { averageLabel, vsAverage } from './Chart'
+import Chart from './Chart'
 import Goals from './Goals'
 
 // Valores inventados, como nos outros testes de tela.
@@ -55,33 +55,32 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).toContain('stroke="var(--color-muted)"')
   })
 
-  it('médio tracejado com ressalvas; fora da faixa, seta na borda sem esticar o eixo', () => {
-    const dentro = renderToStaticMarkup(
-      <Chart history={history} assets={[wallet]} average={{ priceUsd: 105_000, estimated: true, partial: true }} hidden={false} />,
-    )
-    expect(dentro).toContain('stroke-dasharray="4 4"')
-    expect(dentro).toContain('105.000 est. · parcial')
-    // Bem abaixo da faixa do período: sem linha, sem eixo esticado, seta para baixo.
-    const abaixo = renderToStaticMarkup(
-      <Chart history={history} assets={[wallet]} average={{ priceUsd: 42_100, estimated: false, partial: false }} hidden={false} />,
-    )
-    expect(abaixo).not.toContain('stroke-dasharray')
-    expect(abaixo).toContain('42.100 ↓')
-    const acima = renderToStaticMarkup(
-      <Chart history={history} assets={[wallet]} average={{ priceUsd: 200_000, estimated: false, partial: false }} hidden={false} />,
-    )
-    expect(acima).toContain('200.000 ↑')
-    // Sem custo, nada inventado; legenda do ponto continua a mesma.
-    const sem = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} />)
-    expect(sem).not.toContain('médio')
-    expect(sem).toContain('Ponto claro, entrada · anel, saída')
+  it('sem linha de médio: gráfico nu, sem tracejada nem rótulo', () => {
+    const html = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} />)
+    expect(html).not.toContain('médio')
+    expect(html).not.toContain('stroke-dasharray')
+    expect(html).not.toContain('sobre o médio')
+    expect(html).not.toContain('est.')
+    // A linha de preço e as marcas continuam.
+    expect(html).toContain('Ponto claro, entrada · anel, saída')
+    expect(html).toContain('fill="var(--color-foreground)"')
   })
 
-  it('rótulo e diferença do médio, sinal e palavra sem repetir', () => {
-    expect(averageLabel({ priceUsd: 42_100, estimated: false, partial: false })).toBe('médio US$\u00a042.100')
-    expect(vsAverage(108_000, 100_000)).toBe('+8% sobre o médio')
-    expect(vsAverage(95_000, 100_000)).toBe('5% abaixo do médio')
-    expect(vsAverage(100_000, 100_000)).toBe('no médio')
+  it('compra manual com data marca o dia com o mesmo ponto; sem data não marca', () => {
+    const lbtc: Asset = {
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.02, avgPriceBrl: 0,
+      purchases: [{ date: '2026-12-08', sats: 12_000, usdPerBtc: 100_000, real: false }],
+    }
+    const comData = renderToStaticMarkup(<Chart history={history} assets={[lbtc]} hidden={false} />)
+    expect(comData).toContain('fill="var(--color-foreground)"')
+    expect(comData).toContain('Ponto claro, entrada · anel, saída')
+    const semData: Asset = {
+      ...lbtc,
+      purchases: [{ sats: 12_000, usdPerBtc: 100_000, real: false }],
+    }
+    const sem = renderToStaticMarkup(<Chart history={history} assets={[semData]} hidden={false} />)
+    expect(sem).not.toContain('fill="var(--color-foreground)"')
+    expect(sem).not.toContain('Ponto claro')
   })
 
   it('pílula de período na linha do título e eixo em português curto', () => {
@@ -104,13 +103,10 @@ describe('gráfico e acúmulo na tela', () => {
   })
 
   it('modo oculto não deixa valor, marca nem forma no DOM', () => {
-    const chart = renderToStaticMarkup(
-      <Chart history={history} assets={[wallet]} average={{ priceUsd: 105_000, estimated: true, partial: false }} hidden />,
-    )
+    const chart = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden />)
     expect(chart).toContain('Valores ocultos')
     expect(chart).not.toContain('<svg')
     expect(chart).not.toContain('108')
-    expect(chart).not.toContain('105')
     expect(chart).not.toContain('médio')
     expect(chart).not.toContain('>1S</button>')
     expect(chart).not.toContain('sats')

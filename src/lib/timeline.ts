@@ -10,14 +10,19 @@ export interface BtcPricePoint {
   inSats: number
   /** Sats que saíram on-chain no dia, em número positivo (0 sem saída). */
   outSats: number
+  /** Sats de compras manuais com data neste dia (0 sem compra). */
+  manualInSats: number
+  /** Origem das compras manuais do dia, ex. "L-BTC"; ausente sem compra. */
+  manualLabel?: string
 }
 
 /**
  * O único gráfico da home: preço do BTC com os movimentos on-chain marcados.
  *
- * A linha é a série diária BTC/USD que já mora no cofre para o L/P (a
+ * A linha é a série diária BTC/USD que já mora no cofre (a
  * completa da mempool reduzida a um ponto por dia, nenhuma consulta nova,
- * nada de intradiário); os marcadores vêm do histórico on-chain já em cache. O
+ * nada de intradiário); os marcadores vêm do histórico on-chain já em cache
+ * e das compras manuais com data. O
  * casamento dia a dia acontece aqui, no aparelho, então nenhum servidor
  * fica sabendo em que dias as moedas chegaram. Responde a pergunta que
  * nenhum app genérico responde: comprei bem, ou comprei no topo?
@@ -30,12 +35,15 @@ export interface BtcPricePoint {
  * - O preço atual já buscado entra no dia em que foi buscado, por cima do
  *   ponto diário desse dia: preço de hoje se foi buscado hoje, nunca um
  *   preço velho com cara de hoje.
- * - Entrada é recebimento externo ou mistura com líquido positivo (a mesma
- *   leitura do L/P); saída é envio ou mistura com líquido negativo. A
+ * - Entrada é recebimento externo ou mistura com líquido positivo; saída é
+ *   envio ou mistura com líquido negativo. A
  *   cadeia não sabe se a saída foi venda, pagamento ou transferência
  *   própria, então ela ganha marca própria e discreta, nunca cara de
  *   compra. Transferência para si mesmo não marca nada: só a taxa saiu, e
  *   a lista de movimentos do detalhe já conta isso.
+ * - Compra manual (L-BTC) com data marca o dia com o mesmo ponto claro da
+ *   entrada on-chain; sem data, não marca — nunca um dia inventado. A
+ *   abertura, sem data por definição, também não marca.
  * - Vários ativos on-chain e vários movimentos no mesmo dia somam por tipo,
  *   sem líquido que esconda uma entrada atrás de uma saída. Sem
  *   confirmação fica fora: pode sumir ou trocar de txid.
@@ -72,14 +80,36 @@ export function btcPriceWindow(
     }
   }
 
+  // Compras manuais com data marcam o dia em que aconteceram; sem data
+  // não há dia para marcar. Só os sats que entraram naquele dia — o que
+  // restou do lote é conta de custo, não de calendário.
+  const manual = new Map<string, { sats: number; labels: string[] }>()
+  for (const asset of assets) {
+    if (asset.kind !== 'lbtc') continue
+    for (const p of asset.purchases ?? []) {
+      if (!p.date || !(p.sats > 0)) continue
+      const day = manual.get(p.date) ?? { sats: 0, labels: [] as string[] }
+      day.sats += p.sats
+      if (!day.labels.includes('L-BTC')) day.labels.push('L-BTC')
+      manual.set(p.date, day)
+    }
+  }
+
   // `days` é o intervalo: 7 dias são o dia de uma semana atrás até hoje.
   const points: BtcPricePoint[] = []
   for (let i = days; i >= 0; i--) {
     const date = toLocalDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i))
-    points.push({ date, price: prices.get(date) ?? null, ...(moves.get(date) ?? { inSats: 0, outSats: 0 }) })
+    const m = manual.get(date)
+    points.push({
+      date,
+      price: prices.get(date) ?? null,
+      ...(moves.get(date) ?? { inSats: 0, outSats: 0 }),
+      manualInSats: m?.sats ?? 0,
+      manualLabel: m?.labels.join(' · '),
+    })
   }
   if (points.filter((p) => p.price !== null).length < 2) return []
-  const first = points.findIndex((p) => p.price !== null || p.inSats > 0 || p.outSats > 0)
+  const first = points.findIndex((p) => p.price !== null || p.inSats > 0 || p.outSats > 0 || p.manualInSats > 0)
   return points.slice(first)
 }
 

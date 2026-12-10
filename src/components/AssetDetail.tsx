@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
-import { HIDDEN, fmtBrl, fmtDay, fmtPct, fmtQty, fmtSats, fmtUsd, relativeTime, signedUsd } from '../lib/format'
-import { historyPartialText } from '../lib/btc'
+import { HIDDEN, fmtDay, fmtQty, fmtSats, fmtUsd, relativeTime } from '../lib/format'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { BtcTxEvent } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -39,7 +38,7 @@ const EVENT_LABEL: Record<BtcTxEvent['kind'], string> = {
 
 /**
  * Detalhe é a tela do toque comum; editar virou ação secundária. Nada aqui
- * busca rede: saldo, L/P e movimentos vêm do que a atualização já guardou
+ * busca rede: saldo e movimentos vêm do que a atualização já guardou
  * no cofre. No modo oculto some a história inteira, não só os algarismos.
  */
 export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, onShowPnl }: Props) {
@@ -51,7 +50,6 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
   const events = asset.txHistory?.events ?? []
   const shown = recentEvents(events)
   const lastPurchase = asset.kind === 'lbtc' ? asset.purchases?.at(-1) : undefined
-  const tone = val.pnlUsd > 0 ? 'text-gain' : val.pnlUsd < 0 ? 'text-loss' : 'text-muted'
   const quantity = info.btcBased
     ? `${fmtSats(asset.quantity * 1e8)} · ${fmtQty(asset.quantity)} BTC`
     : `${fmtQty(asset.quantity, asset.kind === 'depix' ? 2 : 6)} ${info.unit}`
@@ -112,44 +110,9 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
         )}
       </div>
 
-      {info.btcBased && (
-      <section aria-labelledby="asset-pnl-title" className="flex flex-col gap-2">
-        <h3 id="asset-pnl-title" className="px-1 text-sm font-semibold text-muted">
-          L/P
-        </h3>
+      {info.btcBased && ((asset.kind === 'lbtc' && lastPurchase && !hidden) || asset.kind === 'btc-onchain') && (
+      <section aria-label="Registros" className="flex flex-col gap-2">
         <div className="flex flex-col gap-2 rounded-2xl bg-surface p-4">
-          {hidden ? (
-            <p className="tabular text-[17px]">{HIDDEN}</p>
-          ) : !hasPrices ? (
-            <p className="text-sm text-muted">Atualize para buscar os preços.</p>
-          ) : val.costUsd > 0 ? (
-            <>
-              <p className={`tabular text-[20px] font-semibold ${tone}`}>
-                {signedUsd(val.pnlUsd)} · {fmtPct(val.pnlPct)}
-                {val.pnlEstimated && <span className="text-sm font-normal opacity-70"> estimado</span>}
-              </p>
-              <p className="tabular text-sm text-muted">
-                Custo {fmtUsd(val.costUsd)} · médio {fmtUsd(val.avgPriceUsd)} por {info.unit}
-                {(asset.avgPriceUsd ?? 0) > 0 && ' (informado por você)'}
-              </p>
-              {val.unpricedSats > 0 && (
-                <p className="tabular text-sm text-muted">{fmtSats(val.unpricedSats)} sem preço, fora do L/P.</p>
-              )}
-            </>
-          ) : val.unpricedSats > 0 ? (
-            <p className="tabular text-sm text-muted">{fmtSats(val.unpricedSats)} sem preço, fora do L/P.</p>
-          ) : (
-            <p className="text-sm text-muted">
-              {asset.avgPriceBrl > 0
-                ? `Preço médio antigo de ${fmtBrl(asset.avgPriceBrl)}, sem data. Informe o preço em dólar em Editar para o L/P voltar.`
-                : asset.kind === 'btc-onchain'
-                  ? 'Ainda sem entradas com preço. Atualize os saldos.'
-                  : 'Sem custo conhecido. O preço médio fica em Editar.'}
-            </p>
-          )}
-          {!hidden && val.coverage?.partial && (
-            <p className="text-sm text-muted">{historyPartialText(val.coverage.reason)}</p>
-          )}
           {!hidden && asset.kind === 'lbtc' && lastPurchase && (
             <p className="tabular text-sm text-muted">
               {(asset.purchases?.length ?? 0) === 1 ? '1 compra registrada' : `${asset.purchases?.length} compras registradas`}
@@ -162,7 +125,7 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
             <button
               type="button"
               onClick={onShowPnl}
-              className="mt-1 flex min-h-11 items-center justify-between gap-3 border-t border-border pt-3 text-left text-[15px] font-medium text-primary"
+              className="mt-1 flex min-h-11 items-center justify-between gap-3 text-left text-[15px] font-medium text-primary"
             >
               Entradas e preços
               <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />

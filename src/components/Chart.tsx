@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { paddedDomain } from '../lib/chart'
 import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPctShort, fmtSats, fmtUsdWhole } from '../lib/format'
-import type { OnchainAverage } from '../lib/portfolio'
 import { btcPriceWindow, priceChange, type BtcPricePoint } from '../lib/timeline'
 import type { Asset, PriceHistory, Prices } from '../lib/types'
 import ScrubChart, { type ChartMarker } from './ScrubChart'
@@ -11,8 +10,6 @@ interface Props {
   history?: PriceHistory
   prices?: Prices
   assets: Asset[]
-  /** Custo médio on-chain agregado (portfolio.ts); ausente sem custo. */
-  average?: OnchainAverage
   hidden: boolean
 }
 
@@ -30,28 +27,13 @@ const at = (date: string) => Date.parse(`${date}T12:00:00`)
 const fullDay = (date: string) =>
   new Date(at(date)).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
 
-/** "médio US$ 42.100", com as mesmas ressalvas do selo de L/P. */
-export function averageLabel(a: OnchainAverage): string {
-  const tags = [a.estimated && 'est.', a.partial && 'parcial'].filter(Boolean).join(' · ')
-  return `médio ${fmtUsdWhole(a.priceUsd)}${tags ? ` ${tags}` : ''}`
-}
-
-/**
- * "+8% sobre o médio" ou "5% abaixo do médio": sinal e palavra nunca dizem
- * a mesma coisa duas vezes. É o preço do dia contra o médio de hoje, não o
- * L/P daquele dia — a carteira daquele dia era outra.
- */
-export function vsAverage(price: number, average: number): string {
-  const pct = price / average - 1
-  if (pct === 0) return 'no médio'
-  return pct > 0
-    ? `${fmtPctShort(pct)} sobre o médio`
-    : `${fmtPctShort(Math.abs(pct)).replace('+', '')} abaixo do médio`
-}
-
-/** "+10.000 sats", "−2.000 sats", ou os dois: entrada nunca some atrás de saída. */
+/** "+10.000 sats", "−2.000 sats", ou os dois: entrada nunca some atrás de saída. Compra manual ganha a origem no texto. */
 function moveText(p: BtcPricePoint): string {
-  return [p.inSats > 0 && `+${fmtSats(p.inSats)}`, p.outSats > 0 && `-${fmtSats(p.outSats)}`]
+  return [
+    p.inSats > 0 && `+${fmtSats(p.inSats)}`,
+    p.outSats > 0 && `-${fmtSats(p.outSats)}`,
+    p.manualInSats > 0 && `+${fmtSats(p.manualInSats)} · ${p.manualLabel ?? 'manual'}`,
+  ]
     .filter(Boolean)
     .join(' · ')
 }
@@ -66,20 +48,16 @@ function moveText(p: BtcPricePoint): string {
  * responde se a compra foi bem feita ou no topo. Saída é um anel cinza em
  * volta: a cadeia não sabe se foi venda ou transferência própria, então ela
  * aparece sem fingir compra nem prejuízo. Dados e regras em timeline.ts —
- * série e histórico que já estavam no cofre, zero consulta nova.
- *
- * A tracejada é o custo médio on-chain, quando há custo: a mesma pergunta
- * dos pontos, numa linha só. Ela nunca estica o eixo — fora da faixa do
- * período vira rótulo na borda com seta, senão uma semana viraria reta no
- * topo. A pílula de período mora na linha do título, arrastável como
- * sempre; embaixo do gráfico ela só empurrava o resto da home.
+ * série e histórico que já estavam no cofre, zero consulta nova. Compras
+ * manuais com data marcam com o mesmo ponto claro; a origem só aparece no
+ * texto do dia.
  *
  * Sem intradiário e sem livro de ofertas: preço do dia, variação do período
  * e as tuas marcas. Deslizar o dedo lê o dia; dia sem preço lê isso mesmo.
  * No modo oculto nada disto entra no DOM — as marcas são pessoais, e preço
  * com variação ao lado de saldos mascarados só convida a fazer conta.
  */
-export default function Chart({ history, prices, assets, average, hidden }: Props) {
+export default function Chart({ history, prices, assets, hidden }: Props) {
   const [range, setRange] = useState<Range>('1m')
   const [selected, setSelected] = useState<number | null>(null)
   const points = useMemo(
@@ -94,8 +72,9 @@ export default function Chart({ history, prices, assets, average, hidden }: Prop
   )
   const change = priceChange(points)
   const chosen = selected === null ? undefined : points[selected]
-  const hasMoves = points.some((p) => p.inSats > 0 || p.outSats > 0)
+  const hasMoves = points.some((p) => p.inSats > 0 || p.outSats > 0 || p.manualInSats > 0)
   // Anel da saída primeiro, ponto da entrada por cima: dia com os dois lê os dois.
+  // Compra manual marca com o mesmo ponto claro da entrada on-chain.
   const markers: ChartMarker[] = points.flatMap((p, index) =>
     p.price === null
       ? []
@@ -103,7 +82,7 @@ export default function Chart({ history, prices, assets, average, hidden }: Prop
           ...(p.outSats > 0
             ? [{ index, value: p.price, r: 6.5, fill: 'none', stroke: 'var(--color-muted)', strokeWidth: 1.5 }]
             : []),
-          ...(p.inSats > 0
+          ...(p.inSats > 0 || p.manualInSats > 0
             ? [{ index, value: p.price, r: 4, fill: 'var(--color-foreground)', stroke: 'var(--color-background)' }]
             : []),
         ],
@@ -142,7 +121,6 @@ export default function Chart({ history, prices, assets, average, hidden }: Prop
                 </p>
                 <p className="text-xs text-muted">
                   {fullDay(chosen.date)}
-                  {average && chosen.price !== null && ` · ${vsAverage(chosen.price, average.priceUsd)}`}
                 </p>
               </>
             ) : change ? (
@@ -163,18 +141,17 @@ export default function Chart({ history, prices, assets, average, hidden }: Prop
             xs={points.map((p) => at(p.date))}
             series={[{ values: points.map((p) => p.price), color: 'var(--color-primary)', fill: 0.08 }]}
             markers={markers}
-            reference={average ? { value: average.priceUsd, label: averageLabel(average) } : undefined}
             yDomain={paddedDomain(points.map((p) => p.price))}
             formatTick={RANGE_TICK[range]}
             fadeKey={range}
             selected={selected}
             onSelect={setSelected}
-            label="Preço do Bitcoin em dólar, com entradas e saídas on-chain marcadas. Setas escolhem o dia."
+            label="Preço do Bitcoin em dólar, com entradas, saídas e compras manuais marcadas. Setas escolhem o dia."
             valueText={
               chosen
-                ? `${fullDay(chosen.date)}: ${chosen.price !== null ? fmtUsdWhole(chosen.price) : 'sem preço'}${moveText(chosen) ? `, ${moveText(chosen)}` : ''}${average && chosen.price !== null ? `, ${vsAverage(chosen.price, average.priceUsd)}` : ''}`
+                ? `${fullDay(chosen.date)}: ${chosen.price !== null ? fmtUsdWhole(chosen.price) : 'sem preço'}${moveText(chosen) ? `, ${moveText(chosen)}` : ''}`
                 : change
-                  ? `${fmtUsdWhole(change.last)}, ${fmtPctShort(change.pct)} em ${RANGE_LABEL[range]}${average ? `, ${averageLabel(average)}` : ''}`
+                  ? `${fmtUsdWhole(change.last)}, ${fmtPctShort(change.pct)} em ${RANGE_LABEL[range]}`
                   : 'Nenhum dia escolhido'
             }
           />

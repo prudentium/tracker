@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
 import { applyLbtcSave, debitDepix, linkLiquidTransfer, unlinkLiquidTransfer } from '../lib/liquid'
-import { breakdown, KIND_INFO, onchainAverage, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
+import { breakdown, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
@@ -297,7 +297,12 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                 </div>
               )}
 
-              <Summary total={total} pricesAt={data.prices?.updatedAt} hidden={hidden} />
+              <Summary
+                total={total}
+                pricesAt={data.prices?.updatedAt}
+                unpriced={!data.prices && data.assets.some((a) => a.quantity > 0)}
+                hidden={hidden}
+              />
 
               {errors.length > 0 && (
                 <ul role="alert" className="flex flex-col gap-1 rounded-xl border border-loss/30 bg-loss/10 p-3 text-sm text-loss">
@@ -307,7 +312,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                 </ul>
               )}
 
-              <Chart history={data.history} prices={data.prices} assets={data.assets} average={onchainAverage(vals)} hidden={hidden} />
+              <Chart history={data.history} prices={data.prices} assets={data.assets} hidden={hidden} />
 
               <Breakdown vals={vals} hidden={hidden} />
 
