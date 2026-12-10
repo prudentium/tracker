@@ -1,6 +1,6 @@
 import { AlertCircle } from 'lucide-react'
 import { HIDDEN, fmtPctShort, fmtQty, fmtSats, fmtUsd, relativeTime, signedUsdShort } from '../lib/format'
-import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
+import { historyMakesPartial, KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { Asset } from '../lib/types'
 import AssetIcon from './AssetIcon'
 
@@ -41,7 +41,7 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
         const info = KIND_INFO[v.asset.kind]
         const tone = v.pnlUsd > 0 ? 'text-gain' : v.pnlUsd < 0 ? 'text-loss' : 'text-muted'
         const qty = info.btcBased ? fmtSats(v.asset.quantity * 1e8) : `${fmtQty(v.asset.quantity, 2)} ${info.unit}`
-        const tags = [v.pnlEstimated && 'est.', v.unpricedSats > 0 && 'parcial'].filter(Boolean).join(' · ')
+        const tags = [v.pnlEstimated && 'est.', (v.unpricedSats > 0 || historyMakesPartial(v)) && 'parcial'].filter(Boolean).join(' · ')
         const stale =
           info.auto && (!v.asset.updatedAt || Date.now() - new Date(v.asset.updatedAt).getTime() > 3_600_000)
         return (

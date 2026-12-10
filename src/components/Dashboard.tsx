@@ -209,7 +209,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
           <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-4 pb-1">
             <p className="text-xs text-muted" aria-live="polite">
               {progress
-                ? `Atualizando ${progress.current} de ${progress.total}: ${progress.label}${progress.scanned ? ` (${progress.scanned} endereços)` : ''}…`
+                ? `Atualizando ${progress.current} de ${progress.total}: ${progress.label}${progress.history ? ` (${progress.history})` : progress.scanned ? ` (${progress.scanned} endereços)` : ''}…`
                 : 'Atualizando…'}
             </p>
             <button

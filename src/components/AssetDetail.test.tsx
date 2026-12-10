@@ -39,6 +39,7 @@ const val: AssetValuation = {
   avgPriceUsd: 80_000,
   pnlEstimated: true,
   unpricedSats: 500,
+  pendingSats: 0,
 }
 
 const render = (v: AssetValuation, hidden = false) =>

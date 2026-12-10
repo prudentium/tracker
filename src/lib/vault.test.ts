@@ -184,6 +184,16 @@ describe('normalize: histórico BTC', () => {
     expect(normalize(btc({ ...history, events: [{ ...history.events[0], refs: ['bc1qendereco'] }] })).assets[0].txHistory).toBeUndefined()
     expect(normalize(btc({ ...history, counts: [{ ref: '0/0', chain: -1, mempool: 0 }] })).assets[0].txHistory).toBeUndefined()
   })
+
+  it('campos de retomada são aditivos: antigo abre, novo é preservado', () => {
+    expect(normalize(btc(history)).assets[0].txHistory?.counts[0].cursor).toBeUndefined()
+    const novo = {
+      ...history, capped: true,
+      counts: [{ ref: '0/0', chain: 60, mempool: 1, chainSats: 10_000, mempoolSats: -500, complete: false, cursor: 'b'.repeat(64), gap: 'c'.repeat(64) }],
+    }
+    expect(normalize(btc(novo)).assets[0].txHistory).toMatchObject({ capped: true, counts: novo.counts })
+    expect(normalize(btc({ ...novo, counts: [{ ...novo.counts[0], cursor: 'curto' }] })).assets[0].txHistory).toBeUndefined()
+  })
 })
 
 describe('gravação: a mesma porta da abertura', () => {

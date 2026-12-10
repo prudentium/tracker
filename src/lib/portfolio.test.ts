@@ -255,3 +255,36 @@ describe('portfolio: origens duplicadas e cancelamento', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('portfolio: histórico parcial', () => {
+  const partialAsset = (over: Partial<Asset> = {}) => asset({
+    quantity: 0.001,
+    txHistory: {
+      source: 'x',
+      counts: [{ ref: 'endereco', chain: 60, mempool: 0, chainSats: 100_000, complete: false, cursor: 'b'.repeat(64) }],
+      events: [{
+        txid: 'a'.repeat(64), kind: 'receive', netSats: 100_000, inSats: 100_000, outSats: 0, feeSats: 0,
+        confirmed: true, blockHeight: 900_000, time: 1_700_000_000, refs: ['endereco'],
+      }],
+    },
+    txPrices: [{ txid: 'a'.repeat(64), usd: 80_000 }],
+    ...over,
+  })
+
+  it('parcial conferido suja selo e linha do médio, mesmo com tudo precificado', () => {
+    const vals = [valueAsset(partialAsset(), prices)]
+    expect(vals[0].coverage).toMatchObject({ partial: true, reason: 'incompleto' })
+    expect(vals[0].unpricedSats).toBe(0)
+    expect(totals(vals).partial).toBe(true)
+    expect(onchainAverage(vals)?.partial).toBe(true)
+  })
+
+  it('médio informado à mão não depende do histórico, e pendente segura o registro', () => {
+    const vals = [valueAsset(partialAsset({ avgPriceUsd: 80_000 }), prices)]
+    expect(totals(vals).partial).toBe(false)
+    const pending = partialAsset({ source: 'x', updatedAt: prices.updatedAt })
+    if (pending.txHistory) pending.txHistory.counts[0] = { ...pending.txHistory.counts[0], mempool: 1, mempoolSats: 500 }
+    expect(valueAsset(pending, prices).pendingSats).toBe(500)
+    expect(canRecordSnapshot([pending], prices, [])).toBe(false)
+  })
+})

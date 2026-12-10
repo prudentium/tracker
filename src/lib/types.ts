@@ -45,13 +45,39 @@ export interface BtcTxEvent {
   refs: string[]
 }
 
+/**
+ * Estado do histórico de um endereço. Os campos além das contagens são
+ * aditivos: cofre antigo não tem, e a cobertura é derivada dos eventos.
+ */
+export interface BtcHistoryCount {
+  ref: string
+  chain: number
+  mempool: number
+  /** Saldo confirmado do endereço na última varredura, para conferir cobertura. */
+  chainSats?: number
+  /** Líquido sem confirmação (pode ser negativo: gasto de saldo confirmado). */
+  mempoolSats?: number
+  /** A paginação chegou ao fim deste endereço. */
+  complete?: boolean
+  /** Txid confirmado mais velho já buscado: daqui a busca antiga retoma. */
+  cursor?: string
+  /**
+   * Txid onde uma busca de páginas novas parou antes de reencontrar o
+   * conhecido (cancelamento, limite do servidor). Sem isto, retomar só pelo
+   * cursor velho deixaria um buraco no meio passando por histórico inteiro.
+   */
+  gap?: string
+}
+
 /** Histórico BTC em cache, dentro do cofre. Amarrado à origem e ao tipo. */
 export interface BtcHistoryCache {
   source: string
   script?: Exclude<ScriptType, 'auto'>
-  /** Contagem por índice, para pular endereço que não mudou. */
-  counts: { ref: string; chain: number; mempool: number }[]
+  /** Contagem e estado por índice, para pular endereço que não mudou. */
+  counts: BtcHistoryCount[]
   events: BtcTxEvent[]
+  /** Bateu no teto de eventos do cofre: parcial dito, nunca silêncio. */
+  capped?: boolean
 }
 
 export interface Asset {

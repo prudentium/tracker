@@ -1,5 +1,5 @@
 import { fetchUsdcBalance } from './base'
-import { addressInSource, fetchBtcBalance, parseBtcSource } from './btc'
+import { addressInSource, fetchBtcBalance, historyCoverage, parseBtcSource, type HistoryCoverage } from './btc'
 import { isAbortError } from './net'
 import { toLocalDate } from './format'
 import { btcCostBasis, migrateTxPrices } from './pl'
@@ -39,6 +39,10 @@ export interface AssetValuation {
   pnlEstimated: boolean
   /** Sats BTC fora do L/P por falta de preço. */
   unpricedSats: number
+  /** Cobertura conferida do histórico on-chain, quando há cache. */
+  coverage?: HistoryCoverage
+  /** Líquido sem confirmação, em sats; fora de custo e de registro do dia. */
+  pendingSats: number
 }
 
 /**
@@ -57,7 +61,11 @@ export function valueAsset(asset: Asset, prices?: Prices, history?: PriceHistory
   const valueBrl = asset.quantity * price.brl
   const valueUsd = asset.quantity * price.usd
   const sats = prices && prices.btc.usd > 0 ? (valueUsd / prices.btc.usd) * 1e8 : 0
-  const base = { asset, valueBrl, valueUsd, sats, pnlEstimated: false, unpricedSats: 0 }
+  const base = {
+    asset, valueBrl, valueUsd, sats, pnlEstimated: false, unpricedSats: 0,
+    coverage: asset.kind === 'btc-onchain' ? historyCoverage(asset.txHistory) : undefined,
+    pendingSats: (asset.txHistory?.counts ?? []).reduce((n, c) => n + (c.mempoolSats ?? 0), 0),
+  }
   if (!KIND_INFO[asset.kind].btcBased) {
     return { ...base, costUsd: 0, pnlUsd: 0, pnlPct: NaN, avgPriceUsd: 0 }
   }
@@ -83,6 +91,10 @@ export function valueAsset(asset: Asset, prices?: Prices, history?: PriceHistory
   }
 }
 
+/** Histórico parcial só suja o L/P automático; médio informado à mão não depende dele. */
+export const historyMakesPartial = (v: AssetValuation) =>
+  !!v.coverage?.partial && (v.asset.avgPriceUsd ?? 0) === 0 && v.asset.avgPriceBrl === 0
+
 export function totals(vals: AssetValuation[]) {
   const t = vals.reduce(
     (acc, v) => ({
@@ -100,7 +112,7 @@ export function totals(vals: AssetValuation[]) {
   const pnl = priced.reduce((s, v) => s + v.pnlUsd, 0)
   const partial =
     priced.length < vals.filter((v) => KIND_INFO[v.asset.kind].btcBased && v.asset.quantity > 0).length ||
-    vals.some((v) => v.unpricedSats > 0)
+    vals.some((v) => v.unpricedSats > 0 || (historyMakesPartial(v) && v.costUsd > 0))
   const estimated = priced.some((v) => v.pnlEstimated)
   return { ...t, cost, pnl, pnlPct: cost > 0 ? pnl / cost : NaN, partial, estimated }
 }
@@ -110,7 +122,7 @@ export interface OnchainAverage {
   priceUsd: number
   /** Algum custo incluído veio do preço do dia da entrada. */
   estimated: boolean
-  /** Há on-chain com saldo sem custo, ou sats sem preço, fora da conta. */
+  /** Há on-chain com saldo sem custo, sats sem preço ou histórico parcial. */
   partial: boolean
 }
 
@@ -133,7 +145,7 @@ export function onchainAverage(vals: AssetValuation[]): OnchainAverage | undefin
     estimated: priced.some((v) => v.pnlEstimated),
     partial:
       onchain.some((v) => v.asset.quantity > 0 && !(v.costUsd > 0 && v.avgPriceUsd > 0)) ||
-      onchain.some((v) => v.unpricedSats > 0),
+      onchain.some((v) => v.unpricedSats > 0 || (historyMakesPartial(v) && v.costUsd > 0)),
   }
 }
 
@@ -162,7 +174,9 @@ export function canRecordSnapshot(assets: Asset[], prices: Prices | undefined, e
     !!prices &&
     errors.length === 0 &&
     assets.length > 0 &&
-    assets.every((a) => !KIND_INFO[a.kind].auto || (!!a.source && !!a.updatedAt && !a.error))
+    assets.every((a) => !KIND_INFO[a.kind].auto || (!!a.source && !!a.updatedAt && !a.error)) &&
+    // Sem confirmação pode sumir ou trocar de txid: registro do dia espera.
+    assets.every((a) => !(a.txHistory?.counts ?? []).some((c) => c.mempool > 0))
   )
 }
 
@@ -227,6 +241,8 @@ export interface RefreshProgress {
   label: string
   /** Endereços BTC consultados neste ativo, quando se aplica. */
   scanned?: number
+  /** Histórico em curso, já em frase curta para a tela. */
+  history?: string
 }
 
 export interface RefreshOptions {
@@ -240,7 +256,7 @@ export interface RefreshOptions {
 }
 
 /** Atualiza saldo de um único ativo automático (mantém o anterior em caso de erro). */
-async function refreshAsset(a: Asset, options: RefreshOptions, onScanned: (n: number) => void): Promise<Asset> {
+async function refreshAsset(a: Asset, options: RefreshOptions, onScanned: (n: number) => void, onHistory: (known: number, total: number) => void): Promise<Asset> {
   if (!KIND_INFO[a.kind].auto || !a.source) return a
   try {
     if (a.kind === 'btc-onchain') {
@@ -250,6 +266,7 @@ async function refreshAsset(a: Asset, options: RefreshOptions, onScanned: (n: nu
         forceFullScan: options.forceFullScan,
         signal: options.signal,
         onProgress: onScanned,
+        onHistoryProgress: onHistory,
       })
       return {
         ...a,
@@ -299,11 +316,16 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
       cancelled = true
       break
     }
-    const progress = (scanned?: number) =>
-      options.onProgress?.({ current: i + 1, total: auto.length, label: a.label, scanned })
+    let scanned: number | undefined
+    const progress = (history?: string) =>
+      options.onProgress?.({ current: i + 1, total: auto.length, label: a.label, scanned, history })
     progress()
     try {
-      const fresh = await refreshAsset(a, options, progress)
+      const fresh = await refreshAsset(
+        a, options,
+        (n) => { scanned = n; progress() },
+        (known, total) => progress(total > 0 ? `histórico ${known.toLocaleString('pt-BR')} de ${total.toLocaleString('pt-BR')}` : undefined),
+      )
       assets[assets.findIndex((x) => x.id === a.id)] = fresh
       options.onAsset?.(fresh)
     } catch (e) {

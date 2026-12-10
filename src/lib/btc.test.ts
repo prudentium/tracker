@@ -3,7 +3,7 @@ import {
   addressInSource,
   chainPageCursor,
   classifyTx,
-  mergeTxEvents,
+  historyCoverage,
   needsHistoryFetch,
   fetchBtcBalance,
   looksLikeSecret,
@@ -217,11 +217,6 @@ describe('btc: histórico', () => {
     expect(needsHistoryFetch(undefined, 0, 0, false)).toBe(true)
   })
 
-  it('reconsulta apaga RBF do cache sem tocar no resto, sem duplicar txid', () => {
-    const event = (txid: string, refs: string[]) => ({ txid, kind: 'receive' as const, netSats: 1, inSats: 1, outSats: 0, feeSats: 0, confirmed: true, refs })
-    const merged = mergeTxEvents([event('a'.repeat(64), ['0/0']), event('b'.repeat(64), ['0/1'])], new Set(['0/0']), [event('c'.repeat(64), ['0/0', '1/0'])])
-    expect(merged.map((e) => e.txid[0]).sort()).toEqual(['b', 'c'])
-  })
 
   it('busca o histórico uma vez e pula o endereço que não mudou', async () => {
     const addr = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'
@@ -246,7 +241,7 @@ describe('btc: fronteira de rede', () => {
   const good = { funded_txo_sum: 10_000, spent_txo_sum: 4_000, tx_count: 2 }
 
   it('saldo confere campo a campo, e mempool negativo com total são passa', () => {
-    expect(parseAddressStats(stats(good))).toEqual({ balance: 6_000, used: true, chainTx: 2, mempoolTx: 0 })
+    expect(parseAddressStats(stats(good))).toEqual({ balance: 6_000, used: true, chainTx: 2, mempoolTx: 0, chainSats: 6_000, mempoolSats: 0 })
     expect(parseAddressStats(stats(good, { funded_txo_sum: 0, spent_txo_sum: 6_000, tx_count: 1 })).balance).toBe(0)
     for (const bad of [
       {},
@@ -326,8 +321,162 @@ describe('btc: fronteira de rede', () => {
     broken = true
     const second = await fetchBtcBalance(addr, undefined, { history: first.txHistory })
     expect(second.btc).toBe(12_000 / 1e8)
-    expect(second.txHistory).toEqual(first.txHistory)
+    expect(second.txHistory?.events).toEqual(first.txHistory?.events)
+    expect(historyCoverage(second.txHistory)?.partial).toBe(true)
     expect(second.historyError).toContain('inválidos')
     vi.unstubAllGlobals()
+  })
+})
+
+describe('btc: histórico completo e honesto', () => {
+  // Endereço do vetor público do BIP84; transações todas inventadas.
+  const ADDR = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'
+  const txid = (n: number) => n.toString(16).padStart(64, '0')
+  const movement = (n: number) => ({
+    txid: txid(n),
+    vin: [{ prevout: { scriptpubkey_address: 'fora', value: 1_100 } }],
+    vout: [{ scriptpubkey_address: ADDR, value: 1_000 }],
+    fee: 100,
+    status: { confirmed: true, block_height: 800_000 + n, block_time: 1_700_000_000 + n * 600 },
+  })
+  /** Servidor inventado: ids do mais novo ao mais velho, 25 por página. */
+  function server(ids: () => number[], onHistory?: (url: string) => Response | undefined) {
+    const calls: string[] = []
+    const fetchMock = vi.fn(async (url: string) => {
+      calls.push(url)
+      const list = ids()
+      if (url.includes('/txs')) {
+        const forced = onHistory?.(url)
+        if (forced) return forced
+        const after = url.split('/txs/chain/')[1]
+        const start = after ? list.findIndex((n) => txid(n) === after) + 1 : 0
+        return new Response(JSON.stringify(list.slice(start, start + 25).map(movement)))
+      }
+      return new Response(JSON.stringify({
+        chain_stats: { funded_txo_sum: list.length * 1_000, spent_txo_sum: 0, tx_count: list.length },
+        mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0, tx_count: 0 },
+      }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return { calls, historyCalls: () => calls.filter((u) => u.includes('/txs')) }
+  }
+  const descending = (n: number) => Array.from({ length: n }, (_, i) => n - 1 - i)
+
+  it('pagina até o fim, confere cobertura e depois custa zero consultas', async () => {
+    const s = server(() => descending(60))
+    const first = await fetchBtcBalance(ADDR)
+    expect(first.txHistory?.events).toHaveLength(60)
+    expect(first.txHistory?.counts[0]).toMatchObject({ complete: true, chainSats: 60_000 })
+    expect(historyCoverage(first.txHistory)).toEqual({ partial: false, reason: undefined, known: 60, total: 60 })
+    expect(s.historyCalls()).toHaveLength(3)
+    const second = await fetchBtcBalance(ADDR, undefined, { history: first.txHistory })
+    expect(second.txHistory?.events).toHaveLength(60)
+    expect(s.historyCalls()).toHaveLength(3)
+    vi.unstubAllGlobals()
+  })
+
+  it('cancelar guarda o parcial com cursor e retomar não rebusca o novo', async () => {
+    const c = new AbortController()
+    const s = server(() => descending(60), (url) => {
+      if (url.endsWith('/txs')) c.abort()
+      return undefined
+    })
+    const first = await fetchBtcBalance(ADDR, undefined, { signal: c.signal })
+    expect(first.txHistory?.events).toHaveLength(25)
+    expect(first.txHistory?.counts[0].cursor).toBe(txid(35))
+    expect(first.historyError).toBeUndefined()
+    expect(historyCoverage(first.txHistory)).toMatchObject({ partial: true, reason: 'incompleto', known: 25, total: 60 })
+    const before = s.historyCalls().length
+    const second = await fetchBtcBalance(ADDR, undefined, { history: first.txHistory })
+    expect(second.txHistory?.events).toHaveLength(60)
+    expect(historyCoverage(second.txHistory)?.partial).toBe(false)
+    expect(s.historyCalls().slice(before).every((u) => u.includes('/txs/chain/'))).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
+  it('com mudança, só páginas novas até reencontrar o conhecido', async () => {
+    let n = 30
+    const s = server(() => descending(n))
+    const first = await fetchBtcBalance(ADDR)
+    const before = s.historyCalls().length
+    n = 32
+    const second = await fetchBtcBalance(ADDR, undefined, { history: first.txHistory })
+    expect(second.txHistory?.events).toHaveLength(32)
+    expect(historyCoverage(second.txHistory)?.partial).toBe(false)
+    expect(s.historyCalls().length - before).toBe(1)
+    vi.unstubAllGlobals()
+  })
+
+  it('cofre antigo truncado é parcial na leitura e retoma do mais velho guardado', async () => {
+    const s = server(() => descending(60))
+    const legacy = {
+      source: ADDR,
+      counts: [{ ref: 'endereco', chain: 60, mempool: 0 }],
+      events: descending(60).slice(0, 25).map((n) => ({
+        txid: txid(n), kind: 'receive' as const, netSats: 1_000, inSats: 1_000, outSats: 0, feeSats: 100,
+        confirmed: true, blockHeight: 800_000 + n, time: 1_700_000_000 + n * 600, refs: ['endereco'],
+      })),
+    }
+    expect(historyCoverage(legacy)).toMatchObject({ partial: true, reason: 'incompleto', known: 25, total: 60 })
+    const done = await fetchBtcBalance(ADDR, undefined, { history: legacy })
+    expect(done.txHistory?.events).toHaveLength(60)
+    expect(s.historyCalls().every((u) => u.includes('/txs/chain/'))).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
+  it('429 para na hora, com erro dito e sem insistir', async () => {
+    const s = server(() => descending(60), () => new Response('limite', { status: 429 }))
+    const r = await fetchBtcBalance(ADDR)
+    expect(r.historyError).toContain('limitou')
+    expect(s.historyCalls()).toHaveLength(1)
+    expect(historyCoverage(r.txHistory)?.partial).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
+  it('lacuna de páginas novas cancelada retoma sem buraco no meio', async () => {
+    let n = 30
+    const c = new AbortController()
+    let cancel = false
+    server(() => descending(n), (url) => {
+      if (cancel && url.endsWith('/txs')) c.abort()
+      return undefined
+    })
+    const first = await fetchBtcBalance(ADDR)
+    n = 90
+    cancel = true
+    const partial = await fetchBtcBalance(ADDR, undefined, { history: first.txHistory, signal: c.signal })
+    expect(partial.txHistory?.counts[0].gap).toBeDefined()
+    expect(historyCoverage(partial.txHistory)?.partial).toBe(true)
+    cancel = false
+    const done = await fetchBtcBalance(ADDR, undefined, { history: partial.txHistory })
+    expect(done.txHistory?.events).toHaveLength(90)
+    expect(historyCoverage(done.txHistory)?.partial).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('teto do cofre é erro dito e parcial, sem apagar o que havia', async () => {
+    server(() => descending(20_001))
+    const cache = {
+      source: ADDR,
+      counts: [{ ref: 'endereco', chain: 20_000, mempool: 0, complete: true }],
+      events: descending(20_000).map((n) => ({
+        txid: txid(n), kind: 'receive' as const, netSats: 1_000, inSats: 1_000, outSats: 0, feeSats: 100,
+        confirmed: true, blockHeight: 800_000 + n, time: 1_700_000_000 + n, refs: ['endereco'],
+      })),
+    }
+    const r = await fetchBtcBalance(ADDR, undefined, { history: cache })
+    expect(r.txHistory?.events).toHaveLength(20_000)
+    expect(r.historyError).toContain('grande demais')
+    expect(historyCoverage(r.txHistory)).toMatchObject({ partial: true, reason: 'limite' })
+    vi.unstubAllGlobals()
+  })
+
+  it('cobertura: teto e saldo que não bate são parciais com motivo', () => {
+    const cache = {
+      source: 'x', counts: [{ ref: 'endereco', chain: 1, mempool: 0, chainSats: 2_000, complete: true }],
+      events: [{ txid: txid(1), kind: 'receive' as const, netSats: 1_000, inSats: 1_000, outSats: 0, feeSats: 0, confirmed: true, refs: ['endereco'] }],
+    }
+    expect(historyCoverage(cache)).toMatchObject({ partial: true, reason: 'divergente' })
+    expect(historyCoverage({ ...cache, capped: true })).toMatchObject({ partial: true, reason: 'limite' })
   })
 })
