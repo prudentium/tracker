@@ -53,10 +53,12 @@ function moveText(p: BtcPricePoint): string {
  * era metade da tela vazia e uma rampa que parecia enriquecimento; os
  * degraus de sats eram verdadeiros, mas não mudam na maioria dos dias. A
  * linha do preço muda, e o ponto claro em cada dia em que sats entraram
- * responde se a compra foi bem feita ou no topo. Saída é um anel branco em
- * volta, grosso: a cadeia não sabe se foi venda ou transferência própria, então ela
- * aparece sem fingir compra nem prejuízo — e sem verde/vermelho, que já
- * significam ganho/perda neste app. Dados e regras em timeline.ts —
+ * responde se a compra foi bem feita ou no topo. Saída é um anel branco do
+ * mesmo tamanho da entrada, com o interior preenchido com o fundo para a
+ * linha não cruzar o buraco — dia com entrada e saída juntas mantém o alvo,
+ * anel maior em volta do ponto. A cadeia não sabe se foi venda ou
+ * transferência própria, então ela aparece sem fingir compra nem prejuízo —
+ * e sem verde/vermelho, que já significam ganho/perda neste app. Dados e regras em timeline.ts —
  * série e histórico que já estavam no cofre, zero consulta nova. Compras
  * manuais com data marcam com o mesmo ponto claro; a origem só aparece no
  * texto do dia.
@@ -92,18 +94,21 @@ export default function Chart({ history, prices, assets, average, hidden }: Prop
   // Anel da saída primeiro, ponto da entrada por cima: dia com os dois lê os dois.
   // Compra manual marca com o mesmo ponto claro da entrada on-chain.
   // Cheio = entrou, oco = saiu — a mesma gramática da lista de Movimentos.
-  const markers: ChartMarker[] = points.flatMap((p, index) =>
-    p.price === null
-      ? []
-      : [
-          ...(p.outSats > 0
-            ? [{ index, value: p.price, r: 7, fill: 'none', stroke: 'var(--color-foreground)', strokeWidth: 2.5 }]
-            : []),
-          ...(p.inSats > 0 || p.manualInSats > 0
-            ? [{ index, value: p.price, r: 5, fill: 'var(--color-foreground)', stroke: 'var(--color-background)' }]
-            : []),
-        ],
-  )
+  // Saída sozinha tem o mesmo raio da entrada (r 5) e o interior preenchido
+  // com o fundo: a linha não cruza o buraco e o anel não lê como um "C"
+  // solto. Dia com os dois mantém o alvo — anel maior (r 7) em volta do ponto.
+  const markers: ChartMarker[] = points.flatMap((p, index) => {
+    if (p.price === null) return []
+    const hasIn = p.inSats > 0 || p.manualInSats > 0
+    return [
+      ...(p.outSats > 0
+        ? [{ index, value: p.price, r: hasIn ? 7 : 5, fill: hasIn ? 'none' : 'var(--color-background)', stroke: 'var(--color-foreground)', strokeWidth: hasIn ? 2.5 : 2 }]
+        : []),
+      ...(hasIn
+        ? [{ index, value: p.price, r: 5, fill: 'var(--color-foreground)', stroke: 'var(--color-background)' }]
+        : []),
+    ]
+  })
 
   return (
     <section aria-label="Gráfico" className="flex flex-col gap-2">

@@ -61,6 +61,32 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).not.toContain('stroke="var(--color-muted)"')
   })
 
+  it('saída sozinha: mesmo raio da entrada, traço 2, interior com o fundo', () => {
+    // Só a saída de 08/12, sem entrada no mesmo dia: o anel encolhe de r 7
+    // para r 5 e o interior leva o fundo, para a linha não cruzar o buraco
+    // e ele não ler como um "C" solto. O alvo do mesmo dia (teste acima)
+    // continua com anel r 7 e traço 2,5 em volta do ponto.
+    const soSaida: Asset = {
+      id: '2', kind: 'btc-onchain', label: 'BTC', quantity: 0, avgPriceBrl: 0,
+      txHistory: {
+        source: 'x', counts: [],
+        events: [
+          {
+            txid: 'b'.repeat(64), kind: 'send', netSats: -2_000, inSats: 0, outSats: 2_000, feeSats: 0,
+            confirmed: true, time: Math.floor(new Date(2026, 11, 8, 15).getTime() / 1000), refs: ['0/0'],
+          },
+        ],
+      },
+    }
+    const html = renderToStaticMarkup(<Chart history={history} assets={[soSaida]} hidden={false} />)
+    expect(html).toContain('r="5"')
+    expect(html).toContain('stroke-width="2"')
+    expect(html).toContain('fill="var(--color-background)"')
+    expect(html).not.toContain('r="7"')
+    expect(html).not.toContain('stroke-width="2.5"')
+    expect(html).not.toContain('stroke="var(--color-muted)"')
+  })
+
   it('sem médio, gráfico nu, sem tracejada nem rótulo', () => {
     const html = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} />)
     expect(html).not.toContain('médio')
@@ -132,6 +158,31 @@ describe('gráfico e acúmulo na tela', () => {
     // o ponto do outro dia fica em 5.
     expect(html).toContain('r="9"')
     expect(html).toContain('stroke-width="3.5"')
+    expect(html).toContain('r="5"')
+  })
+
+  it('dia escolhido: saída sozinha cresce do mesmo jeito, do r 5 para o r 7', () => {
+    const html = renderToStaticMarkup(
+      <ScrubChart
+        xs={[0, 1, 2]}
+        series={[{ values: [100, 101, 102], color: 'var(--color-primary)' }]}
+        markers={[
+          { index: 0, value: 100, r: 5, fill: 'var(--color-foreground)', stroke: 'var(--color-background)' },
+          { index: 1, value: 101, r: 5, fill: 'var(--color-background)', stroke: 'var(--color-foreground)', strokeWidth: 2 },
+        ]}
+        yDomain={[99, 103]}
+        formatTick={() => ''}
+        selected={1}
+        onSelect={() => {}}
+        label="Preço de teste"
+        valueText="dia 2"
+      />,
+    )
+    // A saída sozinha escolhida cresce de 5 para 7 (traço 2 para 3),
+    // com o interior preenchido com o fundo; o ponto do outro dia fica em 5.
+    expect(html).toContain('r="7"')
+    expect(html).toContain('stroke-width="3"')
+    expect(html).toContain('fill="var(--color-background)"')
     expect(html).toContain('r="5"')
   })
 
