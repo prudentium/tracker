@@ -494,6 +494,18 @@ describe('normalize: histórico BTC', () => {
     expect(normalize(btc({ ...history, counts: [{ ref: '0/0', chain: -1, mempool: 0 }] })).assets[0].txHistory).toBeUndefined()
   })
 
+  it('taxa de evento é legado: ausente abre, presente abre e some no normalize, torta derruba o cache', () => {
+    const semTaxa = { txid: 'a'.repeat(64), kind: 'receive', netSats: 10_000, inSats: 10_000, outSats: 0, confirmed: true, blockHeight: 900_000, time: 1_700_000_000, refs: ['0/0'] }
+    const events = normalize(btc({ ...history, events: [semTaxa] })).assets[0].txHistory?.events
+    expect(events).toHaveLength(1)
+    expect(events?.[0]).not.toHaveProperty('feeSats')
+    // Cofre antigo com a taxa continua abrindo, mas o campo não é carregado adiante.
+    const antigo = normalize(btc(history)).assets[0].txHistory?.events
+    expect(antigo).toHaveLength(1)
+    expect(antigo?.[0]).not.toHaveProperty('feeSats')
+    expect(normalize(btc({ ...history, events: [{ ...history.events[0], feeSats: -1 }] })).assets[0].txHistory).toBeUndefined()
+  })
+
   it('campos de retomada são aditivos: antigo abre, novo é preservado', () => {
     expect(normalize(btc(history)).assets[0].txHistory?.counts[0].cursor).toBeUndefined()
     const novo = {

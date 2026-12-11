@@ -24,7 +24,7 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
   if (vals.length === 0) {
     return (
       <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted">
-        Nenhum ativo ainda.
+        Nenhum ativo ainda. Toque no + acima para adicionar o primeiro.
       </p>
     )
   }

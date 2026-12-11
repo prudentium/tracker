@@ -86,6 +86,10 @@ export const fmtRange = (a: string, b: string) => {
 export const fmtDayLong = (d: string) =>
   new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
 
+/** "20 de nov. de 2026" — dia curto com ano, para leituras e títulos. */
+export const fmtDayShort = (d: string) =>
+  new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
+
 /** Data local no formato YYYY-MM-DD. */
 export function toLocalDate(d: Date) {
   const y = d.getFullYear()

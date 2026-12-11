@@ -37,7 +37,12 @@ export interface BtcTxEvent {
   netSats: number
   inSats: number
   outSats: number
-  feeSats: number
+  /**
+   * Legado: eventos antigos trazem a taxa; novos não gravam — ninguém lê
+   * (o detalhe calcula a taxa na hora, de `sentSats - netSats`). A leitura
+   * tolera os dois, e o normalize descarta o campo na próxima gravação.
+   */
+  feeSats?: number
   confirmed: boolean
   blockHeight?: number
   /** Hora do bloco, em segundos; ausente sem confirmação. */

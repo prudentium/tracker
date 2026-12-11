@@ -194,7 +194,9 @@ describe('btc: histórico', () => {
   })
 
   it('classifica recebimento, envio com troco, consolidação e mistura', () => {
-    expect(classifyTx(tx([['fora', 10_100]], [['bc1qminha', 10_000]]), wallet)).toMatchObject({ kind: 'receive', netSats: 10_000, feeSats: 100 })
+    expect(classifyTx(tx([['fora', 10_100]], [['bc1qminha', 10_000]]), wallet)).toMatchObject({ kind: 'receive', netSats: 10_000 })
+    // A taxa não é mais gravada no evento: ninguém a lê (o detalhe calcula na hora).
+    expect(classifyTx(tx([['fora', 10_100]], [['bc1qminha', 10_000]]), wallet)).not.toHaveProperty('feeSats')
     expect(classifyTx(tx([['bc1qminha', 10_000]], [['fora', 6_000], ['bc1qtroco', 3_900]]), wallet)).toMatchObject({ kind: 'send', netSats: -6_100, inSats: 3_900, refs: ['0/0', '1/0'] })
     expect(classifyTx(tx([['bc1qminha', 10_000], ['bc1qtroco', 5_000]], [['bc1qminha', 14_800]]), wallet)).toMatchObject({ kind: 'self', netSats: -200 })
     expect(classifyTx(tx([['bc1qminha', 10_000], ['fora', 10_000]], [['bc1qtroco', 9_900], ['outra', 9_900]]), wallet)).toMatchObject({ kind: 'mixed', netSats: -100 })

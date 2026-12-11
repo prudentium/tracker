@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Calendar, ChevronRight } from 'lucide-react'
 import { accumulationMonths, recentPace, satsRecords } from '../lib/accumulation'
 import { paddedDomain } from '../lib/chart'
-import { fmtSats, hideValue } from '../lib/format'
+import { fmtDayShort, fmtSats, hideValue } from '../lib/format'
 import type { breakdown } from '../lib/portfolio'
 import type { Snapshot } from '../lib/types'
 import HiddenValue from './HiddenValue'
@@ -28,8 +28,6 @@ export function goalEditText(goal: number | undefined, hidden: boolean): string 
 
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`
-const fullDay = (date: string) =>
-  new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
 const signed = (v: number) => `${v > 0 ? '+' : ''}${fmtSats(v)}`
 const PLOT = 112
 
@@ -199,8 +197,8 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
             {!hidden && (
               <p className="tabular text-[13px] text-muted">
                 {missing > 0 ? `Faltam ${fmtSats(missing)}` : 'Meta atingida'}
-                {pace && ` · ${signed(pace.sats)} em ${pace.days} dias até ${fullDay(pace.to)}`}
-                {lastRecord && ` · saldo de ${fullDay(lastRecord.date)}`}
+                {pace && ` · ${signed(pace.sats)} em ${pace.days} dias até ${fmtDayShort(pace.to)}`}
+                {lastRecord && ` · saldo de ${fmtDayShort(lastRecord.date)}`}
               </p>
             )}
           </>
@@ -269,7 +267,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
             {chosenRecord ? (
               <>
                 <p className="text-[17px] font-semibold">{fmtSats(chosenRecord.sats)}</p>
-                <p className="text-xs text-muted">{fullDay(chosenRecord.date)}</p>
+                <p className="text-xs text-muted">{fmtDayShort(chosenRecord.date)}</p>
               </>
             ) : (
               <p className="text-xs text-muted">Um ponto por registro · deslize para ler</p>
@@ -283,7 +281,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
             selected={recordIndex}
             onSelect={setRecordIndex}
             label="Sats de bitcoin por registro diário. Setas escolhem o registro."
-            valueText={chosenRecord ? `${fullDay(chosenRecord.date)}: ${fmtSats(chosenRecord.sats)}` : 'Nenhum registro escolhido'}
+            valueText={chosenRecord ? `${fmtDayShort(chosenRecord.date)}: ${fmtSats(chosenRecord.sats)}` : 'Nenhum registro escolhido'}
             height={160}
           />
         </>
