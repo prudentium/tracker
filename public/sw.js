@@ -3,6 +3,7 @@
  * - Faz cache apenas de arquivos do próprio app (mesma origem).
  * - Nunca faz cache de chamadas às APIs externas (preços/saldos).
  * - Navegação: network-first com fallback para o index.html em cache (funciona offline).
+ *   Só grava no cache quando a resposta é ok: um 404/500 nunca sobrescreve o shell.
  * - Assets: stale-while-revalidate.
  */
 const CACHE = 'vigia-v2'
@@ -31,8 +32,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone()
-          caches.open(CACHE).then((c) => c.put('./index.html', copy))
+          if (res.ok) {
+            const copy = res.clone()
+            caches.open(CACHE).then((c) => c.put('./index.html', copy))
+          }
           return res
         })
         .catch(() => caches.match('./index.html')),
