@@ -68,12 +68,23 @@ export const fmtAxisMonth = (t: number) => {
 /** "10 dez 2026" — uma data guardada, para a tela. */
 export const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR')
 
+/** "20 de novembro de 2026" — por extenso, para frases de consequência. */
+export const fmtDayLong = (d: string) =>
+  new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
+
 /** Data local no formato YYYY-MM-DD. */
 export function toLocalDate(d: Date) {
   const y = d.getFullYear()
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
+}
+
+/** Data e hora locais no formato YYYY-MM-DD-HHMM, para nome de arquivo. */
+export function toLocalStamp(d: Date) {
+  const h = String(d.getHours()).padStart(2, '0')
+  const min = String(d.getMinutes()).padStart(2, '0')
+  return `${toLocalDate(d)}-${h}${min}`
 }
 
 /**

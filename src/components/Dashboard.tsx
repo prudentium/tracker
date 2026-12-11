@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
-import type { CryptoSession } from '../lib/crypto'
+import type { CryptoSession, EncryptedBlob } from '../lib/crypto'
 import { removeTxLabel, setTxLabel } from '../lib/labels'
 import {
   allLinkedTransfers,
@@ -33,15 +33,21 @@ interface Props {
   data: VaultData
   session: CryptoSession
   onChange: (d: VaultData) => void
-  onReplace: (s: CryptoSession, d: VaultData) => void
+  onReplace: (s: CryptoSession, d: VaultData, blob: EncryptedBlob, password: string) => Promise<void>
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>
   onLock: () => void
+  /** O refresh em curso, para o bloqueio abortá-lo (vive aqui, é do App). */
+  refreshAbort: RefObject<AbortController | null>
+  /** Uma gravação falhou: a cópia do atual é do último estado salvo. */
+  saveFailed: boolean
+  /** Espera a fila de gravação esvaziar, sem gravar nada. */
+  onDrainSave: () => Promise<void>
 }
 
-export default function Dashboard({ data, session, onChange, onReplace, onChangePassword, onLock }: Props) {
+export default function Dashboard({ data, session, onChange, onReplace, onChangePassword, onLock, refreshAbort, saveFailed, onDrainSave }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [progress, setProgress] = useState<RefreshProgress | null>(null)
-  const abort = useRef<AbortController | null>(null)
+  const abort = refreshAbort
   const [errors, setErrors] = useState<string[]>([])
   const [editing, setEditing] = useState<Asset | 'new' | null>(null)
   const [tab, setTab] = useState<Tab>('carteira')
@@ -160,6 +166,11 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         onAsset: (fresh) => alive.current && onChange(mergeAsset(dataRef.current, fresh)),
       })
       if (!alive.current) return
+      // Cancelado não traz nada de volta: um refresh iniciado antes de um
+      // restore e terminado depois não pode ressuscitar preços, histórico e
+      // snapshots antigos por cima do backup restaurado. O botão Cancelar
+      // também não faz merge final — o que já pintou durante a corrida fica.
+      if (r.cancelled) return
       // Mescla com o estado atual (o usuário pode ter editado durante a atualização).
       // Cancelado não traz snapshot novo: r.data já vem sem registrar o dia.
       let merged: VaultData = { ...dataRef.current, prices: r.data.prices, history: r.data.history, snapshots: r.data.snapshots }
@@ -483,7 +494,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                   onChange={(m) => onChange({ ...data, settings: { ...data.settings, lockDelayMin: m } })}
                 />
 
-                <DataActions data={data} session={session} onReplace={onReplace} onChangePassword={onChangePassword} onBackup={markBackup} />
+                <DataActions data={data} session={session} onReplace={onReplace} onChangePassword={onChangePassword} onBackup={markBackup} saveFailed={saveFailed} onDrainSave={onDrainSave} onNotice={(m) => setNotice(m)} />
 
                 <div className="flex flex-col divide-y divide-border overflow-hidden rounded-xl bg-surface">
                   <button

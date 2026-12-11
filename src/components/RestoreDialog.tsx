@@ -1,25 +1,88 @@
 import { useState, type FormEvent } from 'react'
 import { isEncryptedBlob, type CryptoSession, type EncryptedBlob } from '../lib/crypto'
+import { downloadFile, stamp } from '../lib/export'
+import { fmtDayLong } from '../lib/format'
 import type { VaultData } from '../lib/types'
-import { unlockBlob, upgradeVault, writeBlob } from '../lib/vault'
+import { latestActivityDay, readRaw, unlockBlob } from '../lib/vault'
 import Modal from './Modal'
+
+/**
+ * Texto do confirm final, com data e consequência. `hasCopy` é true
+ * quando a cópia do atual foi baixada — ou quando não há cofre atual
+ * para copiar (nada a perder).
+ */
+export function restoreConfirmText(day: string | undefined, hasCopy: boolean): string {
+  if (!day) {
+    return hasCopy
+      ? 'Substituir os dados atuais deste aparelho pelo backup? O que está no aparelho agora será apagado.'
+      : 'Você não baixou uma cópia do atual. Substituir os dados atuais deste aparelho pelo backup? O que está no aparelho agora será apagado sem volta.'
+  }
+  const consequence = `O que você registrou depois de ${day} será apagado.`
+  return hasCopy
+    ? `Substituir os dados atuais pelo backup de ${day}? ${consequence}`
+    : `Você não baixou uma cópia do atual. ${consequence} Substituir os dados atuais pelo backup de ${day}?`
+}
 
 interface Props {
   onClose: () => void
-  onRestored: (s: CryptoSession, d: VaultData) => void
+  /** Espera a fila de gravação esvaziar, sem gravar nada. */
+  onDrainSave: () => Promise<void>
+  /** Uma gravação falhou: a cópia do atual é do último estado salvo. */
+  saveFailed: boolean
+  /**
+   * Quem chama decide como persistir o restore: com o app desbloqueado
+   * ele entra na fila de gravação (ver App); na tela de login, sem fila,
+   * o blob é gravado direto. A folha só fecha depois que termina.
+   */
+  onRestored: (s: CryptoSession, d: VaultData, blob: EncryptedBlob, password: string) => Promise<void>
 }
 
-/** Restaura um backup cifrado. Exige a senha usada quando o backup foi gerado. */
-export default function RestoreDialog({ onClose, onRestored }: Props) {
+/**
+ * Restaura um backup cifrado. Exige a senha usada quando o backup foi gerado.
+ * Dois passos: decifrar e mostrar o resumo, depois substituir — a decisão
+ * é tomada com data, consequência e cópia do atual na tela.
+ */
+export default function RestoreDialog({ onClose, onDrainSave, saveFailed, onRestored }: Props) {
   const [blob, setBlob] = useState<EncryptedBlob | null>(null)
   const [fileName, setFileName] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [decrypted, setDecrypted] = useState<{ session: CryptoSession; data: VaultData } | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [copying, setCopying] = useState(false)
+  // Há um cofre atual neste aparelho: oferecer a cópia antes de substituir.
+  const hasCurrent = readRaw() !== null
+  const day = decrypted ? latestActivityDay(decrypted.data) : undefined
+  const dayLong = day ? fmtDayLong(day) : undefined
+
+  /** Trocar de arquivo ou senha invalida o resumo decifrado. */
+  function resetDecrypted() {
+    setDecrypted(null)
+    setCopied(false)
+  }
+
+  /** Cópia exata do blob gravado, sem recifrar: o que está no aparelho. */
+  async function downloadCurrent() {
+    if (copying) return
+    setCopying(true)
+    try {
+      // A cópia lê o blob persistido: esperar uma gravação pendente
+      // terminar, senão ela não contém a edição de segundos atrás.
+      await onDrainSave()
+      const raw = readRaw()
+      if (!raw) return
+      downloadFile(`vigia-copia-atual-${stamp()}.json`, raw, 'application/json')
+      setCopied(true)
+    } finally {
+      setCopying(false)
+    }
+  }
 
   async function pick(file: File | undefined) {
     setError('')
     setBlob(null)
+    resetDecrypted()
     if (!file) return
     setFileName(file.name)
     try {
@@ -32,29 +95,39 @@ export default function RestoreDialog({ onClose, onRestored }: Props) {
     }
   }
 
+  /** Passo 1: decifrar e mostrar o resumo. Nada é substituído aqui. */
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!blob) return
+    if (!blob || decrypted) return
     setBusy(true)
     setError('')
     try {
-      const { session, data } = await unlockBlob(password, blob)
-      if (!window.confirm('Substituir os dados atuais deste aparelho pelo backup?')) {
-        setBusy(false)
-        return
-      }
-      writeBlob(blob)
-      // Backup antigo, com menos iterações, é recifrado já na restauração
-      // (upgradeVault só grava depois de confirmar que o novo abre).
-      onRestored(await upgradeVault(password, session, data), data)
+      setDecrypted(await unlockBlob(password, blob))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao restaurar.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Passo 2: confirmar com data e consequência, depois substituir. */
+  async function confirmRestore() {
+    if (!decrypted || !blob) return
+    if (!window.confirm(restoreConfirmText(dayLong, copied || !hasCurrent))) return
+    setBusy(true)
+    setError('')
+    try {
+      await onRestored(decrypted.session, decrypted.data, blob, password)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao restaurar.')
       setBusy(false)
     }
   }
 
+  const assets = decrypted?.data.assets.length ?? 0
+
   return (
-    <Modal title="Restaurar backup" dirty={!!(blob || password)} onClose={onClose}>
+    <Modal title="Restaurar backup" dirty={!!(blob || password)} locked={busy} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Arquivo (.json)</span>
@@ -72,7 +145,10 @@ export default function RestoreDialog({ onClose, onRestored }: Props) {
             type="password"
             autoComplete="current-password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value)
+              resetDecrypted()
+            }}
             className="field bg-background"
           />
         </label>
@@ -81,14 +157,58 @@ export default function RestoreDialog({ onClose, onRestored }: Props) {
             {error}
           </p>
         )}
-        <p className="text-xs text-muted">O restauro substitui tudo, incluindo correções de movimentos.</p>
-        <button
-          type="submit"
-          disabled={!blob || !password || busy}
-          className="h-12 rounded-xl bg-primary font-medium text-primary-foreground disabled:opacity-50"
-        >
-          {busy ? 'Decifrando…' : 'Restaurar'}
-        </button>
+        {!decrypted && (
+          <button
+            type="submit"
+            disabled={!blob || !password || busy}
+            className="h-12 rounded-xl bg-primary font-medium text-primary-foreground disabled:opacity-50"
+          >
+            {busy ? 'Decifrando…' : 'Ver o backup'}
+          </button>
+        )}
+        {decrypted && (
+          <>
+            {day ? (
+              <>
+                <p className="text-sm">
+                  Este backup é de {dayLong}. Tem {assets} {assets === 1 ? 'ativo' : 'ativos'}. O último registro dentro dele é de {dayLong}.
+                </p>
+                <p className="text-sm">O que você registrou depois de {dayLong} será apagado.</p>
+              </>
+            ) : (
+              <p className="text-sm">Este backup não tem registros.</p>
+            )}
+            <p className="text-sm">
+              O restauro substitui tudo o que está no aparelho agora pelo conteúdo do backup{dayLong ? ` de ${dayLong}` : ''}.
+            </p>
+            <p className="text-sm">Depois do restauro, a senha passa a ser a do backup.</p>
+            {hasCurrent && (
+              <>
+                <p className="text-xs text-muted">
+                  Antes de substituir, baixe uma cópia do que está no aparelho agora. A cópia é o cofre cifrado — só abre com a sua senha, neste app.
+                </p>
+                <button
+                  type="button"
+                  onClick={downloadCurrent}
+                  disabled={copying}
+                  className="h-11 rounded-xl border border-border px-4 text-sm font-medium active:bg-surface-2 disabled:opacity-50"
+                >
+                  {copying ? 'Baixando…' : copied ? 'Cópia baixada ✓' : 'Baixar cópia do atual'}
+                </button>
+                {copied && <p className="text-xs text-muted">Arquivo em Downloads. Guarde-a até confirmar que o backup é o certo.</p>}
+                {saveFailed && <p className="text-xs text-loss">A cópia é do último estado salvo, não do atual na tela.</p>}
+              </>
+            )}
+            <button
+              type="button"
+              onClick={confirmRestore}
+              disabled={busy}
+              className="h-12 rounded-xl bg-primary font-medium text-primary-foreground disabled:opacity-50"
+            >
+              {busy ? 'Restaurando…' : 'Substituir tudo pelo backup'}
+            </button>
+          </>
+        )}
       </form>
     </Modal>
   )

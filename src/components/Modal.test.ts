@@ -1,5 +1,7 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { sheetOffset, shouldDismiss } from './Modal'
+import Modal, { sheetOffset, shouldDismiss } from './Modal'
 
 describe('gesto da folha', () => {
   it('acompanha o dedo para baixo e quase não sobe além do topo', () => {
@@ -19,5 +21,22 @@ describe('gesto da folha', () => {
     expect(shouldDismiss(60, 0.1, 800)).toBe(false)
     expect(shouldDismiss(10, 2, 800)).toBe(false)
     expect(shouldDismiss(-50, 1, 800)).toBe(false)
+  })
+})
+
+describe('folha travada', () => {
+  const render = (locked: boolean) =>
+    renderToStaticMarkup(
+      createElement(Modal, {
+        title: 'Teste',
+        locked,
+        onClose: () => {},
+        children: createElement('p', null, 'conteúdo'),
+      }),
+    )
+
+  it('travada, o botão X sai desabilitado; destravada, não', () => {
+    expect(render(true)).toContain('disabled=""')
+    expect(render(false)).not.toContain('disabled=""')
   })
 })

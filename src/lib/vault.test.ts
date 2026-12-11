@@ -3,7 +3,7 @@ import { PBKDF2_ITERATIONS, createSession, encryptJson } from './crypto'
 import { btcAverage } from './portfolio'
 import { btcSatsSeries } from './timeline'
 import { emptyVault, type VaultData } from './types'
-import { changeVaultPassword, normalize, readStoredBlob, saveVault, unlockBlob, upgradeVault } from './vault'
+import { changeVaultPassword, latestActivityDay, normalize, readStoredBlob, restoreBlob, saveVault, unlockBlob, upgradeVault } from './vault'
 
 const store = new Map<string, string>()
 beforeEach(() => {
@@ -403,6 +403,40 @@ describe('senha e upgrade', () => {
     expect(stored.iterations).toBe(PBKDF2_ITERATIONS)
     expect((await unlockBlob('senha de teste longa', stored)).data.assets).toHaveLength(1)
   }, 60_000)
+})
+
+describe('restore do backup', () => {
+  const data = (): VaultData => normalize(vault())
+
+  it('restoreBlob: backup antigo é recifrado e o cofre abre com a senha do backup', async () => {
+    // Cofre atual no aparelho, com outra senha.
+    const current = await createSession('senha atual bem longa')
+    await saveVault(current, data())
+    // Backup gerado com outra senha, com menos iterações (sessão antiga).
+    const old = await createSession('senha do backup longa')
+    const backupBlob = await encryptJson({ ...old, iterations: 100_000 }, data())
+    const restored = await restoreBlob('senha do backup longa', { ...old, iterations: 100_000 }, data(), backupBlob)
+    expect(restored.iterations).toBe(PBKDF2_ITERATIONS)
+    const stored = readStoredBlob()
+    if (!stored) throw new Error('sem cofre')
+    expect(stored.iterations).toBe(PBKDF2_ITERATIONS)
+    expect((await unlockBlob('senha do backup longa', stored)).data.assets).toHaveLength(1)
+  }, 60_000)
+
+  it('restoreBlob: sem upgrade, grava o blob do backup tal qual', async () => {
+    const session = await createSession('senha do backup longa')
+    const backupBlob = await encryptJson(session, data())
+    const restored = await restoreBlob('senha do backup longa', session, data(), backupBlob)
+    expect(restored).toBe(session)
+    expect(readStoredBlob()).toEqual(backupBlob)
+  }, 60_000)
+
+  it('latestActivityDay: o dia mais recente entre snapshots e ativos', () => {
+    expect(latestActivityDay(data())).toBe('2026-12-08')
+    const withAsset = normalize(vault({ assets: [{ ...asset, updatedAt: '2026-12-10T18:00:00.000Z' }] }))
+    expect(latestActivityDay(withAsset)).toBe('2026-12-10')
+    expect(latestActivityDay(emptyVault())).toBeUndefined()
+  })
 })
 
 describe('normalize: histórico BTC', () => {

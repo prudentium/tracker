@@ -90,6 +90,32 @@ export async function changeVaultPassword(currentPassword: string, newPassword: 
   return next
 }
 
+/**
+ * Persiste um restore: recifra backup antigo com mais iterações; sem
+ * upgrade, grava o blob do backup. Só grava depois de confirmar que o
+ * novo abre (upgradeVault); falha no upgrade mantém o blob antigo.
+ * Quem chama decide a sessão em memória — aqui só o disco muda.
+ */
+export async function restoreBlob(password: string, session: CryptoSession, data: VaultData, blob: EncryptedBlob): Promise<CryptoSession> {
+  const next = await upgradeVault(password, session, data)
+  if (next === session) writeBlob(blob)
+  return next
+}
+
+/**
+ * O dia da atividade mais recente dentro de um cofre: o último snapshot
+ * ou a última atualização de ativo. É a "data do backup" que o diálogo
+ * de restore mostra — o backup em si não guarda quando foi gerado.
+ */
+export function latestActivityDay(data: VaultData): string | undefined {
+  const days: string[] = []
+  for (const s of data.snapshots) days.push(s.date)
+  for (const a of data.assets) {
+    if (a.updatedAt && /^\d{4}-\d{2}-\d{2}/.test(a.updatedAt)) days.push(a.updatedAt.slice(0, 10))
+  }
+  return days.length ? days.sort().at(-1) : undefined
+}
+
 export function writeBlob(blob: EncryptedBlob) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(blob))
 }

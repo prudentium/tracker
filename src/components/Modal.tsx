@@ -13,6 +13,12 @@ interface Props {
   size?: 'auto' | 'large'
   /** Há alteração não salva: fechar pede confirmação, por qualquer caminho. */
   dirty?: boolean
+  /**
+   * Operação em andamento: a folha não fecha por nenhum caminho — nem X,
+   * nem Esc, nem arrasto. Para um restore em curso, fechar e deixar o
+   * submit completar em silêncio seria trocar os dados sem feedback.
+   */
+  locked?: boolean
   /** Rodapé fora da rolagem (Salvar sempre à mão), quando houver. */
   footer?: ReactNode
   onClose: () => void
@@ -36,7 +42,7 @@ export function shouldDismiss(dy: number, velocity: number, height: number): boo
 }
 
 /** Diálogo nativo (<dialog>) em formato de folha do iOS. */
-export default function Modal({ title, icon, size = 'auto', dirty = false, footer, onClose, children }: Props) {
+export default function Modal({ title, icon, size = 'auto', dirty = false, locked = false, footer, onClose, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const [offset, setOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
@@ -67,7 +73,7 @@ export default function Modal({ title, icon, size = 'auto', dirty = false, foote
   }
 
   function requestClose() {
-    if (closing) return
+    if (locked || closing) return
     if (dirty && !window.confirm('Descartar as alterações?')) {
       setOffset(0)
       return
@@ -96,6 +102,9 @@ export default function Modal({ title, icon, size = 'auto', dirty = false, foote
     drag.current = null
     setDragging(false)
     if (!d) return
+    // Travada, a folha volta ao lugar: arrastar não fecha no meio de
+    // uma operação em andamento.
+    if (locked) return setOffset(0)
     const dy = e.clientY - d.y
     const first = d.points[0]
     const velocity = first && e.timeStamp > first.t ? (e.clientY - first.y) / (e.timeStamp - first.t) : 0
@@ -155,7 +164,8 @@ export default function Modal({ title, icon, size = 'auto', dirty = false, foote
             type="button"
             onClick={requestClose}
             aria-label="Fechar"
-            className="glass-button -mr-1 grid size-11 shrink-0 place-items-center rounded-full text-muted motion-safe:transition-transform motion-safe:active:scale-95"
+            disabled={locked}
+            className="glass-button -mr-1 grid size-11 shrink-0 place-items-center rounded-full text-muted motion-safe:transition-transform motion-safe:active:scale-95 disabled:opacity-50"
           >
             <X className="size-5" strokeWidth={2.75} aria-hidden />
           </button>

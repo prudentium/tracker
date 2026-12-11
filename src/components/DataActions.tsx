@@ -1,22 +1,29 @@
 import { useState } from 'react'
 import { Download, FileSpreadsheet, KeyRound, Upload } from 'lucide-react'
-import type { CryptoSession } from '../lib/crypto'
+import type { CryptoSession, EncryptedBlob } from '../lib/crypto'
 import { buildCsv, downloadFile, stamp } from '../lib/export'
+import { fmtDayLong } from '../lib/format'
 import type { VaultData } from '../lib/types'
-import { encryptVault } from '../lib/vault'
+import { encryptVault, latestActivityDay } from '../lib/vault'
 import ChangePasswordDialog from './ChangePasswordDialog'
 import RestoreDialog from './RestoreDialog'
 
 interface Props {
   data: VaultData
   session: CryptoSession
-  onReplace: (s: CryptoSession, d: VaultData) => void
+  onReplace: (s: CryptoSession, d: VaultData, blob: EncryptedBlob, password: string) => Promise<void>
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>
   onBackup: () => void
+  /** Uma gravação falhou: a cópia do atual é do último estado salvo. */
+  saveFailed: boolean
+  /** Espera a fila de gravação esvaziar, sem gravar nada. */
+  onDrainSave: () => Promise<void>
+  /** Aviso transitório na home (ex.: restore concluído). */
+  onNotice: (msg: string) => void
 }
 
 /** Exportar CSV, gerar backup cifrado e restaurar backup. */
-export default function DataActions({ data, session, onReplace, onChangePassword, onBackup }: Props) {
+export default function DataActions({ data, session, onReplace, onChangePassword, onBackup, saveFailed, onDrainSave, onNotice }: Props) {
   const [restoring, setRestoring] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
   const [passwordChanged, setPasswordChanged] = useState(false)
@@ -83,9 +90,15 @@ export default function DataActions({ data, session, onReplace, onChangePassword
       {restoring && (
         <RestoreDialog
           onClose={() => setRestoring(false)}
-          onRestored={(s, d) => {
+          onDrainSave={onDrainSave}
+          saveFailed={saveFailed}
+          onRestored={async (s, d, blob, password) => {
+            // O restore é enfileirado com as gravações (ver App): a folha
+            // só fecha depois que ele termina de fato.
+            await onReplace(s, d, blob, password)
+            const day = latestActivityDay(d)
+            onNotice(day ? `Backup de ${fmtDayLong(day)} restaurado.` : 'Backup restaurado.')
             setRestoring(false)
-            onReplace(s, d)
           }}
         />
       )}
