@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { areaPath, linePath, nearestIndex, paddedDomain, scale, segments } from './chart'
+import { areaPath, linePath, nearestIndex, paddedDomain, scale, segments, stepAreaPath, stepPath } from './chart'
 
 describe('geometria do gráfico', () => {
   it('escala, inclusive domínio de um valor só', () => {
@@ -30,5 +30,15 @@ describe('geometria do gráfico', () => {
     expect(nearestIndex([50, 50, 300], 50)).toBe(1)
     expect(nearestIndex([0, 100], -40)).toBe(0)
     expect(nearestIndex([0, 100], 999)).toBe(1)
+  })
+
+  it('degraus: horizontal até o próximo dia, depois vertical', () => {
+    const pts = [{ x: 0, y: 10 }, { x: 10, y: 0 }, { x: 20, y: 5 }]
+    // Diagonal fingiria acumulação gradual entre dois dias sem movimento.
+    expect(stepPath(pts)).toBe('M0 10 H10 V0 H20 V5')
+    expect(stepAreaPath(pts, 20)).toBe('M0 10 H10 V0 H20 V5 L20 20 L0 20 Z')
+    // Buraco não vira ponte nem degrau: um ponto só não é linha.
+    expect(stepPath([{ x: 0, y: 10 }, null, { x: 20, y: 5 }])).toBe('')
+    expect(stepAreaPath([{ x: 0, y: 10 }, null, { x: 20, y: 5 }], 20)).toBe('')
   })
 })

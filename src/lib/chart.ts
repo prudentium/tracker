@@ -67,6 +67,34 @@ export function areaPath(points: (XY | null)[], baseline: number): string {
 }
 
 /**
+ * Degraus (série de sats): o nível do dia vale até o próximo dia, e só aí
+ * salta. Horizontal até o próximo x, depois vertical — nunca diagonal,
+ * que fingiria acumulação gradual entre dois dias sem movimento.
+ */
+export function stepPath(points: (XY | null)[]): string {
+  return segments(points)
+    .filter((s) => s.length > 1)
+    .map((s) => {
+      let d = `M${n(s[0].x)} ${n(s[0].y)}`
+      for (let i = 1; i < s.length; i++) d += ` H${n(s[i].x)} V${n(s[i].y)}`
+      return d
+    })
+    .join(' ')
+}
+
+/** Área sob os degraus, trecho a trecho, até a base. */
+export function stepAreaPath(points: (XY | null)[], baseline: number): string {
+  return segments(points)
+    .filter((s) => s.length > 1)
+    .map((s) => {
+      let d = `M${n(s[0].x)} ${n(s[0].y)}`
+      for (let i = 1; i < s.length; i++) d += ` H${n(s[i].x)} V${n(s[i].y)}`
+      return `${d} L${n(s[s.length - 1].x)} ${n(baseline)} L${n(s[0].x)} ${n(baseline)} Z`
+    })
+    .join(' ')
+}
+
+/**
  * Ponto mais perto do dedo; empate fica com o último.
  */
 export function nearestIndex(xs: number[], x: number): number {

@@ -186,7 +186,7 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).toContain('r="5"')
   })
 
-  it('pílula de período na linha do título e eixo em português curto', () => {
+  it('pílula de período ao lado da leitura e eixo em português curto', () => {
     const html = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} />)
     expect(html.indexOf('>1S</button>')).toBeLessThan(html.indexOf('role="slider"'))
     expect(html).toContain('20 nov')
@@ -194,6 +194,85 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).not.toContain('20/11')
     // Sem gráfico, sem pílula.
     expect(renderToStaticMarkup(<Chart assets={[wallet]} hidden={false} />)).not.toContain('>1S</button>')
+  })
+
+  it('seletor de vista: a home abre no preço; "Tudo" só existe no sats', () => {
+    const html = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} />)
+    expect(html).toContain('>Preço</button>')
+    expect(html).toContain('>Sats</button>')
+    expect(html).not.toContain('>Tudo</button>')
+    // Vista de preço por padrão: variação do período e marcadores.
+    expect(html).toContain('em 1M')
+  })
+
+  it('vista de sats: degraus, total agora e variação em sats, sem marcadores nem médio', () => {
+    // Cobertura completa: contagem e saldo batem com o evento.
+    const satsWallet: Asset = {
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.0001, avgPriceBrl: 0,
+      txHistory: {
+        source: 'x',
+        counts: [{ ref: '0/0', chain: 1, mempool: 0, chainSats: 10_000, complete: true }],
+        events: [
+          {
+            txid: 'a'.repeat(64), kind: 'receive', netSats: 10_000, inSats: 10_000, outSats: 0, feeSats: 0,
+            confirmed: true, time: Math.floor(new Date(2026, 11, 8, 12).getTime() / 1000), refs: ['0/0'],
+          },
+        ],
+      },
+    }
+    const lbtc: Asset = {
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00012, avgPriceBrl: 0,
+      purchases: [{ date: '2026-12-05', sats: 12_000 }],
+    }
+    const html = renderToStaticMarkup(
+      <Chart history={history} assets={[satsWallet, lbtc]} initialView="sats" hidden={false} />,
+    )
+    expect(html).toContain('>Tudo</button>')
+    // Total agora (22 mil) e variação do período em sats, sem porcentagem de preço.
+    expect(html).toContain('22.000 sats')
+    expect(html).toContain('em Tudo')
+    expect(html).not.toContain('médio')
+    // Degraus, não diagonal: o caminho usa H e V, nunca L entre níveis.
+    expect(html).toContain(' H')
+    expect(html).toContain(' V')
+    // Sem marcadores de entrada/saída: a linha já é os eventos.
+    expect(html).not.toContain('fill="var(--color-foreground)"')
+  })
+
+  it('vista de sats: avisos de Liquid por marcar e de cobertura parcial', () => {
+    // Entrada parecida com o L-BTC, sem marcação: o total pode contar 2×.
+    const lbtc: Asset = {
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.0001, avgPriceBrl: 0,
+      purchases: [{ date: '2026-12-05', sats: 10_000 }],
+    }
+    const naoLigado = renderToStaticMarkup(
+      <Chart history={history} assets={[wallet, lbtc]} initialView="sats" hidden={false} />,
+    )
+    expect(naoLigado).toContain('Transferência do Liquid por marcar')
+    expect(naoLigado).toContain('contar os sats duas vezes')
+    // O wallet do teste tem contagem vazia com eventos: parcial dito.
+    expect(naoLigado).toContain('Ainda faltam movimentos antigos')
+  })
+
+  it('vista de sats vazia: sem eventos com data, nada inventado', () => {
+    const html = renderToStaticMarkup(<Chart history={history} assets={[]} initialView="sats" hidden={false} />)
+    expect(html).toContain('Sem eventos com data')
+    expect(html).not.toContain('<svg')
+  })
+
+  it('modo oculto some com o seletor e a pílula junto com o gráfico', () => {
+    const lbtc: Asset = {
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00012, avgPriceBrl: 0,
+      purchases: [{ date: '2026-12-05', sats: 12_000 }],
+    }
+    const html = renderToStaticMarkup(
+      <Chart history={history} assets={[wallet, lbtc]} initialView="sats" hidden />,
+    )
+    expect(html).toContain('Valores ocultos')
+    expect(html).not.toContain('<svg')
+    expect(html).not.toContain('>Sats</button>')
+    expect(html).not.toContain('>Tudo</button>')
+    expect(html).not.toContain('12.000')
   })
 
   it('sem BTC on-chain o preço funciona; sem série, estado curto', () => {

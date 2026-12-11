@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { btcPriceWindow, priceChange } from './timeline'
-import type { Asset, BtcTxEvent } from './types'
+import { btcPriceWindow, btcSatsSeries, detectOwnTransfers, priceChange, satsChange } from './timeline'
+import type { Asset, BtcHistoryCount, BtcTxEvent } from './types'
 
 // Valores e datas inventados.
 const now = new Date(2026, 11, 9, 18, 0, 0)
@@ -95,5 +95,153 @@ describe('preço do BTC com movimentos marcados', () => {
     expect(priceChange(points)?.last).toBe(105_000)
     expect(priceChange(points)?.pct).toBeCloseTo(105_000 / 90_000 - 1)
     expect(priceChange([])).toBeUndefined()
+  })
+})
+
+describe('série de sats por evento', () => {
+  // Carteira com cobertura completa: contagem e saldo batem com os eventos.
+  const wallet = (id: string, qtyBtc: number, events: BtcTxEvent[], extra: Partial<Asset> = {}): Asset => {
+    const counts: BtcHistoryCount[] = [
+      {
+        ref: '0/0',
+        chain: events.filter((e) => e.confirmed).length,
+        mempool: 0,
+        chainSats: events.filter((e) => e.confirmed).reduce((s, e) => s + e.netSats, 0),
+        complete: true,
+      },
+    ]
+    return {
+      id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc, avgPriceBrl: 0,
+      txHistory: { source: 'x', counts, events },
+      ...extra,
+    }
+  }
+  const lbtc = (qtyBtc: number, purchases: Asset['purchases']): Asset => ({
+    id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: qtyBtc, avgPriceBrl: 0, purchases,
+  })
+  const total = (s: ReturnType<typeof btcSatsSeries>, date: string) => s.points.find((p) => p.date === date)?.total
+
+  it('degrau no dia da compra; abertura é nível inicial sem degrau', () => {
+    const s = btcSatsSeries([
+      wallet('w', 0.00009, [
+        ev('a', noon(2026, 12, 3), 10_000),
+        ev('m', noon(2026, 12, 3), -1_000, 'mixed'),
+      ]),
+      lbtc(0.00012, [{ date: '2026-12-05', sats: 12_000 }]),
+    ], 'all', now)
+    expect(s.totalNow).toBe(21_000)
+    expect(s.partial).toBe(false)
+    expect(s.unlinkedLiquid).toBe(false)
+    // Janela "tudo" começa um dia antes do primeiro evento, na abertura.
+    expect(s.points[0]).toMatchObject({ date: '2026-12-02', total: 0 })
+    expect(total(s, '2026-12-03')).toBe(9_000)
+    expect(s.points.find((p) => p.date === '2026-12-03')).toMatchObject({
+      legs: { inSats: 10_000, outSats: 1_000 },
+    })
+    expect(total(s, '2026-12-05')).toBe(21_000)
+    expect(s.points.find((p) => p.date === '2026-12-05')?.legs.lbtcInSats).toBe(12_000)
+    expect(total(s, '2026-12-09')).toBe(21_000)
+    expect(satsChange(s.points)).toEqual({ last: 21_000, delta: 21_000 })
+  })
+
+  it('transferência ligada quase plana: só a taxa desce', () => {
+    const txid = 't'.repeat(64)
+    const s = btcSatsSeries([
+      wallet('w', 0.0001, [ev('t', noon(2026, 12, 5), 10_000)], {
+        liquidLinks: [{ txid, lbtcId: 'l', sats: 10_012, feeSats: 12, date: '2026-12-05' }],
+      }),
+      lbtc(0, [{ date: '2026-12-03', sats: 10_012 }]),
+    ], 'all', now)
+    expect(s.totalNow).toBe(10_000)
+    expect(s.unlinkedLiquid).toBe(false)
+    expect(total(s, '2026-12-03')).toBe(10_012)
+    expect(total(s, '2026-12-05')).toBe(10_000)
+    expect(s.points.find((p) => p.date === '2026-12-05')?.legs).toMatchObject({
+      linkedInSats: 10_000,
+      lbtcOutSats: 10_012,
+    })
+  })
+
+  it('transferência própria entre carteiras não desenha degrau de compra', () => {
+    const txid = 'x'.repeat(64)
+    const assets = [
+      wallet('a', 0, [ev('x', noon(2026, 12, 4), -10_012, 'send')]),
+      wallet('b', 0.0001, [ev('x', noon(2026, 12, 4), 10_000)]),
+    ]
+    expect(detectOwnTransfers(assets)).toEqual(new Set([txid]))
+    const s = btcSatsSeries(assets, 'all', now)
+    expect(s.totalNow).toBe(10_000)
+    // Abertura é o saldo antes de mudar de bolso; depois, só a taxa desce.
+    expect(total(s, '2026-12-03')).toBe(10_012)
+    expect(total(s, '2026-12-04')).toBe(10_000)
+    expect(s.points.find((p) => p.date === '2026-12-04')?.legs).toMatchObject({
+      inSats: 0,
+      outSats: 0,
+      ownNetSats: -12,
+      own: true,
+    })
+  })
+
+  it('compra sem data fora da série; Lightning fora do total', () => {
+    const s = btcSatsSeries([
+      lbtc(0.0005, [{ date: '2026-12-03', sats: 12_000 }, { sats: 30_000 }]),
+      { id: 'ln', kind: 'lightning', label: 'Lightning', quantity: 0.001, avgPriceBrl: 0 },
+    ], 'all', now)
+    expect(s.totalNow).toBe(50_000)
+    expect(total(s, '2026-12-02')).toBe(38_000)
+    expect(total(s, '2026-12-03')).toBe(50_000)
+    // Só a compra com data aparece nas pernas.
+    expect(s.points.filter((p) => p.legs.lbtcInSats > 0).map((p) => p.date)).toEqual(['2026-12-03'])
+    expect(satsChange(s.points)?.delta).toBe(12_000)
+  })
+
+  it('cobertura parcial: linha só começa no primeiro ponto coberto', () => {
+    const w = wallet('w', 0.0001, [ev('a', noon(2026, 12, 3), 10_000)])
+    // Backfill parado: o servidor diz 2, o cofre só tem 1.
+    w.txHistory = {
+      source: 'x',
+      counts: [{ ref: '0/0', chain: 2, mempool: 0, chainSats: 10_000, complete: false }],
+      events: w.txHistory?.events ?? [],
+    }
+    const s = btcSatsSeries([w], 'all', now)
+    expect(s.partial).toBe(true)
+    expect(total(s, '2026-12-02')).toBeNull()
+    expect(total(s, '2026-12-03')).toBe(10_000)
+  })
+
+  it('Liquid não ligada: aviso, e total pode contar 2×', () => {
+    const s = btcSatsSeries([
+      wallet('w', 0.0001, [ev('a', noon(2026, 12, 5), 10_000)]),
+      lbtc(0.0001, [{ date: '2026-12-03', sats: 10_000 }]),
+    ], 'all', now)
+    expect(s.unlinkedLiquid).toBe(true)
+    expect(s.totalNow).toBe(20_000)
+    expect(total(s, '2026-12-03')).toBe(10_000)
+    expect(total(s, '2026-12-05')).toBe(20_000)
+  })
+
+  it('abertura negativa não desce abaixo de zero: dias negativos são buraco', () => {
+    // Compra datada e entrada on-chain dos mesmos sats, sem ligar, com o
+    // L-BTC já zerado à mão: os deltas somam 20 mil para um total de 10 mil.
+    const s = btcSatsSeries([
+      wallet('w', 0.0001, [ev('a', noon(2026, 12, 5), 10_000)]),
+      lbtc(0, [{ date: '2026-12-03', sats: 10_000 }]),
+    ], 'all', now)
+    expect(total(s, '2026-12-02')).toBeNull()
+    expect(total(s, '2026-12-03')).toBe(0)
+    expect(total(s, '2026-12-05')).toBe(10_000)
+  })
+
+  it('janela por período entra no nível da janela; sem deltas, série vazia', () => {
+    const s = btcSatsSeries([
+      wallet('w', 0.0001, [ev('a', noon(2026, 12, 3), 10_000)]),
+    ], 7, now)
+    expect(s.points[0]).toMatchObject({ date: '2026-12-02', total: 0 })
+    expect(s.points).toHaveLength(8)
+    expect(satsChange(s.points)).toEqual({ last: 10_000, delta: 10_000 })
+    const empty = btcSatsSeries([lbtc(0.0005, undefined)], 'all', now)
+    expect(empty.points).toEqual([])
+    expect(empty.totalNow).toBe(50_000)
+    expect(satsChange([])).toBeUndefined()
   })
 })

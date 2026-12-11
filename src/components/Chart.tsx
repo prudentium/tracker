@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { paddedDomain } from '../lib/chart'
-import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPctShort, fmtSats, fmtUsdWhole } from '../lib/format'
+import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPctShort, fmtQty, fmtSats, fmtUsdWhole } from '../lib/format'
 import type { BtcAverage } from '../lib/portfolio'
-import { btcPriceWindow, priceChange, type BtcPricePoint } from '../lib/timeline'
+import { btcPriceWindow, btcSatsSeries, priceChange, satsChange, type BtcPricePoint, type SatsPoint } from '../lib/timeline'
 import type { Asset, PriceHistory, Prices } from '../lib/types'
 import ScrubChart, { type ChartMarker } from './ScrubChart'
 import Segmented from './Segmented'
@@ -14,17 +14,26 @@ interface Props {
   /** Médio aprox. de todos os BTC com custo (portfolio.ts); ausente sem custo. */
   average?: BtcAverage
   hidden: boolean
+  /** Vista inicial; a home usa sempre o preço (só os testes abrem no sats). */
+  initialView?: ChartView
 }
 
 const RANGES = { '1s': 7, '1m': 30, '3m': 90, '1a': 365 } as const
 type Range = keyof typeof RANGES
+const SATS_RANGES = { ...RANGES, all: 'all' } as const
+type SatsRange = keyof typeof SATS_RANGES
+type ChartView = 'preco' | 'sats'
 const RANGE_LABEL: Record<Range, string> = { '1s': '1S', '1m': '1M', '3m': '3M', '1a': '1A' }
+const SATS_RANGE_LABEL: Record<SatsRange, string> = { ...RANGE_LABEL, all: 'Tudo' }
 const RANGE_TICK: Record<Range, (t: number) => string> = {
   '1s': fmtAxisWeekday,
   '1m': fmtAxisDay,
   '3m': fmtAxisDay,
   '1a': fmtAxisMonth,
 }
+const SATS_RANGE_TICK: Record<SatsRange, (t: number) => string> = { ...RANGE_TICK, all: fmtAxisMonth }
+const PERIOD_OPTIONS: [Range, string][] = [['1s', '1S'], ['1m', '1M'], ['3m', '3M'], ['1a', '1A']]
+const SATS_PERIOD_OPTIONS: [SatsRange, string][] = [...PERIOD_OPTIONS, ['all', 'Tudo']]
 
 const at = (date: string) => Date.parse(`${date}T12:00:00`)
 const fullDay = (date: string) =>
@@ -46,58 +55,98 @@ function moveText(p: BtcPricePoint): string {
     .join(' · ')
 }
 
+/** "+12.000" ou "-12.000", sem a palavra sats: o total da linha já a traz. */
+function satsDeltaText(delta: number): string {
+  return delta > 0 ? `+${fmtQty(delta, 0)}` : delta < 0 ? `-${fmtQty(-delta, 0)}` : ''
+}
+
+/** "+12.000 em Tudo" ou só "em Tudo" quando nada mudou no período. */
+function satsChangeLabel(delta: number, label: string): string {
+  return delta === 0 ? `em ${label}` : `${satsDeltaText(delta)} em ${label}`
+}
+
 /**
- * Um gráfico só na home: o preço do Bitcoin com as compras marcadas nele.
- *
- * Saiu a alternância Geral/BTC. O patrimônio registrado, com dois registros,
- * era metade da tela vazia e uma rampa que parecia enriquecimento; os
- * degraus de sats eram verdadeiros, mas não mudam na maioria dos dias. A
- * linha do preço muda, e o ponto claro em cada dia em que sats entraram
- * responde se a compra foi bem feita ou no topo. Saída é um anel branco do
- * mesmo tamanho da entrada, com o interior preenchido com o fundo para a
- * linha não cruzar o buraco — dia com entrada e saída juntas mantém o alvo,
- * anel maior em volta do ponto. A cadeia não sabe se foi venda ou
- * transferência própria, então ela aparece sem fingir compra nem prejuízo —
- * e sem verde/vermelho, que já significam ganho/perda neste app. Dados e regras em timeline.ts —
- * série e histórico que já estavam no cofre, zero consulta nova. Compras
- * manuais com data marcam com o mesmo ponto claro; a origem só aparece no
- * texto do dia.
- *
- * A tracejada é o médio aprox. de todos os BTC com custo conhecido,
- * ponderado pelos sats (portfolio.ts): on-chain pelo mercado na entrada,
- * L-BTC pelo custo das compras, Lightning pelo médio guardado. Ela nunca
- * estica o eixo — fora da faixa do período vira rótulo na borda com seta,
- * senão uma semana viraria reta no topo. É só referência: sem veredito de
- * "acima/abaixo", sem L/P. Sats sem custo conhecido não entram na conta e
- * são ditos no rótulo; sem custo nenhum, não há linha.
- *
- * Sem intradiário e sem livro de ofertas: preço do dia, variação do período
- * e as tuas marcas. Deslizar o dedo lê o dia; dia sem preço lê isso mesmo.
- * No modo oculto nada disto entra no DOM — as marcas são pessoais, e preço
- * com variação ao lado de saldos mascarados só convida a fazer conta.
+ * Pernas do dia na vista de sats, cada uma separada: um dia de `+10.000
+ * −9.000` não pode ler-se como `+1.000`. Transferência ligada ganha o
+ * sufixo, própria carteira lê a taxa — nunca compra.
  */
-export default function Chart({ history, prices, assets, average, hidden }: Props) {
-  const [range, setRange] = useState<Range>('1m')
+function satsDayText(p: SatsPoint): string {
+  const l = p.legs
+  return [
+    l.inSats > 0 && `+${fmtSats(l.inSats)}`,
+    l.linkedInSats > 0 && `+${fmtSats(l.linkedInSats)} · do Liquid`,
+    l.outSats > 0 && `-${fmtSats(l.outSats)}`,
+    l.lbtcInSats > 0 && `+${fmtSats(l.lbtcInSats)} · L-BTC`,
+    l.lbtcOutSats > 0 && `-${fmtSats(l.lbtcOutSats)} · L-BTC`,
+    l.own && (l.ownNetSats < 0 ? `própria carteira · -${fmtSats(-l.ownNetSats)}` : 'própria carteira'),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/**
+ * Um gráfico só na home, em duas vistas no mesmo cartão: o preço do
+ * Bitcoin com as compras marcadas nele, e a quantidade total em sats com
+ * degraus nos dias de evento. O seletor é troca de vista, não modo: as
+ * duas respostas são verdadeiras ao mesmo tempo, lendo o mesmo dado — e
+ * a home abre sempre no preço, sem lembrar a escolha (só na sessão,
+ * como a lente US$/sats e o período). Cada vista guarda o seu período;
+ * "Tudo" só existe no sats, porque a pergunta dele é a história inteira.
+ *
+ * Vista de preço, como antes: a linha é a série diária BTC/USD que já
+ * mora no cofre; saída é um anel branco do mesmo tamanho da entrada,
+ * com o interior preenchido com o fundo para a linha não cruzar o
+ * buraco — dia com entrada e saída juntas mantém o alvo, anel maior em
+ * volta do ponto. A cadeia não sabe se foi venda ou transferência
+ * própria, então ela aparece sem fingir compra nem prejuízo — e sem
+ * verde/vermelho, que já significam ganho/perda neste app. Compras
+ * manuais com data marcam com o mesmo ponto claro; a origem só aparece
+ * no texto do dia. A tracejada é o médio aprox. de todos os BTC com
+ * custo conhecido, ponderado pelos sats (portfolio.ts): ela nunca
+ * estica o eixo — fora da faixa do período vira rótulo na borda com
+ * seta, senão uma semana viraria reta no topo. É só referência: sem
+ * veredito de "acima/abaixo", sem L/P.
+ *
+ * Vista de sats: a linha é a soma dos eventos — on-chain confirmado
+ * mais compras L-BTC com data, abertura como nível inicial sem degrau.
+ * Degraus, sem marcadores: a linha já é os eventos, e um ponto em cima
+ * de cada degrau seria sublinhar a própria linha. Transferência quase
+ * plana, só a taxa desce; Lightning fora, porque não tem histórico
+ * datado. Sem intradiário e sem livro de ofertas nas duas vistas:
+ * deslizar o dedo lê o dia; dia sem preço lê isso mesmo, dia sem
+ * registro confiável lê isso mesmo. No modo oculto nada disto entra no
+ * DOM — as marcas são pessoais, e preço com variação ao lado de saldos
+ * mascarados só convida a fazer conta. A forma da linha de sats vaza
+ * informação do mesmo jeito, então o seletor e a pílula somem junto.
+ */
+export default function Chart({ history, prices, assets, average, hidden, initialView = 'preco' }: Props) {
+  const [view, setView] = useState<ChartView>(initialView)
+  const [priceRange, setPriceRange] = useState<Range>('1m')
+  const [satsRange, setSatsRange] = useState<SatsRange>('all')
   const [selected, setSelected] = useState<number | null>(null)
-  const points = useMemo(
+  const pricePoints = useMemo(
     () =>
       btcPriceWindow(
         history?.btcUsd,
         assets,
-        RANGES[range],
+        RANGES[priceRange],
         prices ? { usd: prices.btc.usd, at: prices.updatedAt } : undefined,
       ),
-    [history, assets, range, prices],
+    [history, assets, priceRange, prices],
   )
-  const change = priceChange(points)
-  const chosen = selected === null ? undefined : points[selected]
+  const sats = useMemo(() => btcSatsSeries(assets, SATS_RANGES[satsRange]), [assets, satsRange])
+  const priceChangeValue = priceChange(pricePoints)
+  const satsChangeValue = satsChange(sats.points)
+  const hasAny = pricePoints.length > 0 || sats.points.length > 0
+  const priceChosen = view === 'preco' && selected !== null ? pricePoints[selected] : undefined
+  const satsChosen = view === 'sats' && selected !== null ? sats.points[selected] : undefined
   // Anel da saída primeiro, ponto da entrada por cima: dia com os dois lê os dois.
   // Compra manual marca com o mesmo ponto claro da entrada on-chain.
   // Cheio = entrou, oco = saiu — a mesma gramática da lista de Movimentos.
   // Saída sozinha tem o mesmo raio da entrada (r 5) e o interior preenchido
   // com o fundo: a linha não cruza o buraco e o anel não lê como um "C"
   // solto. Dia com os dois mantém o alvo — anel maior (r 7) em volta do ponto.
-  const markers: ChartMarker[] = points.flatMap((p, index) => {
+  const markers: ChartMarker[] = pricePoints.flatMap((p, index) => {
     if (p.price === null) return []
     const hasIn = p.inSats > 0 || p.manualInSats > 0
     return [
@@ -112,73 +161,134 @@ export default function Chart({ history, prices, assets, average, hidden }: Prop
 
   return (
     <section aria-label="Gráfico" className="flex flex-col gap-2">
-      {/* Título e período na mesma linha: "Bitcoin" e a pílula inteira cabem
-          até em tela estreita, sem encolher alvo de toque nenhum. Sem
-          gráfico (oculto ou vazio), sem pílula, como antes. */}
+      {/* Título e vista na mesma linha: "Bitcoin" e o seletor cabem até em
+          tela estreita, sem encolher alvo de toque nenhum. Sem gráfico
+          (oculto ou vazio), sem seletor, como a pílula antes. */}
       <div className="flex min-h-11 items-center justify-between gap-3">
         <h2 className="text-[15px] font-semibold">Bitcoin</h2>
-        {!hidden && points.length > 0 && (
+        {!hidden && hasAny && (
           <Segmented
-            value={range}
+            value={view}
             onChange={(v) => {
               setSelected(null)
-              setRange(v)
+              setView(v)
             }}
-            label="Período"
-            options={[['1s', '1S'], ['1m', '1M'], ['3m', '3M'], ['1a', '1A']]}
+            label="Vista do gráfico"
+            options={[['preco', 'Preço'], ['sats', 'Sats']]}
           />
         )}
       </div>
 
       {hidden ? (
         <div className="grid h-48 place-items-center rounded-xl border border-dashed border-border text-sm text-muted">Valores ocultos</div>
-      ) : points.length > 0 ? (
+      ) : (view === 'preco' ? pricePoints.length > 0 : sats.points.length > 0) ? (
         <>
-          <div className="tabular flex min-h-11 flex-col justify-center px-1">
-            {chosen ? (
-              <>
+          {/* Leitura e período na mesma linha: a vista é a pergunta maior
+              ("o quê?"), o período é a menor ("quanto tempo?"). */}
+          <div className="flex min-h-11 items-center justify-between gap-3">
+            <div className="tabular flex min-w-0 flex-1 flex-col justify-center px-1">
+              {view === 'preco' ? (
+                priceChosen ? (
+                  <>
+                    <p className="text-[17px] font-semibold">
+                      {priceChosen.price !== null ? fmtUsdWhole(priceChosen.price) : 'Sem preço neste dia'}
+                      {moveText(priceChosen) && <span className="text-primary"> {moveText(priceChosen)}</span>}
+                    </p>
+                    <p className="text-xs text-muted">
+                      {fullDay(priceChosen.date)}
+                    </p>
+                  </>
+                ) : priceChangeValue ? (
+                  <p className="text-[17px] font-semibold">
+                    {fmtUsdWhole(priceChangeValue.last)}{' '}
+                    <span className={priceChangeValue.pct >= 0 ? 'text-gain' : 'text-loss'}>
+                      {fmtPctShort(priceChangeValue.pct)} em {RANGE_LABEL[priceRange]}
+                    </span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted">Um preço só neste período</p>
+                )
+              ) : satsChosen ? (
+                <>
+                  <p className="text-[17px] font-semibold">
+                    {satsChosen.total !== null ? fmtSats(satsChosen.total) : 'Sem registro neste dia'}
+                    {satsChosen.total !== null && satsDayText(satsChosen) && (
+                      <span className="text-primary"> {satsDayText(satsChosen)}</span>
+                    )}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {fullDay(satsChosen.date)}
+                  </p>
+                </>
+              ) : satsChangeValue ? (
                 <p className="text-[17px] font-semibold">
-                  {chosen.price !== null ? fmtUsdWhole(chosen.price) : 'Sem preço neste dia'}
-                  {moveText(chosen) && <span className="text-primary"> {moveText(chosen)}</span>}
+                  {fmtSats(sats.totalNow)}{' '}
+                  {satsChangeLabel(satsChangeValue.delta, SATS_RANGE_LABEL[satsRange])}
                 </p>
-                <p className="text-xs text-muted">
-                  {fullDay(chosen.date)}
-                </p>
-              </>
-            ) : change ? (
-              <p className="text-[17px] font-semibold">
-                {fmtUsdWhole(change.last)}{' '}
-                <span className={change.pct >= 0 ? 'text-gain' : 'text-loss'}>
-                  {fmtPctShort(change.pct)} em {RANGE_LABEL[range]}
-                </span>
-              </p>
-            ) : (
-              <p className="text-xs text-muted">Um preço só neste período</p>
-            )}
+              ) : (
+                <p className="text-xs text-muted">Um total só neste período</p>
+              )}
+            </div>
+            <Segmented
+              value={view === 'preco' ? priceRange : satsRange}
+              onChange={(v) => {
+                setSelected(null)
+                if (view === 'preco') setPriceRange(v as Range)
+                else setSatsRange(v as SatsRange)
+              }}
+              label="Período"
+              options={view === 'preco' ? PERIOD_OPTIONS : SATS_PERIOD_OPTIONS}
+            />
           </div>
           <ScrubChart
-            xs={points.map((p) => at(p.date))}
-            series={[{ values: points.map((p) => p.price), color: 'var(--color-primary)', fill: 0.08 }]}
-            markers={markers}
-            reference={average ? { value: average.priceUsd, label: averageLabel(average) } : undefined}
-            yDomain={paddedDomain(points.map((p) => p.price))}
-            formatTick={RANGE_TICK[range]}
-            fadeKey={range}
+            xs={(view === 'preco' ? pricePoints : sats.points).map((p) => at(p.date))}
+            series={
+              view === 'preco'
+                ? [{ values: pricePoints.map((p) => p.price), color: 'var(--color-primary)', fill: 0.08 }]
+                : [{ values: sats.points.map((p) => p.total), color: 'var(--color-primary)', fill: 0.08, step: true }]
+            }
+            markers={view === 'preco' ? markers : undefined}
+            reference={view === 'preco' && average ? { value: average.priceUsd, label: averageLabel(average) } : undefined}
+            yDomain={paddedDomain(view === 'preco' ? pricePoints.map((p) => p.price) : sats.points.map((p) => p.total))}
+            formatTick={view === 'preco' ? RANGE_TICK[priceRange] : SATS_RANGE_TICK[satsRange]}
+            fadeKey={view === 'preco' ? `preco-${priceRange}` : `sats-${satsRange}`}
             selected={selected}
             onSelect={setSelected}
-            label="Preço do Bitcoin em dólar, com entradas, saídas e compras manuais marcadas. Setas escolhem o dia."
+            label={
+              view === 'preco'
+                ? 'Preço do Bitcoin em dólar, com entradas, saídas e compras manuais marcadas. Setas escolhem o dia.'
+                : 'Total de sats em Bitcoin ao longo do tempo, com degraus nos dias de compra e transferência. Setas escolhem o dia.'
+            }
             valueText={
-              chosen
-                ? `${fullDay(chosen.date)}: ${chosen.price !== null ? fmtUsdWhole(chosen.price) : 'sem preço'}${moveText(chosen) ? `, ${moveText(chosen)}` : ''}`
-                : change
-                  ? `${fmtUsdWhole(change.last)}, ${fmtPctShort(change.pct)} em ${RANGE_LABEL[range]}`
-                  : 'Nenhum dia escolhido'
+              view === 'preco'
+                ? priceChosen
+                  ? `${fullDay(priceChosen.date)}: ${priceChosen.price !== null ? fmtUsdWhole(priceChosen.price) : 'sem preço'}${moveText(priceChosen) ? `, ${moveText(priceChosen)}` : ''}`
+                  : priceChangeValue
+                    ? `${fmtUsdWhole(priceChangeValue.last)}, ${fmtPctShort(priceChangeValue.pct)} em ${RANGE_LABEL[priceRange]}`
+                    : 'Nenhum dia escolhido'
+                : satsChosen
+                  ? satsChosen.total !== null
+                    ? `${fullDay(satsChosen.date)}: ${fmtSats(satsChosen.total)}${satsDayText(satsChosen) ? `, ${satsDayText(satsChosen)}` : ''}`
+                    : `${fullDay(satsChosen.date)}: sem registro`
+                  : satsChangeValue
+                    ? `${fmtSats(sats.totalNow)}, ${satsChangeLabel(satsChangeValue.delta, SATS_RANGE_LABEL[satsRange])}`
+                    : 'Nenhum dia escolhido'
             }
           />
+          {view === 'sats' && sats.unlinkedLiquid && (
+            <p className="px-1 text-xs text-muted">
+              Transferência do Liquid por marcar — o total pode contar os sats duas vezes.
+            </p>
+          )}
+          {view === 'sats' && sats.partial && (
+            <p className="px-1 text-xs text-muted">
+              Ainda faltam movimentos antigos — atualize para continuar.
+            </p>
+          )}
         </>
       ) : (
         <div className="grid h-48 place-items-center rounded-xl border border-dashed border-border px-6 text-center">
-          <p className="text-sm text-muted">Atualize para ver o preço</p>
+          <p className="text-sm text-muted">{view === 'preco' ? 'Atualize para ver o preço' : 'Sem eventos com data'}</p>
         </div>
       )}
     </section>
