@@ -51,7 +51,10 @@ describe('gráfico e acúmulo na tela', () => {
     // Sem a alternância antiga nem o título repetido.
     expect(html).not.toContain('Geral')
     expect(html).not.toContain('Patrimônio')
-    for (const label of ['1S', '1M', '3M', '1A']) expect(html).toContain(`>${label}</button>`)
+    // Período agora é tocar-e-escolher: o botão compacto mostra o atual
+    // (1M) e o menu fechado não lista as opções no DOM.
+    expect(html).toContain('aria-label="Período: 1M"')
+    expect(html).not.toContain('>1S</button>')
     // Ponto claro da entrada (r 5) e anel branco da saída (r 7, traço 2,5),
     // no mesmo dia. Nada de anel cinza: a saída lê-se pela forma, não pela cor.
     expect(html).toContain('fill="var(--color-foreground)"')
@@ -186,14 +189,14 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).toContain('r="5"')
   })
 
-  it('pílula de período ao lado da leitura e eixo em português curto', () => {
+  it('seletor compacto de período ao lado da leitura e eixo em português curto', () => {
     const html = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} />)
-    expect(html.indexOf('>1S</button>')).toBeLessThan(html.indexOf('role="slider"'))
+    expect(html.indexOf('aria-label="Período: 1M"')).toBeLessThan(html.indexOf('role="slider"'))
     expect(html).toContain('20 nov')
     expect(html).toContain('9 dez')
     expect(html).not.toContain('20/11')
-    // Sem gráfico, sem pílula.
-    expect(renderToStaticMarkup(<Chart assets={[wallet]} hidden={false} />)).not.toContain('>1S</button>')
+    // Sem gráfico, sem seletor.
+    expect(renderToStaticMarkup(<Chart assets={[wallet]} hidden={false} />)).not.toContain('Período:')
   })
 
   it('seletor de vista: a home abre no preço; "Tudo" só existe no sats', () => {
@@ -203,6 +206,10 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).not.toContain('>Tudo</button>')
     // Vista de preço por padrão: variação do período e marcadores.
     expect(html).toContain('em 1M')
+    // Menu aberto no preço: quatro períodos, sem "Tudo".
+    const menuPreco = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} periodOpen />)
+    for (const label of ['1S', '1M', '3M', '1A']) expect(menuPreco).toContain(`>${label}<`)
+    expect(menuPreco).not.toContain('>Tudo<')
   })
 
   it('vista de sats: degraus, total agora e variação em sats, sem marcadores nem médio', () => {
@@ -227,16 +234,90 @@ describe('gráfico e acúmulo na tela', () => {
     const html = renderToStaticMarkup(
       <Chart history={history} assets={[satsWallet, lbtc]} initialView="sats" hidden={false} />,
     )
-    expect(html).toContain('>Tudo</button>')
+    // Menu aberto no sats: cinco períodos, com o "Tudo".
+    const menu = renderToStaticMarkup(
+      <Chart history={history} assets={[satsWallet, lbtc]} initialView="sats" hidden={false} periodOpen />,
+    )
+    expect(menu).toContain('>Tudo<')
     // Total agora (22 mil) e variação do período em sats, sem porcentagem de preço.
     expect(html).toContain('22.000 sats')
     expect(html).toContain('em Tudo')
+    // Total e variação em linhas próprias: o cabeçalho não colide com o controle.
+    expect(html).toContain('>22.000 sats</p>')
+    expect(html).toContain('>+22.000 em Tudo</p>')
     expect(html).not.toContain('médio')
     // Degraus, não diagonal: o caminho usa H e V, nunca L entre níveis.
     expect(html).toContain(' H')
     expect(html).toContain(' V')
     // Sem marcadores de entrada/saída: a linha já é os eventos.
     expect(html).not.toContain('fill="var(--color-foreground)"')
+  })
+
+  it('vista de sats: eixo com dias quando o intervalo é curto, sem rótulo repetido', () => {
+    // "Tudo" de 20 dias: mês+ano repetia "nov 26" três vezes seguidas.
+    // Total 59.361 sats, entradas em nov/dez, hoje 09/12 (relógio falso).
+    const mk = (txid: string, day: number, month: number, netSats: number) => ({
+      txid: txid.repeat(64),
+      kind: 'receive' as const,
+      netSats,
+      inSats: netSats,
+      outSats: 0,
+      feeSats: 0,
+      confirmed: true,
+      time: Math.floor(new Date(2026, month, day, 12).getTime() / 1000),
+      refs: ['0/0'],
+    })
+    const curto: Asset = {
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00059361, avgPriceBrl: 0,
+      txHistory: {
+        source: 'x',
+        counts: [{ ref: '0/0', chain: 4, mempool: 0, chainSats: 59_361, complete: true }],
+        events: [mk('a', 20, 10, 20_000), mk('b', 25, 10, 15_000), mk('c', 5, 11, 12_000), mk('d', 8, 11, 12_361)],
+      },
+    }
+    const html = renderToStaticMarkup(
+      <Chart history={history} assets={[curto]} initialView="sats" hidden={false} />,
+    )
+    for (const label of ['19 nov', '26 nov', '2 dez', '9 dez']) expect(html).toContain(`>${label}</text>`)
+    expect(html).not.toContain('nov 26')
+    // Total e variação em linhas próprias, sem nada cortado.
+    expect(html).toContain('>59.361 sats</p>')
+    expect(html).toContain('>+59.361 em Tudo</p>')
+  })
+
+  it('degraus: o último nível corre até a borda direita do gráfico', () => {
+    const html = renderToStaticMarkup(
+      <ScrubChart
+        xs={[0, 1, 2]}
+        series={[{ values: [0, 10, 10], color: 'var(--color-primary)', step: true, fill: 0.08 }]}
+        yDomain={[0, 12]}
+        formatTick={() => ''}
+        selected={null}
+        onSelect={() => {}}
+        label="Sats de teste"
+        valueText="fim"
+      />,
+    )
+    // Largura inicial 360: a borda direita do desenho é 352 (360 − 8).
+    // Sem a extensão, o último nível morria no último ponto, colado na
+    // borda, com cara de cortado.
+    expect(html).toContain('H352')
+  })
+
+  it('eixo nunca repete o mesmo rótulo duas vezes seguidas', () => {
+    const html = renderToStaticMarkup(
+      <ScrubChart
+        xs={[0, 1, 2, 3]}
+        series={[{ values: [1, 2, 3, 4], color: 'var(--color-primary)' }]}
+        yDomain={[0, 5]}
+        formatTick={() => 'nov 26'}
+        selected={null}
+        onSelect={() => {}}
+        label="Preço de teste"
+        valueText="fim"
+      />,
+    )
+    expect(html.split('>nov 26</text>').length - 1).toBe(1)
   })
 
   it('vista de sats: avisos de Liquid por marcar e de cobertura parcial', () => {
@@ -272,6 +353,7 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).not.toContain('<svg')
     expect(html).not.toContain('>Sats</button>')
     expect(html).not.toContain('>Tudo</button>')
+    expect(html).not.toContain('Período')
     expect(html).not.toContain('12.000')
   })
 

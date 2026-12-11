@@ -80,7 +80,15 @@ export default function ScrubChart({ xs, series, markers = [], reference, yDomai
     return () => ro.disconnect()
   }, [])
 
-  const xDomain: [number, number] = [xs[0] ?? 0, xs[xs.length - 1] ?? 1]
+  // Degraus: o último nível vale até a borda direita do gráfico. Sem a
+  // folga, o último ponto cola na borda e o degrau final morre ali, com
+  // cara de cortado. A folga é só de desenho (5% do intervalo): os ticks
+  // continuam no domínio dos dados, para o último rótulo não virar um dia
+  // futuro. A vista de preço não muda — sem série de degraus, o domínio
+  // fica exatamente como estava.
+  const span = (xs[xs.length - 1] ?? 1) - (xs[0] ?? 0)
+  const isStep = series.some((s) => s.step)
+  const xDomain: [number, number] = [xs[0] ?? 0, (xs[xs.length - 1] ?? 1) + (isStep ? span * 0.05 : 0)]
   const px = (t: number) => scale(t, xDomain, [PAD_X, width - PAD_X])
   const py = (v: number) => scale(v, yDomain, [height - PAD_BOTTOM, PAD_TOP])
   const pixelXs = xs.map(px)
@@ -143,7 +151,15 @@ export default function ScrubChart({ xs, series, markers = [], reference, yDomai
     onSelect(next)
   }
 
-  const ticks = [0, 1, 2, 3].map((i) => xDomain[0] + ((xDomain[1] - xDomain[0]) * i) / 3)
+  // Ticks no domínio dos dados (nunca no domínio estendido dos degraus,
+  // para o último rótulo não virar um dia futuro). Rótulo repetido não
+  // desenha: mês+ano num intervalo de três semanas repetia "nov 26" três
+  // vezes seguidas. O formato certo para intervalo curto é escolhido em
+  // Chart.tsx; aqui fica a rede de segurança para qualquer vista.
+  const tickValues = [0, 1, 2, 3].map((i) => (xs[0] ?? 0) + (span * i) / 3)
+  const tickLabels = tickValues.map(formatTick)
+  const ticks = tickValues.filter((_, i) => i === 0 || tickLabels[i] !== tickLabels[i - 1])
+  const shownLabels = ticks.map((t) => formatTick(t))
   const selX = sel === null ? undefined : pixelXs[sel]
   // Referência dentro da faixa ganha a linha; fora, só o rótulo encostado na
   // borda para onde ela está. O rótulo mora acima da linha, ou abaixo quando
@@ -182,10 +198,10 @@ export default function ScrubChart({ xs, series, markers = [], reference, yDomai
             // biome-ignore lint/suspicious/noArrayIndexKey: séries são fixas por gráfico, nunca reordenam
             <g key={i}>
               {s.fill !== undefined && (
-                <path d={s.step ? stepAreaPath(pts, height - PAD_BOTTOM) : areaPath(pts, height - PAD_BOTTOM)} fill={s.color} fillOpacity={s.fill} />
+                <path d={s.step ? stepAreaPath(pts, height - PAD_BOTTOM, width - PAD_X) : areaPath(pts, height - PAD_BOTTOM)} fill={s.color} fillOpacity={s.fill} />
               )}
               <path
-                d={s.step ? stepPath(pts) : linePath(pts)}
+                d={s.step ? stepPath(pts, width - PAD_X) : linePath(pts)}
                 fill="none"
                 stroke={s.color}
                 strokeWidth={2}
@@ -254,7 +270,7 @@ export default function ScrubChart({ xs, series, markers = [], reference, yDomai
         )}
         {ticks.map((t, i) => (
           <text
-            // biome-ignore lint/suspicious/noArrayIndexKey: quatro rótulos fixos do eixo
+            // biome-ignore lint/suspicious/noArrayIndexKey: rótulos do eixo, ordem do tempo
             key={i}
             x={px(t)}
             y={height - 6}
@@ -262,7 +278,7 @@ export default function ScrubChart({ xs, series, markers = [], reference, yDomai
             fontSize={11}
             fill="var(--color-muted)"
           >
-            {formatTick(t)}
+            {shownLabels[i]}
           </text>
         ))}
       </svg>
