@@ -18,6 +18,7 @@ import type { Asset, TxLabel, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
 import Goals from './Goals'
+import Snapshot from './Snapshot'
 import LockSetting from './LockSetting'
 import RefreshSetting from './RefreshSetting'
 import Chart from './Chart'
@@ -46,6 +47,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const [tab, setTab] = useState<Tab>('carteira')
   const [privacy, setPrivacy] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
+  const [snapshot, setSnapshot] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const leaveTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(leaveTimer.current), [])
@@ -77,7 +79,14 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const scrollRef = useRef<HTMLElement>(null)
   const scrollTops = useRef<Record<string, number>>({})
   // Detalhe tem rolagem própria; a da Carteira fica onde estava ao voltar.
-  const view = tab === 'carteira' && detailId ? `ativo-${detailId}` : tab === 'ajustes' && privacy ? 'privacidade' : tab
+  const view =
+    tab === 'carteira' && detailId
+      ? `ativo-${detailId}`
+      : tab === 'acumulo' && snapshot
+        ? 'snapshot'
+        : tab === 'ajustes' && privacy
+          ? 'privacidade'
+          : tab
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollTops.current[view] ?? 0
   }, [view])
@@ -88,6 +97,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
       setPrivacy(false)
       setLeaving(false)
       setDetailId(null)
+      setSnapshot(false)
       scrollTops.current[t] = 0
       scrollRef.current?.scrollTo({ top: 0 })
       return
@@ -431,8 +441,29 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
             </>
           )}
 
-          {tab === 'acumulo' && (
-            <Goals btcSats={btcSats} goal={data.settings.goalSats} snapshots={data.snapshots} hidden={hidden} onGoal={setGoal} />
+          {tab === 'acumulo' && snapshot ? (
+            <Snapshot
+              assets={data.assets}
+              history={data.history}
+              usdcUsd={data.prices ? vals.find((v) => v.asset.kind === 'usdc-base')?.valueUsd : undefined}
+              hidden={hidden}
+              onBack={() => setSnapshot(false)}
+              onToday={() => {
+                setSnapshot(false)
+                setTab('carteira')
+              }}
+            />
+          ) : (
+            tab === 'acumulo' && (
+              <Goals
+                btcSats={btcSats}
+                goal={data.settings.goalSats}
+                snapshots={data.snapshots}
+                hidden={hidden}
+                onGoal={setGoal}
+                onSnapshot={() => setSnapshot(true)}
+              />
+            )
           )}
 
           {tab === 'ajustes' &&

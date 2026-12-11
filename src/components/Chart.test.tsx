@@ -480,9 +480,11 @@ describe('gráfico e acúmulo na tela', () => {
     expect(chart).not.toContain('>1S</button>')
     expect(chart).not.toContain('sats')
     const goals = renderToStaticMarkup(
-      <Goals btcSats={123_456} goal={1_000_000} snapshots={[{ date: '2026-12-09', brl: 0, usd: 0, sats: 0, btcSats: 123_456 }]} hidden onGoal={() => {}} />,
+      <Goals btcSats={123_456} goal={1_000_000} snapshots={[{ date: '2026-12-09', brl: 0, usd: 0, sats: 0, btcSats: 123_456 }]} hidden onGoal={() => {}} onSnapshot={() => {}} />,
     )
     expect(goals).not.toContain('123')
-    expect(goals).not.toContain('<svg')
+    // A linha de entrada do snapshot é rótulo estático e continua visível
+    // com saldos ocultos; os ícones dela são decorativos, sem valor.
+    expect(goals).toContain('Patrimônio numa data')
   })
 })

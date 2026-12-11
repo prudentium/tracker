@@ -1,7 +1,7 @@
 import { historyCoverage } from './btc'
 import { toLocalDate } from './format'
 import { looksLikeLiquidTransfer } from './liquid'
-import { isInflow } from './pl'
+import { btcPriceOn, isInflow } from './pl'
 import type { Asset, BtcTxEvent, TxLabel } from './types'
 
 export interface BtcPricePoint {
@@ -320,6 +320,126 @@ const shiftDate = (date: string, days: number) => {
   return toLocalDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + days))
 }
 
+/** Cobertura confiável do histórico on-chain: parcial e primeiro dia coberto. */
+export function onchainCoverage(assets: Asset[], now = new Date()): { partial: boolean; firstCovered?: string } {
+  let partial = false
+  let firstCovered: string | undefined
+  const today = toLocalDate(now)
+  for (const a of assets) {
+    if (a.kind !== 'btc-onchain') continue
+    const events = a.txHistory?.events ?? []
+    const hasStake =
+      a.quantity > 0 || events.length > 0 || (a.txHistory?.counts ?? []).some((c) => c.chain > 0)
+    if (!hasStake || !historyCoverage(a.txHistory)?.partial) continue
+    partial = true
+    const times = events.filter((e) => e.confirmed && e.time !== undefined).map((e) => e.time as number)
+    const boundary = times.length ? toLocalDate(new Date(Math.min(...times) * 1000)) : today
+    if (firstCovered === undefined || boundary > firstCovered) firstCovered = boundary
+  }
+  return { partial, firstCovered }
+}
+
+/** Saldo confirmado on-chain de um ativo, em sats: por endereço quando guardado, senão quantidade menos o pendente. */
+function confirmedSats(a: Asset): number {
+  const counts = a.txHistory?.counts ?? []
+  if (counts.length > 0 && counts.every((c) => c.chainSats !== undefined)) {
+    return counts.reduce((s, c) => s + (c.chainSats ?? 0), 0)
+  }
+  const mempool = counts.reduce((s, c) => s + (c.mempoolSats ?? 0), 0)
+  return Math.max(0, Math.round(a.quantity * 1e8) - mempool)
+}
+
+/** Estado do snapshot de patrimônio numa data. */
+export type SnapshotState = 'ok' | 'no-price' | 'before-coverage' | 'no-series' | 'no-data'
+
+export interface OnchainSnapshot {
+  /** Sats on-chain confirmados no fim do dia; null quando não há número. */
+  sats: number | null
+  /** Total em US$ no dia; null sem preço. */
+  usd: number | null
+  /** Data do ponto de preço usado, quando vizinha (até 3 dias). */
+  priceDate?: string
+  state: SnapshotState
+  /** Primeiro dia com cobertura confiável, quando há ativo parcial. */
+  firstCovered?: string
+  /** Algum on-chain com histórico parcial. */
+  partial: boolean
+  /** Transferência do Liquid por marcar: o número pode contar os sats duas vezes. */
+  unlinkedLiquid: boolean
+}
+
+/**
+ * O patrimônio on-chain numa data passada: sats confirmados no fim do dia
+ * vezes o preço do dia da série guardada no cofre. Só on-chain — USDC,
+ * L-BTC, Lightning e DePix ficam fora, porque o app não guarda o passado
+ * deles. Sem rede: a série e os eventos já estão no cofre.
+ *
+ * Honestidade, regra a regra:
+ * - A âncora é o saldo confirmado de hoje (chainSats), nunca a quantidade,
+ *   que soma o mempool. O nível do dia é a âncora menos os deltas
+ *   confirmados depois dele; o dia inclui os eventos dele.
+ * - Própria de perna única vive na abertura, sem degrau — igual à série
+ *   de sats. O par detectado soma as duas pernas e só a taxa desce, por
+ *   isso reclassificar um par não move o nível, só o desdobramento.
+ * - Ligada ao Liquid: só o lado on-chain conta; o L-BTC está fora.
+ * - Antes do primeiro dia coberto com cobertura parcial, sem número: a
+ *   abertura estaria inflada pelos eventos antigos que faltam. Com
+ *   cobertura completa, antes do primeiro evento o nível é a abertura —
+ *   zero sats, se não havia nada, é resposta, não falta de dado.
+ * - Preço é o do dia, ou o vizinho até 3 dias com a data dita; sem preço
+ *   nem a 3 dias, os sats com "sem preço" e o total em dólar some. Nunca
+ *   interpolar. Sem série nenhuma no cofre, não há snapshot.
+ */
+export function onchainSnapshotAt(
+  assets: Asset[],
+  series: [string, number][] | undefined,
+  date: string,
+  now = new Date(),
+): OnchainSnapshot {
+  const today = toLocalDate(now)
+  const { partial, firstCovered } = onchainCoverage(assets, now)
+  const unlinkedLiquid = hasUnlinkedLiquidTransfer(assets)
+  const base = { firstCovered, partial, unlinkedLiquid }
+  const onchain = assets.filter((a) => a.kind === 'btc-onchain')
+  const hasStake = onchain.some(
+    (a) => a.quantity > 0 || (a.txHistory?.events.length ?? 0) > 0 || (a.txHistory?.counts ?? []).some((c) => c.chain > 0),
+  )
+  if (!hasStake || date > today) return { sats: null, usd: null, state: 'no-data', ...base }
+  if (partial && firstCovered !== undefined && date < firstCovered) {
+    return { sats: null, usd: null, state: 'before-coverage', ...base }
+  }
+  if (!series || series.length === 0) return { sats: null, usd: null, state: 'no-series', ...base }
+
+  const labelIndex = buildTxLabelIndex(assets)
+  const own = resolveOwnTxids(assets)
+  const chainNow = onchain.reduce((s, a) => s + confirmedSats(a), 0)
+  let after = 0
+  for (const a of onchain) {
+    for (const e of a.txHistory?.events ?? []) {
+      if (!e.confirmed || e.time === undefined || e.netSats === 0) continue
+      if (toLocalDate(new Date(e.time * 1000)) <= date) continue
+      const cls = resolveTxClass(labelIndex, own, a.id, e)
+      // Própria de perna única vive na abertura, sem degrau.
+      if (cls === 'own' && e.kind === 'receive' && !own.has(e.txid)) continue
+      after += e.netSats
+    }
+  }
+  const level = chainNow - after
+  // Nível negativo é reconstrução que não fecha (divergência de saldo):
+  // sem número, com o mesmo aviso da cobertura.
+  if (level < 0) return { sats: null, usd: null, state: 'before-coverage', ...base }
+
+  const price = btcPriceOn(series, date, today)
+  if ('error' in price) return { sats: level, usd: null, state: 'no-price', ...base }
+  return {
+    sats: level,
+    usd: (level / 1e8) * price.usd,
+    ...(price.date !== date ? { priceDate: price.date } : {}),
+    state: 'ok',
+    ...base,
+  }
+}
+
 /**
  * A quantidade total de Bitcoin em sats ao longo do tempo — on-chain
  * confirmado mais L-BTC registrado com data. Zero preço, zero estimativa:
@@ -417,20 +537,8 @@ export function btcSatsSeries(assets: Asset[], days: number | 'all', now = new D
   const unlinkedLiquid = hasUnlinkedLiquidTransfer(assets)
 
   // Primeiro dia coberto de forma confiável, entre os ativos parciais.
-  let partial = false
-  let firstCovered: string | undefined
+  const { partial, firstCovered } = onchainCoverage(assets, now)
   const today = toLocalDate(now)
-  for (const a of assets) {
-    if (a.kind !== 'btc-onchain') continue
-    const events = a.txHistory?.events ?? []
-    const hasStake =
-      a.quantity > 0 || events.length > 0 || (a.txHistory?.counts ?? []).some((c) => c.chain > 0)
-    if (!hasStake || !historyCoverage(a.txHistory)?.partial) continue
-    partial = true
-    const times = events.filter((e) => e.confirmed && e.time !== undefined).map((e) => e.time as number)
-    const boundary = times.length ? toLocalDate(new Date(Math.min(...times) * 1000)) : today
-    if (firstCovered === undefined || boundary > firstCovered) firstCovered = boundary
-  }
 
   const dates = [...deltas.keys()].sort()
   if (dates.length === 0) return { points: [], totalNow, partial, unlinkedLiquid }

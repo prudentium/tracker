@@ -51,6 +51,8 @@ export function DayField({
   hint,
   hintChosen,
   disabled,
+  max,
+  min,
   onChange,
 }: {
   label: string
@@ -58,6 +60,10 @@ export function DayField({
   hint: string
   hintChosen: string
   disabled?: boolean
+  /** Último dia aceito; ausente é hoje. */
+  max?: string
+  /** Primeiro dia aceito; ausente é sem limite. */
+  min?: string
   onChange: (d: string) => void
 }) {
   return (
@@ -71,7 +77,8 @@ export function DayField({
         <input
           type="date"
           autoComplete="off"
-          max={toLocalDate(new Date())}
+          max={max ?? toLocalDate(new Date())}
+          min={min}
           value={value}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
