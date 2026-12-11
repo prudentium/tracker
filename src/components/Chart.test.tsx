@@ -34,6 +34,17 @@ const wallet: Asset = {
   },
 }
 
+/** As três linhas da zona de leitura (total, meio, data), na ordem. */
+const readingLines = (html: string): string[] => {
+  const start = html.indexOf('tabular flex min-w-0 flex-1 flex-col justify-center px-1')
+  const end = html.indexOf('</div>', start)
+  return html
+    .slice(start, end)
+    .split('</p>')
+    .slice(0, 3)
+    .map((s) => s.slice(s.lastIndexOf('>') + 1))
+}
+
 describe('gráfico e acúmulo na tela', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -212,7 +223,7 @@ describe('gráfico e acúmulo na tela', () => {
     expect(menuPreco).not.toContain('>Tudo<')
   })
 
-  it('vista de sats: degraus, total agora e variação em sats, sem marcadores nem médio', () => {
+  it('vista de sats: degraus e total agora, sem marcadores nem médio — variação igual ao total some', () => {
     // Cobertura completa: contagem e saldo batem com o evento.
     const satsWallet: Asset = {
       id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.0001, avgPriceBrl: 0,
@@ -239,12 +250,13 @@ describe('gráfico e acúmulo na tela', () => {
       <Chart history={history} assets={[satsWallet, lbtc]} initialView="sats" hidden={false} periodOpen />,
     )
     expect(menu).toContain('>Tudo<')
-    // Total agora (22 mil) e variação do período em sats, sem porcentagem de preço.
+    // Total agora (22 mil). A variação do período (+22.000) é o mesmo
+    // número que o total — início do período em zero — então a linha some
+    // e não repete o número; o espaço continua reservado.
     expect(html).toContain('22.000 sats')
-    expect(html).toContain('em Tudo')
-    // Total e variação em linhas próprias: o cabeçalho não colide com o controle.
-    expect(html).toContain('>22.000 sats</p>')
-    expect(html).toContain('>+22.000 em Tudo</p>')
+    expect(html).not.toContain('+22.000 em Tudo')
+    expect(html).not.toContain('em Tudo')
+    expect(readingLines(html)).toEqual(['22.000 sats', '\u00A0', '\u00A0'])
     expect(html).not.toContain('médio')
     // Degraus, não diagonal: o caminho usa H e V, nunca L entre níveis.
     expect(html).toContain(' H')
@@ -280,9 +292,102 @@ describe('gráfico e acúmulo na tela', () => {
     )
     for (const label of ['19 nov', '26 nov', '2 dez', '9 dez']) expect(html).toContain(`>${label}</text>`)
     expect(html).not.toContain('nov 26')
-    // Total e variação em linhas próprias, sem nada cortado.
+    // Total em linha própria; a variação (+59.361) é o mesmo número que o
+    // total — início do período em zero — então some sem repetir o número,
+    // com a linha do meio reservada.
     expect(html).toContain('>59.361 sats</p>')
-    expect(html).toContain('>+59.361 em Tudo</p>')
+    expect(html).not.toContain('+59.361 em Tudo')
+    expect(readingLines(html)).toEqual(['59.361 sats', '\u00A0', '\u00A0'])
+  })
+
+  it('vista de sats: variação aparece quando difere do total (abertura maior que zero)', () => {
+    // Só L-BTC: 20.000 sats hoje, 10.000 de compra datada — a abertura
+    // (10.000, saldo que já existia) faz a variação (+10.000) diferir do
+    // total, então a linha aparece.
+    const lbtc: Asset = {
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.0002, avgPriceBrl: 0,
+      purchases: [{ date: '2026-12-05', sats: 10_000 }],
+    }
+    const html = renderToStaticMarkup(
+      <Chart history={history} assets={[lbtc]} initialView="sats" hidden={false} />,
+    )
+    expect(readingLines(html)).toEqual(['20.000 sats', '+10.000 em Tudo', '\u00A0'])
+  })
+
+  it('leitura em três linhas fixas: dia com evento, dia sem evento e sem escolha têm a mesma altura', () => {
+    // Fixture curto: 59.361 sats, eventos em 20/11, 25/11, 05/12 e 08/12;
+    // pontos de 19/11 (índice 0) a 09/12 (índice 20). 08/12 é o índice 19,
+    // 07/12 (sem evento) é o 18.
+    const mk = (txid: string, day: number, month: number, netSats: number) => ({
+      txid: txid.repeat(64),
+      kind: 'receive' as const,
+      netSats,
+      inSats: netSats,
+      outSats: 0,
+      feeSats: 0,
+      confirmed: true,
+      time: Math.floor(new Date(2026, month, day, 12).getTime() / 1000),
+      refs: ['0/0'],
+    })
+    const curto: Asset = {
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00059361, avgPriceBrl: 0,
+      txHistory: {
+        source: 'x',
+        counts: [{ ref: '0/0', chain: 4, mempool: 0, chainSats: 59_361, complete: true }],
+        events: [mk('a', 20, 10, 20_000), mk('b', 25, 10, 15_000), mk('c', 5, 11, 12_000), mk('d', 8, 11, 12_361)],
+      },
+    }
+    const renderSats = (initialSelected?: number) =>
+      renderToStaticMarkup(
+        <Chart history={history} assets={[curto]} initialView="sats" initialSelected={initialSelected} hidden={false} />,
+      )
+    // Sem escolha: total, linha do meio reservada (variação redundante
+    // escondida), data reservada.
+    expect(readingLines(renderSats())).toEqual(['59.361 sats', '\u00A0', '\u00A0'])
+    // Dia com evento: total, delta na linha própria, data.
+    expect(readingLines(renderSats(19))).toEqual(['59.361 sats', '+12.361 sats', '8 de dez. de 2026'])
+    // Dia sem evento: total, linha do meio vazia, data — mesma altura.
+    expect(readingLines(renderSats(18))).toEqual(['47.000 sats', '\u00A0', '7 de dez. de 2026'])
+    // Vista de preço, sem escolha e com dia escolhido: mesmo formato, e o
+    // conteúdo não muda (preço, variação, movimento do dia).
+    const renderPreco = (initialSelected?: number) =>
+      renderToStaticMarkup(
+        <Chart history={history} assets={[wallet]} initialSelected={initialSelected} hidden={false} />,
+      )
+    expect(readingLines(renderPreco())).toEqual(['US$\u00A0108.000', '+8% em 1M', '\u00A0'])
+    expect(readingLines(renderPreco(18))).toEqual(['US$\u00A0110.000', '+10.000 sats · -2.000 sats', '8 de dez. de 2026'])
+    // Dia sem preço (buraco na série): total vira o aviso, meio vazio, data na linha 3.
+    expect(readingLines(renderPreco(2))).toEqual(['Sem preço neste dia', '\u00A0', '22 de nov. de 2026'])
+  })
+
+  it('leitura: delta do dia com L-BTC fica na linha própria, sem quebrar no meio do rótulo', () => {
+    // O caso da print: dia de compra L-BTC lia "59.361 sats +15.240 sats
+    // · L-BTC" numa linha só, quebrando em "L-" / "BTC". Agora o delta
+    // vive na linha do meio, sozinho. Pontos de 04/12 (índice 0) a 09/12;
+    // 05/12 é o índice 1.
+    const satsWallet: Asset = {
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.0001, avgPriceBrl: 0,
+      txHistory: {
+        source: 'x',
+        counts: [{ ref: '0/0', chain: 1, mempool: 0, chainSats: 10_000, complete: true }],
+        events: [
+          {
+            txid: 'a'.repeat(64), kind: 'receive', netSats: 10_000, inSats: 10_000, outSats: 0, feeSats: 0,
+            confirmed: true, time: Math.floor(new Date(2026, 11, 8, 12).getTime() / 1000), refs: ['0/0'],
+          },
+        ],
+      },
+    }
+    const lbtc: Asset = {
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00012, avgPriceBrl: 0,
+      purchases: [{ date: '2026-12-05', sats: 12_000 }],
+    }
+    const html = renderToStaticMarkup(
+      <Chart history={history} assets={[satsWallet, lbtc]} initialView="sats" initialSelected={1} hidden={false} />,
+    )
+    expect(readingLines(html)).toEqual(['12.000 sats', '+12.000 sats · L-BTC', '5 de dez. de 2026'])
+    // O total não carrega mais o delta junto: nada de span dentro da linha 1.
+    expect(html).not.toContain('>12.000 sats <span')
   })
 
   it('degraus: o último nível corre até a borda direita do gráfico', () => {
