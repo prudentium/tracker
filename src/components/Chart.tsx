@@ -17,6 +17,8 @@ interface Props {
   hidden: boolean
   /** Vista inicial; a home usa sempre o preço (só os testes abrem no sats). */
   initialView?: ChartView
+  /** Dia escolhido inicial; só os testes escolhem sem tocar. */
+  initialSelected?: number | null
   /** Menu de período aberto; só os testes usam (só os testes abrem o menu sem tocar). */
   periodOpen?: boolean
 }
@@ -117,16 +119,19 @@ function satsDayText(p: SatsPoint): string {
  * plana, só a taxa desce; Lightning fora, porque não tem histórico
  * datado. Sem intradiário e sem livro de ofertas nas duas vistas:
  * deslizar o dedo lê o dia; dia sem preço lê isso mesmo, dia sem
- * registro confiável lê isso mesmo. No modo oculto nada disto entra no
+ * registro confiável lê isso mesmo. A leitura em cima tem três linhas
+ * fixas (total, meio, data) para nada pular ao deslizar: o delta do dia
+ * lido vive na linha do meio, e a linha vazia é espaço reservado, não
+ * colapso. No modo oculto nada disto entra no
  * DOM — as marcas são pessoais, e preço com variação ao lado de saldos
  * mascarados só convida a fazer conta. A forma da linha de sats vaza
  * informação do mesmo jeito, então o seletor de vista e o de período somem junto.
  */
-export default function Chart({ history, prices, assets, average, hidden, initialView = 'preco', periodOpen = false }: Props) {
+export default function Chart({ history, prices, assets, average, hidden, initialView = 'preco', initialSelected = null, periodOpen = false }: Props) {
   const [view, setView] = useState<ChartView>(initialView)
   const [priceRange, setPriceRange] = useState<Range>('1m')
   const [satsRange, setSatsRange] = useState<SatsRange>('all')
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useState<number | null>(initialSelected)
   const pricePoints = useMemo(
     () =>
       btcPriceWindow(
@@ -170,6 +175,66 @@ export default function Chart({ history, prices, assets, average, hidden, initia
     ]
   })
 
+  // Leitura em três linhas fixas — total, meio, data — para nada pular
+  // ao deslizar o dedo: dia com evento, dia sem evento e sem escolha têm
+  // a mesma altura. A linha do meio sempre ocupa o seu espaço (nbsp
+  // quando vazia); o delta do dia lido vive nela, nunca junto do total,
+  // para não quebrar no meio do rótulo ("L-" / "BTC"). Na vista de sats,
+  // a variação do período some quando é igual ao total (início do
+  // período em zero): mostrar os dois seria o mesmo número duas vezes —
+  // o espaço continua reservado, só fica vazio.
+  const satsRedundant = !!satsChangeValue && satsChangeValue.delta === sats.totalNow
+  const reading = (() => {
+    if (view === 'preco') {
+      if (priceChosen) {
+        return {
+          total: priceChosen.price !== null ? fmtUsdWhole(priceChosen.price) : 'Sem preço neste dia',
+          mid: moveText(priceChosen),
+          midClass: 'text-primary',
+          date: fullDay(priceChosen.date),
+        }
+      }
+      if (priceChangeValue) {
+        return {
+          total: fmtUsdWhole(priceChangeValue.last),
+          mid: `${fmtPctShort(priceChangeValue.pct)} em ${RANGE_LABEL[priceRange]}`,
+          midClass: priceChangeValue.pct >= 0 ? 'text-gain' : 'text-loss',
+          date: '',
+        }
+      }
+      const single = pricePoints.map((p) => p.price).find((v): v is number => v !== null)
+      return {
+        total: single !== undefined ? fmtUsdWhole(single) : 'Sem preço neste período',
+        mid: '',
+        midClass: '',
+        date: 'Um preço só neste período',
+      }
+    }
+    if (satsChosen) {
+      return {
+        total: satsChosen.total !== null ? fmtSats(satsChosen.total) : 'Sem registro neste dia',
+        mid: satsChosen.total !== null ? satsDayText(satsChosen) : '',
+        midClass: 'text-primary',
+        date: fullDay(satsChosen.date),
+      }
+    }
+    if (satsChangeValue) {
+      return {
+        total: fmtSats(sats.totalNow),
+        mid: satsRedundant ? '' : satsChangeLabel(satsChangeValue.delta, SATS_RANGE_LABEL[satsRange]),
+        midClass: '',
+        date: '',
+      }
+    }
+    const single = sats.points.map((p) => p.total).find((v): v is number => v !== null)
+    return {
+      total: single !== undefined ? fmtSats(single) : 'Sem total neste período',
+      mid: '',
+      midClass: '',
+      date: 'Um total só neste período',
+    }
+  })()
+
   return (
     <section aria-label="Gráfico" className="flex flex-col gap-2">
       {/* Título e vista na mesma linha: "Bitcoin" e o seletor cabem até em
@@ -195,55 +260,16 @@ export default function Chart({ history, prices, assets, average, hidden, initia
       ) : (view === 'preco' ? pricePoints.length > 0 : sats.points.length > 0) ? (
         <>
           {/* Leitura e período na mesma linha: a vista é a pergunta maior
-              ("o quê?"), o período é a menor ("quanto tempo?"). O total e
-              a variação vivem em linhas próprias, e o período é um botão
-              compacto de tocar-e-escolher — a pílula de cinco opções
-              roubava a linha inteira e o texto quebrava por baixo dela. */}
+              ("o quê?"), o período é a menor ("quanto tempo?"). A leitura
+              tem três linhas fixas (total, meio, data), cada uma com
+              `truncate` para nunca quebrar: o delta do dia lido vive na
+              linha do meio, e a linha vazia é um nbsp, não um colapso —
+              o gráfico e o botão de período nunca mudam de lugar. */}
           <div className="flex min-h-11 items-center justify-between gap-3">
             <div className="tabular flex min-w-0 flex-1 flex-col justify-center px-1">
-              {view === 'preco' ? (
-                priceChosen ? (
-                  <>
-                    <p className="text-[17px] font-semibold">
-                      {priceChosen.price !== null ? fmtUsdWhole(priceChosen.price) : 'Sem preço neste dia'}
-                      {moveText(priceChosen) && <span className="text-primary"> {moveText(priceChosen)}</span>}
-                    </p>
-                    <p className="text-xs text-muted">
-                      {fullDay(priceChosen.date)}
-                    </p>
-                  </>
-                ) : priceChangeValue ? (
-                  <>
-                    <p className="text-[17px] font-semibold">{fmtUsdWhole(priceChangeValue.last)}</p>
-                    <p className={`text-[17px] font-semibold ${priceChangeValue.pct >= 0 ? 'text-gain' : 'text-loss'}`}>
-                      {fmtPctShort(priceChangeValue.pct)} em {RANGE_LABEL[priceRange]}
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-xs text-muted">Um preço só neste período</p>
-                )
-              ) : satsChosen ? (
-                <>
-                  <p className="text-[17px] font-semibold">
-                    {satsChosen.total !== null ? fmtSats(satsChosen.total) : 'Sem registro neste dia'}
-                    {satsChosen.total !== null && satsDayText(satsChosen) && (
-                      <span className="text-primary"> {satsDayText(satsChosen)}</span>
-                    )}
-                  </p>
-                  <p className="text-xs text-muted">
-                    {fullDay(satsChosen.date)}
-                  </p>
-                </>
-              ) : satsChangeValue ? (
-                <>
-                  <p className="text-[17px] font-semibold">{fmtSats(sats.totalNow)}</p>
-                  <p className="text-[17px] font-semibold">
-                    {satsChangeLabel(satsChangeValue.delta, SATS_RANGE_LABEL[satsRange])}
-                  </p>
-                </>
-              ) : (
-                <p className="text-xs text-muted">Um total só neste período</p>
-              )}
+              <p className="truncate text-[17px] font-semibold">{reading.total}</p>
+              <p className={['truncate text-[17px] font-semibold', reading.midClass].filter(Boolean).join(' ')}>{reading.mid || '\u00A0'}</p>
+              <p className="truncate text-xs text-muted">{reading.date || '\u00A0'}</p>
             </div>
             <PeriodMenu
               value={view === 'preco' ? priceRange : satsRange}
@@ -288,7 +314,9 @@ export default function Chart({ history, prices, assets, average, hidden, initia
                     ? `${fullDay(satsChosen.date)}: ${fmtSats(satsChosen.total)}${satsDayText(satsChosen) ? `, ${satsDayText(satsChosen)}` : ''}`
                     : `${fullDay(satsChosen.date)}: sem registro`
                   : satsChangeValue
-                    ? `${fmtSats(sats.totalNow)}, ${satsChangeLabel(satsChangeValue.delta, SATS_RANGE_LABEL[satsRange])}`
+                    ? satsRedundant
+                      ? `${fmtSats(sats.totalNow)}`
+                      : `${fmtSats(sats.totalNow)}, ${satsChangeLabel(satsChangeValue.delta, SATS_RANGE_LABEL[satsRange])}`
                     : 'Nenhum dia escolhido'
             }
           />
