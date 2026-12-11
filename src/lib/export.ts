@@ -1,4 +1,4 @@
-import { toLocalDate } from './format'
+import { toLocalStamp } from './format'
 import { KIND_INFO, totals, valueAsset } from './portfolio'
 import type { VaultData } from './types'
 
@@ -53,4 +53,5 @@ export function downloadFile(name: string, content: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export const stamp = () => toLocalDate(new Date())
+/** Data e hora locais: dois arquivos no mesmo dia não têm o mesmo nome. */
+export const stamp = () => toLocalStamp(new Date())

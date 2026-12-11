@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import type { CryptoSession, EncryptedBlob } from './lib/crypto'
 import { createQueue } from './lib/queue'
 import type { VaultData } from './lib/types'
-import { changeVaultPassword, saveVault, upgradeVault, writeBlob } from './lib/vault'
+import { changeVaultPassword, restoreBlob, saveVault } from './lib/vault'
 import Login from './components/Login'
 import Dashboard from './components/Dashboard'
 
@@ -14,6 +14,9 @@ export default function App() {
   const saving = useRef(createQueue())
   // O refresh em curso, para o bloqueio abortá-lo (vive no Dashboard).
   const refreshAbort = useRef<AbortController | null>(null)
+  // Geração de bloqueio: o restore não pode reabrir o app que bloqueou
+  // no meio dele (ver restore).
+  const lockEpoch = useRef(0)
 
   const [saveFailed, setSaveFailed] = useState(false)
   const [covered, setCovered] = useState(false)
@@ -65,10 +68,16 @@ export default function App() {
    * Backup antigo é recifrado com mais iterações já na restauração.
    */
   const restore = useCallback((session: CryptoSession, data: VaultData, blob: EncryptedBlob, password: string) => {
+    // Abortar já aqui: um refresh em curso não pode terminar depois do
+    // restore e ressuscitar o dado antigo (o merge final também é pulado
+    // quando cancelado, ver Dashboard).
+    refreshAbort.current?.abort()
     return saving.current.enqueue(async () => {
-      const next = await upgradeVault(password, session, data)
-      // Sem upgrade, nada foi gravado ainda: grava o blob do backup.
-      if (next === session) writeBlob(blob)
+      const epoch = lockEpoch.current
+      const next = await restoreBlob(password, session, data, blob)
+      // Bloqueou no meio do restore: não reabrir. O blob já está gravado
+      // e a próxima abertura lê o cofre restaurado, com a senha do backup.
+      if (lockEpoch.current !== epoch) return
       sessionRef.current = next
       dataRef.current = data
       setSession(next)
@@ -76,7 +85,13 @@ export default function App() {
     })
   }, [])
 
+  // Espera a fila de gravação esvaziar, sem gravar nada: a cópia do atual
+  // no diálogo de restore lê o blob persistido, e uma edição de segundos
+  // atrás só está nele depois que a gravação pendente termina.
+  const drainSave = useCallback(() => saving.current.enqueue(async () => {}), [])
+
   const lock = useCallback(() => {
+    lockEpoch.current += 1
     // Bloquear aborta o refresh em curso: sem isso ele continuaria
     // buscando e gravaria por cima do cofre bloqueado ao terminar.
     refreshAbort.current?.abort()
@@ -128,7 +143,7 @@ export default function App() {
   }
   return (
     <>
-      <Dashboard data={data} session={session} onChange={update} onReplace={restore} onChangePassword={changePassword} onLock={lock} refreshAbort={refreshAbort} />
+      <Dashboard data={data} session={session} onChange={update} onReplace={restore} onChangePassword={changePassword} onLock={lock} refreshAbort={refreshAbort} saveFailed={saveFailed} onDrainSave={drainSave} />
       {saveFailed && (
         <p role="alert" className="fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 rounded-xl bg-loss p-3 text-sm text-white">
           Não foi possível salvar. O cofre anterior continua intacto.

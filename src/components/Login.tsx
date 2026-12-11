@@ -3,7 +3,7 @@ import { LoaderCircle, Lock, Upload } from 'lucide-react'
 import { MIN_PASSWORD_LENGTH, createSession, type CryptoSession } from '../lib/crypto'
 import { emptyVault, type VaultData } from '../lib/types'
 import { downloadFile, stamp } from '../lib/export'
-import { readRaw, readStoredBlob, saveVault, unlockBlob, upgradeVault, vaultState, wipeVault, writeBlob } from '../lib/vault'
+import { readRaw, readStoredBlob, restoreBlob, saveVault, unlockBlob, upgradeVault, vaultState, wipeVault } from '../lib/vault'
 import RestoreDialog from './RestoreDialog'
 
 interface Props {
@@ -140,13 +140,17 @@ export default function Login({ onUnlock }: Props) {
       {restoring && (
         <RestoreDialog
           onClose={() => setRestoring(false)}
+          // Sem fila aqui: na tela de login não há gravação pendente nem
+          // edição em memória para drenar; a cópia do atual (se houver
+          // um cofre neste aparelho) é o blob persistido tal qual.
+          onDrainSave={async () => {}}
+          saveFailed={false}
           onRestored={async (s, d, blob, password) => {
-            // Sem sessão nem fila aqui: o blob é gravado direto.
-            writeBlob(blob)
-            // Backup antigo, com menos iterações, é recifrado já na
-            // restauração (upgradeVault só grava depois de confirmar
+            // Sem sessão nem fila aqui: o blob é gravado direto, e um
+            // backup antigo é recifrado com mais iterações já na
+            // restauração (restoreBlob só grava depois de confirmar
             // que o novo abre).
-            onUnlock(await upgradeVault(password, s, d), d)
+            onUnlock(await restoreBlob(password, s, d, blob), d)
             setRestoring(false)
           }}
         />
