@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { btcPriceWindow, btcSatsSeries, buildTxLabelIndex, detectOwnTransfers, priceChange, resolveOwnTxids, resolveTxClass, satsChange, txClassChangesChart } from './timeline'
+import { btcPriceWindow, btcSatsSeries, buildTxLabelIndex, detectOwnTransfers, onchainSnapshotAt, priceChange, resolveOwnTxids, resolveTxClass, satsChange, txClassChangesChart } from './timeline'
 import type { Asset, BtcHistoryCount, BtcTxEvent } from './types'
 
 // Valores e datas inventados.
@@ -366,5 +366,151 @@ describe('reclassificação manual de evento', () => {
       lbtcAsset,
     ], 'all', now)
     expect(bought.unlinkedLiquid).toBe(true)
+  })
+})
+
+describe('snapshot de patrimônio numa data', () => {
+  // Carteira com cobertura completa: contagem e saldo batem com os eventos.
+  const wallet = (id: string, qtyBtc: number, events: BtcTxEvent[], extra: Partial<Asset> = {}): Asset => {
+    const counts: BtcHistoryCount[] = [
+      {
+        ref: '0/0',
+        chain: events.filter((e) => e.confirmed).length,
+        mempool: 0,
+        chainSats: events.filter((e) => e.confirmed).reduce((s, e) => s + e.netSats, 0),
+        complete: true,
+      },
+    ]
+    return {
+      id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc, avgPriceBrl: 0,
+      txHistory: { source: 'x', counts, events },
+      ...extra,
+    }
+  }
+  const moves = [
+    ev('a', noon(2026, 12, 3), 10_000),
+    ev('b', noon(2026, 12, 5), -2_000, 'send'),
+  ]
+  const one = () => wallet('w', 0.00008, moves)
+
+  it('reconstrói o nível no fim do dia: preço do dia ou vizinho até 3 dias, com a data dita', () => {
+    const assets = [one()]
+    expect(onchainSnapshotAt(assets, series, '2026-12-03', now)).toEqual({
+      sats: 10_000, usd: 11, state: 'ok', firstCovered: undefined, partial: false, unlinkedLiquid: false,
+    })
+    // Dia 4 sem ponto: o vizinho de 03/12, a 1 dia, com a data dita.
+    expect(onchainSnapshotAt(assets, series, '2026-12-04', now)).toMatchObject({
+      sats: 10_000, usd: 11, priceDate: '2026-12-03', state: 'ok',
+    })
+    // Dia 8: o vizinho é 09/12, a 1 dia; o nível já caiu para 8.000.
+    expect(onchainSnapshotAt(assets, series, '2026-12-08', now)).toMatchObject({
+      sats: 8_000, usd: 8.4, priceDate: '2026-12-09', state: 'ok',
+    })
+  })
+
+  it('antes do primeiro evento, com cobertura completa: a abertura — zero sats é resposta', () => {
+    expect(onchainSnapshotAt([one()], series, '2026-12-01', now)).toMatchObject({
+      sats: 0, usd: 0, state: 'ok',
+    })
+  })
+
+  it('sem preço nem a 3 dias: os sats com "sem preço", sem total em dólar', () => {
+    const snap = onchainSnapshotAt([one()], [['2026-11-09', 90_000]], '2026-12-08', now)
+    expect(snap).toMatchObject({ sats: 8_000, usd: null, state: 'no-price' })
+  })
+
+  it('antes do primeiro dia coberto, com cobertura parcial: sem número, com o aviso', () => {
+    const partial: Asset = {
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00008, avgPriceBrl: 0,
+      txHistory: {
+        source: 'x',
+        // O servidor diz 5 confirmados, só 2 conhecidos: parcial.
+        counts: [{ ref: '0/0', chain: 5, mempool: 0, chainSats: 8_000, complete: false }],
+        events: moves,
+      },
+    }
+    const snap = onchainSnapshotAt([partial], series, '2026-12-01', now)
+    expect(snap).toMatchObject({ sats: null, usd: null, state: 'before-coverage', firstCovered: '2026-12-03', partial: true })
+    // A partir do primeiro dia coberto, o número vale.
+    expect(onchainSnapshotAt([partial], series, '2026-12-05', now)).toMatchObject({ sats: 8_000, state: 'ok' })
+  })
+
+  it('sem série nenhuma: sem snapshot, com o pedido de atualização', () => {
+    expect(onchainSnapshotAt([one()], undefined, '2026-12-08', now)).toMatchObject({ sats: null, state: 'no-series' })
+    expect(onchainSnapshotAt([one()], [], '2026-12-08', now)).toMatchObject({ sats: null, state: 'no-series' })
+  })
+
+  it('sem on-chain: sem registros ainda', () => {
+    expect(onchainSnapshotAt([], series, '2026-12-08', now)).toMatchObject({ sats: null, state: 'no-data' })
+    expect(onchainSnapshotAt([wallet('w', 0, [])], series, '2026-12-08', now)).toMatchObject({ sats: null, state: 'no-data' })
+  })
+
+  it('âncora no saldo confirmado, nunca na quantidade: o pendente de hoje fica fora', () => {
+    const pending: Asset = {
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00013, avgPriceBrl: 0,
+      txHistory: {
+        source: 'x',
+        counts: [{ ref: '0/0', chain: 2, mempool: 1, chainSats: 8_000, mempoolSats: 5_000, complete: true }],
+        events: [...moves, ev('p', noon(2026, 12, 7), 50_000, 'receive', false)],
+      },
+    }
+    // Quantidade soma 13.000 (8.000 confirmados + 5.000 no mempool); o nível é 8.000.
+    expect(onchainSnapshotAt([pending], series, '2026-12-08', now)).toMatchObject({ sats: 8_000, state: 'ok' })
+    // Sem chainSats guardado, a âncora é quantidade menos o pendente conhecido.
+    const legacy: Asset = {
+      ...pending,
+      txHistory: {
+        source: 'x',
+        counts: [{ ref: '0/0', chain: 2, mempool: 1, mempoolSats: 5_000 }],
+        events: moves,
+      },
+    }
+    expect(onchainSnapshotAt([legacy], series, '2026-12-08', now)).toMatchObject({ sats: 8_000, state: 'ok' })
+  })
+
+  it('par detectado não move o nível; reclassificar o par também não', () => {
+    const pair = [
+      wallet('a', 0, [ev('r', noon(2026, 12, 1), 10_012), ev('x', noon(2026, 12, 3), -10_012, 'send')]),
+      wallet('b', 0.0001, [ev('x', noon(2026, 12, 3), 10_000)]),
+    ]
+    expect(onchainSnapshotAt(pair, series, '2026-12-02', now)).toMatchObject({ sats: 10_012, state: 'ok' })
+    expect(onchainSnapshotAt(pair, series, '2026-12-03', now)).toMatchObject({ sats: 10_000, state: 'ok' })
+    const labelled = [
+      pair[0],
+      { ...pair[1], txLabels: [{ txid: 'x'.repeat(64), label: 'buy' as const }] },
+    ]
+    // A entrada vira compra e a saída volta a ler "Saída": o nível é o mesmo.
+    expect(onchainSnapshotAt(labelled, series, '2026-12-02', now)).toMatchObject({ sats: 10_012, state: 'ok' })
+    expect(onchainSnapshotAt(labelled, series, '2026-12-03', now)).toMatchObject({ sats: 10_000, state: 'ok' })
+  })
+
+  it('perna única corrigida para própria vive na abertura: o nível antes dela sobe', () => {
+    const plain = [wallet('w', 0.0001, [ev('a', noon(2026, 12, 3), 10_000)])]
+    expect(onchainSnapshotAt(plain, series, '2026-12-02', now)).toMatchObject({ sats: 0, state: 'ok' })
+    expect(onchainSnapshotAt(plain, series, '2026-12-03', now)).toMatchObject({ sats: 10_000, state: 'ok' })
+    const own = [{ ...plain[0], txLabels: [{ txid: 'a'.repeat(64), label: 'own' as const }] }]
+    // Corrigida para própria, os sats já eram teus: o nível de 02/12 é 10.000.
+    expect(onchainSnapshotAt(own, series, '2026-12-02', now)).toMatchObject({ sats: 10_000, state: 'ok' })
+    expect(onchainSnapshotAt(own, series, '2026-12-03', now)).toMatchObject({ sats: 10_000, state: 'ok' })
+  })
+
+  it('Liquid ligada: só o lado on-chain; por marcar, o aviso de dupla contagem', () => {
+    const txid = 't'.repeat(64)
+    const lbtc: Asset = { id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00015, avgPriceBrl: 0 }
+    const linked = [
+      wallet('w', 0.00015, [ev('t', noon(2026, 12, 4), 15_000)], {
+        liquidLinks: [{ txid, lbtcId: 'l', sats: 15_000, feeSats: 0, date: '2026-12-04' }],
+      }),
+      lbtc,
+    ]
+    expect(onchainSnapshotAt(linked, series, '2026-12-04', now)).toMatchObject({
+      sats: 15_000, usd: 16.5, state: 'ok', unlinkedLiquid: false,
+    })
+    // Antes da entrada, zero — o L-BTC de fora não entra no número.
+    expect(onchainSnapshotAt(linked, series, '2026-12-03', now)).toMatchObject({ sats: 0, state: 'ok' })
+    const unlinked = [wallet('w', 0.00015, [ev('t', noon(2026, 12, 4), 15_000)]), lbtc]
+    expect(onchainSnapshotAt(unlinked, series, '2026-12-04', now)).toMatchObject({
+      sats: 15_000, state: 'ok', unlinkedLiquid: true,
+    })
   })
 })

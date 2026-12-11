@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Calendar, ChevronRight } from 'lucide-react'
 import { accumulationMonths, recentPace, satsRecords } from '../lib/accumulation'
 import { paddedDomain } from '../lib/chart'
 import { HIDDEN, fmtSats } from '../lib/format'
@@ -12,6 +13,7 @@ interface Props {
   snapshots: Snapshot[]
   hidden: boolean
   onGoal: (n?: number) => void
+  onSnapshot: () => void
 }
 
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
@@ -28,7 +30,7 @@ const PLOT = 112
  * e a linha só aparece com uma semana de registros, pela mesma razão do
  * gráfico da Carteira: os primeiros pontos podem ser de carteira incompleta.
  */
-export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Props) {
+export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnapshot }: Props) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   const [error, setError] = useState('')
@@ -228,6 +230,18 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal }: Prop
           />
         </>
       )}
+
+      {/* Linha estática, como o botão Editar da meta: continua visível com
+          saldos ocultos, porque o rótulo não revela nada. */}
+      <button
+        type="button"
+        onClick={onSnapshot}
+        className="mt-4 flex h-12 items-center gap-3 rounded-xl bg-surface px-4 text-left text-sm active:bg-surface-2"
+      >
+        <Calendar className="size-4 text-muted" aria-hidden />
+        <span className="flex-1">Patrimônio numa data</span>
+        <ChevronRight className="size-4 text-muted" aria-hidden />
+      </button>
     </section>
   )
 }
