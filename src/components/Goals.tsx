@@ -39,6 +39,9 @@ const PLOT = 112
  * nova. Mês sem registro não é zero, ritmo é o que houve (nunca previsão)
  * e a linha só aparece com uma semana de registros, pela mesma razão do
  * gráfico da Carteira: os primeiros pontos podem ser de carteira incompleta.
+ * O mês corrente diz até que dia a variação vai, e o % da meta diz de
+ * quando é o saldo (último registro). Mês sem composição diz "sem detalhe
+ * por carteira" em vez de inventar acúmulo.
  */
 export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnapshot, initialEditing = false, initialConfirmDelete = false }: Props) {
   const [editing, setEditing] = useState(initialEditing)
@@ -54,6 +57,13 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
   const pace = recentPace(snapshots)
   const pct = goal ? Math.min(1, btcSats / goal) : 0
   const missing = goal ? goal - btcSats : 0
+  // De quando é o saldo do %: o último registro é a última vez que o
+  // saldo foi confirmado (atualização completa ou edição manual).
+  const lastRecord = records.at(-1)
+  // Até que dia vai a variação do mês corrente: o último registro do mês,
+  // não hoje — o mês está no meio e o delta só cobre o registrado.
+  const currentMonth = months.at(-1)?.month
+  const lastCurrentRecord = currentMonth ? records.filter((r) => r.date.startsWith(currentMonth)).at(-1) : undefined
 
   const values = months.map((m) => m.sats).filter((v): v is number => v !== null)
   const maxPos = Math.max(0, ...values)
@@ -87,9 +97,13 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
   }
 
   const monthText = (m: (typeof months)[number]) =>
-    m.sats === null
-      ? 'Sem registro'
-      : signed(m.sats) + (m.partial ? ' · do primeiro registro' : m.gap ? ' · inclui meses sem registro' : '')
+    m.unattributed
+      ? 'sem detalhe por carteira'
+      : m.sats === null
+        ? 'Sem registro'
+        : signed(m.sats) +
+          (m.partial ? ' · do primeiro registro' : m.gap ? ' · inclui meses sem registro' : '') +
+          (m.current && lastCurrentRecord ? ` · até dia ${Number(lastCurrentRecord.date.slice(8, 10))}` : '')
 
   return (
     <section aria-label="Meta e acumulado" className="flex flex-col gap-2">
@@ -186,6 +200,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
               <p className="tabular text-[13px] text-muted">
                 {missing > 0 ? `Faltam ${fmtSats(missing)}` : 'Meta atingida'}
                 {pace && ` · ${signed(pace.sats)} em ${pace.days} dias até ${fullDay(pace.to)}`}
+                {lastRecord && ` · saldo de ${fullDay(lastRecord.date)}`}
               </p>
             )}
           </>

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { Snapshot } from '../lib/types'
 import Goals, { goalEditText } from './Goals'
 
 // Tudo inventado: nenhuma meta ou registro de ninguém.
@@ -8,12 +9,13 @@ const render = (over: {
   hidden?: boolean
   initialEditing?: boolean
   initialConfirmDelete?: boolean
+  snapshots?: Snapshot[]
 } = {}) =>
   renderToStaticMarkup(
     <Goals
       btcSats={500_000}
       goal={over.goal ?? 1_000_000}
-      snapshots={[]}
+      snapshots={over.snapshots ?? []}
       hidden={over.hidden ?? false}
       onGoal={() => {}}
       onSnapshot={() => {}}
@@ -60,5 +62,40 @@ describe('Goals', () => {
     const html = render({ hidden: true })
     expect(html).toContain('saldos ocultos')
     expect(html).not.toContain('50,0%')
+  })
+
+  it('mês corrente diz até que dia vai; o % diz de quando é o saldo', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 9, 18, 0, 0))
+    try {
+      const withComposition: Snapshot[] = [
+        { date: '2026-11-30', usd: 0, sats: 0, btcSats: 400_000, byAsset: [{ id: 'a', btcSats: 400_000 }] },
+        { date: '2026-12-09', usd: 0, sats: 0, btcSats: 500_000, byAsset: [{ id: 'a', btcSats: 500_000 }] },
+      ]
+      const html = render({ snapshots: withComposition })
+      // Dezembro varia +100.000 até o último registro, dia 9.
+      expect(html).toContain('até dia 9')
+      // O % é do saldo do último registro, e diz a data.
+      expect(html).toContain('saldo de 9 de dez. de 2026')
+      expect(html).toContain('Faltam 500.000 sats')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('mês sem composição diz "sem detalhe por carteira", sem inventar acúmulo', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 9, 18, 0, 0))
+    try {
+      const withoutComposition: Snapshot[] = [
+        { date: '2026-11-30', usd: 0, sats: 0, btcSats: 400_000 },
+        { date: '2026-12-09', usd: 0, sats: 0, btcSats: 500_000 },
+      ]
+      const html = render({ snapshots: withoutComposition })
+      expect(html).toContain('sem detalhe por carteira')
+      expect(html).not.toContain('+100.000 sats')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

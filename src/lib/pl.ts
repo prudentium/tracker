@@ -2,8 +2,9 @@
  * Custo do BTC on-chain e das compras, para a linha do médio aprox. do
  * gráfico — só ela: não há mais L/P no app. Quantidades e datas vêm da
  * cadeia; o preço de cada entrada é o mercado na entrada (estimativa),
- * a correção manual do preço pago, quando existe, ou o custo carregado
- * de um link antigo do Liquid. Nada aqui vai para a rede: a série de
+ * a correção manual do preço pago, quando existe, o custo carregado
+ * de um link antigo do Liquid, ou o custo carregado da origem numa
+ * transferência própria entre carteiras cadastradas. Nada aqui vai para a rede: a série de
  * preços é ampla e o casamento de datas acontece no aparelho, então
  * nenhum servidor fica sabendo em que dias as moedas chegaram.
  *
@@ -28,6 +29,8 @@ export interface PricedReceive {
   corrected: boolean
   /** Veio do Liquid: custo carregado das compras, não mercado na entrada. */
   linked: boolean
+  /** Veio de transferência própria: custo carregado da origem, não mercado na entrada. */
+  carried: boolean
 }
 
 export interface CostBasis {
@@ -39,6 +42,12 @@ export interface CostBasis {
   estimated: boolean
   /** Saída maior que o saldo conhecido: histórico truncado ou incompleto. */
   incomplete: boolean
+  /**
+   * Custo médio por BTC na hora de cada envio próprio (txid → USD/BTC),
+   * para a perna que recebe carregar o custo da origem em vez do mercado
+   * do dia. Vazio sem transferência própria.
+   */
+  ownSendCost: Map<string, number>
 }
 
 /**
@@ -108,8 +117,20 @@ export function matchMarketPrices(assets: Asset[], points: BtcMarketPoint[]): As
 /**
  * Custo do ativo a partir do histórico em cache, ou nada sem histórico
  * confirmado. Sem confirmação fica fora: pode sumir ou trocar de txid.
+ *
+ * `opts.ownTxids` é o conjunto de transferências próprias detectadas
+ * (ver `resolveOwnTxids`): a perna que recebe carrega o custo da origem
+ * (`opts.originCost`, txid → USD/BTC) em vez do mercado do dia — a
+ * transferência não muda o custo de quem já era teu, só move os sats de
+ * carteira. Correção manual e link do Liquid continuam vencendo o custo
+ * carregado. Sem custo na origem (tudo sem preço lá), cai no mercado.
  */
-export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdcBrl: [string, number][] = []): CostBasis | undefined {
+export function btcCostBasis(
+  asset: Asset,
+  btcUsd: [string, number][] = [],
+  usdcBrl: [string, number][] = [],
+  opts: { ownTxids?: Set<string>; originCost?: Map<string, number> } = {},
+): CostBasis | undefined {
   const events = (asset.txHistory?.events ?? [])
     .filter((e) => e.confirmed && e.time !== undefined)
     .sort((a, b) => (a.time ?? 0) - (b.time ?? 0) || (a.blockHeight ?? 0) - (b.blockHeight ?? 0) || a.txid.localeCompare(b.txid))
@@ -120,6 +141,7 @@ export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdc
   // o preço do dia da transferência. A correção manual continua vencendo.
   const links = new Map((asset.liquidLinks ?? []).map((l) => [l.txid, l]))
   const receives: PricedReceive[] = []
+  const ownSendCost = new Map<string, number>()
   let pricedSats = 0
   let unpricedSats = 0
   let costUsd = 0
@@ -157,9 +179,20 @@ export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdc
       const link = links.get(event.txid)
       const daily = btcPriceOn(btcUsd, date, date)
       // Correção manual existe mas não converte: fica sem preço, e nem o
-      // custo ligado nem o mercado entram por cima em silêncio.
-      const priceUsd = corrected ?? (c ? undefined : (link?.usdPerBtc ?? (event.marketUsd ?? ('error' in daily ? undefined : daily.usd))))
-      receives.push({ event, date, priceUsd, corrected: corrected !== undefined, linked: link !== undefined && corrected === undefined && !c })
+      // custo ligado, nem o carregado da origem, nem o mercado entram por
+      // cima em silêncio.
+      const origin = opts.ownTxids?.has(event.txid) ? opts.originCost?.get(event.txid) : undefined
+      const priceUsd = corrected ?? (c ? undefined : (link?.usdPerBtc ?? origin ?? (event.marketUsd ?? ('error' in daily ? undefined : daily.usd))))
+      receives.push({
+        event,
+        date,
+        priceUsd,
+        corrected: corrected !== undefined,
+        linked: link !== undefined && corrected === undefined && !c,
+        // Carregado só quando o preço veio mesmo da origem: correção sem
+        // conversão deixa sem preço, e o link vence o carregado.
+        carried: priceUsd !== undefined && priceUsd === origin,
+      })
       if (priceUsd) {
         pricedSats += event.netSats
         costUsd += (event.netSats / 1e8) * priceUsd
@@ -169,6 +202,14 @@ export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdc
     } else if (event.kind === 'self') {
       outflow(-event.netSats, true)
     } else if (event.netSats < 0) {
+      // Envio próprio: os sats que saem carregam o médio da pilha com
+      // preço na hora — é o custo que a perna que recebe vai carregar.
+      // Sem pilha com preço, não há custo para carregar e a perna cai no
+      // mercado. A média não muda com a saída (proporcional), só com
+      // entrada nova — por isso o valor da hora vale para a transferência.
+      if (opts.ownTxids?.has(event.txid) && pricedSats > 0) {
+        ownSendCost.set(event.txid, costUsd / (pricedSats / 1e8))
+      }
       // Envio (troco já descontado) ou mistura com líquido negativo.
       outflow(-event.netSats, false)
     }
@@ -179,9 +220,11 @@ export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdc
     unpricedSats,
     costUsd,
     receives,
-    // Custo ligado do Liquid é real, não estimativa de mercado.
-    estimated: receives.some((r) => r.priceUsd && !r.corrected && !r.linked),
+    // Custo ligado do Liquid e custo carregado da origem são reais, não
+    // estimativa de mercado.
+    estimated: receives.some((r) => r.priceUsd && !r.corrected && !r.linked && !r.carried),
     incomplete,
+    ownSendCost,
   }
 }
 

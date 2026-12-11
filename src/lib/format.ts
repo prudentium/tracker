@@ -68,6 +68,20 @@ export const fmtAxisMonth = (t: number) => {
 /** "10 dez 2026" — uma data guardada, para a tela. */
 export const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR')
 
+/**
+ * "de 12 nov a 11 dez" — o intervalo real que um período cobre, no lugar
+ * do rótulo do período ("em 1M"): um número sem o intervalo que ele cobre
+ * é o que a revisão criticou. Ano curto nos dois lados quando cruza o ano
+ * ("de 12 dez 25 a 11 dez 26"), senão os dois dezembros se confundem.
+ */
+export const fmtRange = (a: string, b: string) => {
+  const da = new Date(`${a}T12:00:00`)
+  const db = new Date(`${b}T12:00:00`)
+  const crossYear = da.getFullYear() !== db.getFullYear()
+  const day = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()]}${crossYear ? ` ${String(d.getFullYear()).slice(-2)}` : ''}`
+  return `de ${day(da)} a ${day(db)}`
+}
+
 /** "20 de novembro de 2026" — por extenso, para frases de consequência. */
 export const fmtDayLong = (d: string) =>
   new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })

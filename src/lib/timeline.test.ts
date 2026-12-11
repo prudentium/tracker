@@ -163,7 +163,7 @@ describe('série de sats por evento', () => {
     expect(total(s, '2026-12-05')).toBe(21_000)
     expect(s.points.find((p) => p.date === '2026-12-05')?.legs.lbtcInSats).toBe(12_000)
     expect(total(s, '2026-12-09')).toBe(21_000)
-    expect(satsChange(s.points)).toEqual({ last: 21_000, delta: 21_000 })
+    expect(satsChange(s.points)).toEqual({ last: 21_000, delta: 21_000, from: '2026-12-02', to: '2026-12-09' })
   })
 
   it('transferência ligada quase plana: só a taxa desce', () => {
@@ -260,7 +260,7 @@ describe('série de sats por evento', () => {
     ], 7, now)
     expect(s.points[0]).toMatchObject({ date: '2026-12-02', total: 0 })
     expect(s.points).toHaveLength(8)
-    expect(satsChange(s.points)).toEqual({ last: 10_000, delta: 10_000 })
+    expect(satsChange(s.points)).toEqual({ last: 10_000, delta: 10_000, from: '2026-12-02', to: '2026-12-09' })
     const empty = btcSatsSeries([lbtc(0.0005, undefined)], 'all', now)
     expect(empty.points).toEqual([])
     expect(empty.totalNow).toBe(50_000)

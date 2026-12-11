@@ -358,12 +358,31 @@ function validAsset(x: unknown): Asset {
   }
 }
 
+/**
+ * Composição do snapshot: entrada torta é descartada uma a uma, como os
+ * rótulos — nunca tranca o cofre nem apaga o registro. Sem entrada válida,
+ * o campo some e o registro volta a ser "sem composição".
+ */
+function validSnapshotComposition(x: unknown): Snapshot['byAsset'] {
+  if (!Array.isArray(x)) return undefined
+  const out: { id: string; btcSats: number }[] = []
+  const seen = new Set<string>()
+  for (const e of x.slice(0, 1000)) {
+    if (!isRecord(e) || typeof e.id !== 'string' || e.id.length === 0 || e.id.length > 100) continue
+    if (!num(e.btcSats, 1e18) || seen.has(e.id)) continue
+    seen.add(e.id)
+    out.push({ id: e.id, btcSats: e.btcSats as number })
+  }
+  return out.length ? out : undefined
+}
+
 function validSnapshot(x: unknown): Snapshot {
   if (!isRecord(x) || !isDay(x.date)) return invalid()
   if (!num(x.usd, 1e15) || !num(x.sats, 1e18)) return invalid()
   if (x.brl !== undefined && !num(x.brl, 1e15)) return invalid()
   if (x.btcSats !== undefined && !num(x.btcSats, 1e18)) return invalid()
-  return { date: x.date, ...(x.brl !== undefined && { brl: x.brl }), usd: x.usd, sats: x.sats, btcSats: x.btcSats as number | undefined }
+  const byAsset = validSnapshotComposition(x.byAsset)
+  return { date: x.date, ...(x.brl !== undefined && { brl: x.brl }), usd: x.usd, sats: x.sats, btcSats: x.btcSats as number | undefined, ...(byAsset !== undefined && { byAsset }) }
 }
 
 /**

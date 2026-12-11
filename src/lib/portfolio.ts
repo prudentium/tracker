@@ -3,7 +3,8 @@ import { addressInSource, fetchBtcBalance, historyCoverage, parseBtcSource, type
 import { lbtcLots } from './liquid'
 import { isAbortError } from './net'
 import { toLocalDate } from './format'
-import { btcCostBasis, matchMarketPrices } from './pl'
+import { btcCostBasis, matchMarketPrices, type CostBasis } from './pl'
+import { confirmedSats, resolveOwnTxids } from './timeline'
 import { btcHistoryDue, fetchHistory, fetchPrices, withCurrentBtcPrice } from './prices'
 import type { Asset, AssetKind, PriceHistory, PricePair, Prices, Snapshot, VaultData } from './types'
 
@@ -74,18 +75,50 @@ export interface BtcAverage {
   knownSats: number
 }
 
+/** Dois mapas de custo por txid iguais, entrada por entrada. */
+const sameCostMap = (a: Map<string, number>, b: Map<string, number>) => {
+  if (a.size !== b.size) return false
+  for (const [k, v] of a) if (b.get(k) !== v) return false
+  return true
+}
+
 /**
  * Linha do médio aprox. do gráfico: um só número para todos os tipos de
  * BTC com custo conhecido, ponderado pelos sats de cada um. On-chain usa
  * o mercado na entrada (ou a correção manual, ou o custo de um link
  * antigo); L-BTC usa o custo efetivo das compras — guardado, DePix pago
  * com o câmbio do dia, ou mercado no dia — e a abertura derivada do médio
- * guardado; Lightning usa o médio guardado, quando existe. Sats sem
+ * guardado; Lightning usa o médio guardado, quando existe. Transferência
+ * própria entre carteiras cadastradas carrega o custo da origem: a
+ * transferência não muda o custo de quem já era teu, só move os sats de
+ * carteira — a linha não mexe com ela, só a taxa desce. Sats sem
  * custo conhecido ficam fora da conta e são ditos no rótulo, nunca
  * inventados. Sem custo nenhum, nada: linha inventada é pior que linha
  * nenhuma. A linha é só referência: não há L/P aqui, nem veredito.
  */
 export function btcAverage(assets: Asset[], history?: PriceHistory): BtcAverage | undefined {
+  // Transferência própria carrega o custo da origem: primeiro as bases
+  // sem custo carregado, depois com ele, até estabilizar — cadeia A→B→C
+  // precisa de uma volta por perna. Quatro voltas bastam para as cadeias
+  // que existem; sem estabilizar, fica a última (aproximação, como a linha).
+  const onchain = assets.filter((a) => a.kind === 'btc-onchain')
+  const ownTxids = resolveOwnTxids(assets)
+  let originCost = new Map<string, number>()
+  let bases = new Map<string, CostBasis>()
+  for (let i = 0; i < 4; i++) {
+    const next = new Map<string, number>()
+    const nextBases = new Map<string, CostBasis>()
+    for (const asset of onchain) {
+      const basis = btcCostBasis(asset, history?.btcUsd, history?.usdcBrl, { ownTxids, originCost })
+      if (!basis) continue
+      nextBases.set(asset.id, basis)
+      for (const [txid, c] of basis.ownSendCost) if (!next.has(txid)) next.set(txid, c)
+    }
+    bases = nextBases
+    if (sameCostMap(originCost, next)) break
+    originCost = next
+  }
+
   let cost = 0
   let known = 0
   let unknown = 0
@@ -93,7 +126,7 @@ export function btcAverage(assets: Asset[], history?: PriceHistory): BtcAverage 
     const qtySats = Math.round(asset.quantity * 1e8)
     if (qtySats <= 0) continue
     if (asset.kind === 'btc-onchain') {
-      const basis = btcCostBasis(asset, history?.btcUsd, history?.usdcBrl)
+      const basis = bases.get(asset.id)
       if (!basis) {
         unknown += qtySats
         continue
@@ -163,6 +196,22 @@ function upsertSnapshot(list: Snapshot[], snap: Snapshot): Snapshot[] {
 }
 
 /**
+ * Sats de bitcoin de cada ativo no dia, para a composição do snapshot:
+ * on-chain é saldo confirmado, nunca quantidade com mempool. Só entra
+ * quem tem saldo — ativo zerado não é composição, é ausência; na leitura
+ * do acúmulo, a primeira aparição de um ativo é abertura, não acúmulo.
+ */
+function snapshotComposition(assets: Asset[]): { id: string; btcSats: number }[] {
+  const out: { id: string; btcSats: number }[] = []
+  for (const a of assets) {
+    if (!KIND_INFO[a.kind].btcBased) continue
+    const sats = a.kind === 'btc-onchain' ? confirmedSats(a) : Math.round(a.quantity * 1e8)
+    if (sats > 0) out.push({ id: a.id, btcSats: sats })
+  }
+  return out
+}
+
+/**
  * O registro do dia, ou nada se a conta sair dos limites do cofre: preço ou
  * quantidade absurdos não podem fazer a gravação inteira ser recusada por
  * causa de um registro.
@@ -170,11 +219,16 @@ function upsertSnapshot(list: Snapshot[], snap: Snapshot): Snapshot[] {
 function snapshotFor(assets: Asset[], prices: Prices, date: string): Snapshot | undefined {
   const vals = assets.map((a) => valueAsset(a, prices))
   const t = totals(vals)
+  const byAsset = snapshotComposition(assets)
   const snap = {
     date,
     usd: t.usd,
     sats: Math.round(t.sats),
-    btcSats: Math.round(breakdown(vals).btc.sats),
+    // Soma da composição, não da quantidade: o btcSats do registro é
+    // saldo confirmado por construção (a guarda já bloqueava mempool, mas
+    // o valor agora não depende dela).
+    btcSats: byAsset.reduce((s, e) => s + e.btcSats, 0),
+    ...(byAsset.length ? { byAsset } : {}),
   }
   const within = (n: number, max: number) => Number.isFinite(n) && n >= 0 && n <= max
   return within(snap.usd, 1e15) && within(snap.sats, 1e18) && within(snap.btcSats, 1e18)
