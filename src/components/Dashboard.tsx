@@ -414,7 +414,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
 
               <Chart history={data.history} prices={data.prices} assets={data.assets} average={average} hidden={hidden} />
 
-              <Breakdown vals={vals} hidden={hidden} />
+              <Breakdown vals={vals} hidden={hidden} hasPrices={!!data.prices} />
 
               <section className="flex flex-col gap-2" aria-labelledby="assets-title">
                 <div className="flex items-center justify-between">
