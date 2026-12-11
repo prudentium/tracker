@@ -1,7 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
-import { applyLbtcSave, debitDepix, linkLiquidTransfer, unlinkLiquidTransfer } from '../lib/liquid'
+import {
+  allLinkedTransfers,
+  applyLbtcSave,
+  debitDepix,
+  deleteLbtcPurchase,
+  editLbtcPurchase,
+  linkLiquidTransfer,
+  linkedPurchases,
+  unlinkLiquidTransfer,
+  type PurchasePatch,
+} from '../lib/liquid'
 import { btcAverage, breakdown, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
@@ -207,6 +217,31 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     onChange(recordTodaySnapshot({ ...dataRef.current, assets: unlinkLiquidTransfer(dataRef.current.assets, detailId, txid) }))
   }
 
+  /**
+   * Corrigir uma compra do recibo: data, sats e DePix pago. Só ajuste de
+   * saldos — o médio guardado não é recalculado e a linha do médio aprox.
+   * só lê os lotes que restam. Devolve o erro quando recusa.
+   */
+  function editPurchase(index: number, patch: PurchasePatch): string | undefined {
+    if (!detailId) return 'Ativo não encontrado'
+    const r = editLbtcPurchase(dataRef.current.assets, detailId, index, patch)
+    if ('error' in r) return r.error
+    onChange(recordTodaySnapshot({ ...dataRef.current, assets: r.assets }))
+    return undefined
+  }
+
+  /**
+   * Apagar uma compra do recibo: o DePix volta, o L-BTC perde só o que
+   * resta do lote e, se a compra alimentou uma transferência ligada, a
+   * marcação é desfeita — a entrada on-chain fica como entrada comum.
+   */
+  function deletePurchase(index: number) {
+    if (!detailId) return
+    const r = deleteLbtcPurchase(dataRef.current.assets, detailId, index)
+    if ('error' in r) return
+    onChange(recordTodaySnapshot({ ...dataRef.current, assets: r.assets }))
+  }
+
   function deleteAsset(id: string) {
     onChange({ ...data, assets: data.assets.filter((a) => a.id !== id) })
     setEditing(null)
@@ -301,6 +336,14 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
               lbtc={data.assets.find((a) => a.kind === 'lbtc')}
               onLink={linkTransfer}
               onUnlink={unlinkTransfer}
+              depixBalance={data.assets.find((a) => a.kind === 'depix')?.quantity}
+              onEditPurchase={detail.asset.kind === 'lbtc' ? editPurchase : undefined}
+              onDeletePurchase={detail.asset.kind === 'lbtc' ? deletePurchase : undefined}
+              purchaseLinks={
+                detail.asset.kind === 'lbtc'
+                  ? linkedPurchases(detail.asset, allLinkedTransfers(data.assets))
+                  : undefined
+              }
             />
           )}
 

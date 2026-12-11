@@ -45,7 +45,7 @@ export function formatEntryNotice(reason: LbtcEntryReason, entrySats: number, da
  * nenhum: a data é só o dia em que os sats entraram, para o gráfico e
  * para o recibo. Sem data escolhida, o registro fica sem data.
  */
-function DayField({
+export function DayField({
   label,
   value,
   hint,

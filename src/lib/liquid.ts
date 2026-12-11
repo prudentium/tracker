@@ -106,6 +106,22 @@ export function debitDepix(assets: Asset[], spent: number): Asset[] {
   })
 }
 
+/**
+ * Devolve DePix ao primeiro ativo DePix: o inverso do débito, para
+ * corrigir ou apagar uma compra. Sem ativo DePix cadastrado, nada muda
+ * — o registro da compra guarda o DePix pago mesmo assim, como na
+ * compra nova.
+ */
+export function creditDepix(assets: Asset[], amount: number): Asset[] {
+  if (!(amount > 0)) return assets
+  let done = false
+  return assets.map((a) => {
+    if (done || a.kind !== 'depix') return a
+    done = true
+    return { ...a, quantity: a.quantity + amount }
+  })
+}
+
 /** Sats de um saldo guardado em BTC, sem poeira de ponto flutuante. */
 const toSats = (btc: number) => Math.round(btc * 1e8)
 
@@ -409,6 +425,192 @@ export function linkLiquidTransfer(
       return a
     }),
   }
+}
+
+/**
+ * Uma transferência ligada, com o rótulo do on-chain para o aviso. O
+ * `label` é só texto da tela: a atribuição usa sats, data e `lbtcId`.
+ */
+export interface LinkedTransfer {
+  /** Txid da entrada on-chain. */
+  txid: string
+  /** Ativo L-BTC de onde os sats saíram. */
+  lbtcId: string
+  /** Sats que saíram do Liquid (entrada + taxa). */
+  sats: number
+  /** YYYY-MM-DD local do bloco da entrada. */
+  date: string
+  /** Rótulo do ativo on-chain. */
+  label: string
+}
+
+/** Todas as transferências ligadas do cofre, com o rótulo de cada on-chain. */
+export function allLinkedTransfers(assets: Asset[]): LinkedTransfer[] {
+  const out: LinkedTransfer[] = []
+  for (const a of assets) {
+    if (a.kind !== 'btc-onchain') continue
+    for (const l of a.liquidLinks ?? []) {
+      out.push({ txid: l.txid, lbtcId: l.lbtcId, sats: l.sats, date: l.date, label: a.label })
+    }
+  }
+  return out
+}
+
+/**
+ * Quais compras alimentaram cada transferência ligada, pela contabilidade
+ * FIFO do app: a abertura primeiro, depois as compras mais velhas. Uma
+ * compra com data depois da entrada não existia quando os sats saíram e
+ * nunca é atribuída a ela; sem data, vale a ordem do FIFO. É uma leitura
+ * dos lotes, não da cadeia: quando uma diminuição manual se mete entre
+ * compras e ligações, a atribuição segue os lotes mais antigos consumidos.
+ * Errar para o lado de avisar e desmarcar é melhor que deixar uma
+ * marcação órfã: a entrada on-chain fica, e dá para marcar de novo.
+ */
+export function linkedPurchases(
+  asset: Asset,
+  links: LinkedTransfer[],
+): { index: number; links: LinkedTransfer[] }[] {
+  const mine = links.filter((l) => l.lbtcId === asset.id)
+  const purchases = asset.purchases ?? []
+  if (mine.length === 0 || purchases.length === 0) return []
+  const totalLinked = mine.reduce((s, l) => s + l.sats, 0)
+  const totalEntered = purchases.reduce((s, p) => s + p.sats, 0)
+  // Abertura antes das ligações: saldo menos compras registradas, mais
+  // o que as ligações tiraram — as diminuições manuais já comeram dela
+  // primeiro, como no FIFO.
+  let opening = Math.max(0, toSats(asset.quantity) + totalLinked - totalEntered)
+  const lots = purchases
+    .map((p, index) => ({ index, size: p.sats, date: p.date }))
+    .sort((a, b) => (a.date ?? '9999-12-31').localeCompare(b.date ?? '9999-12-31') || a.index - b.index)
+  const touched = new Map<number, LinkedTransfer[]>()
+  const ordered = [...mine].sort((a, b) => a.date.localeCompare(b.date) || a.txid.localeCompare(b.txid))
+  for (const link of ordered) {
+    let left = link.sats
+    const fromOpening = Math.min(left, opening)
+    opening -= fromOpening
+    left -= fromOpening
+    for (const lot of lots) {
+      if (left <= 0) break
+      if (lot.size <= 0) continue
+      if (lot.date !== undefined && lot.date > link.date) continue
+      const take = Math.min(left, lot.size)
+      lot.size -= take
+      left -= take
+      if (take > 0) {
+        const list = touched.get(lot.index) ?? []
+        list.push(link)
+        touched.set(lot.index, list)
+      }
+    }
+  }
+  return [...touched.entries()]
+    .map(([index, links]) => ({ index, links }))
+    .sort((a, b) => a.index - b.index)
+}
+
+/** O que dá para corrigir numa compra: data, sats e DePix pago. */
+export interface PurchasePatch {
+  sats: number
+  /** DePix pago; ausente é sem DePix. */
+  depix?: number
+  /** YYYY-MM-DD; ausente é sem data. */
+  date?: string
+}
+
+/**
+ * Edita uma compra registrada: data, sats e DePix pago. Editar sats
+ * ajusta o saldo L-BTC pela diferença do que resta do lote — o que já
+ * saiu (por ligação ou diminuição) não volta nem some duas vezes: o
+ * resto do lote é o teto do ajuste. Editar DePix cobra ou devolve a
+ * diferença no saldo DePix, com a mesma recusa da compra nova quando
+ * falta saldo. A data nova move o marcador do dia no gráfico, como
+ * numa compra nova; sem data, o marcador some. O preço guardado da
+ * compra antiga fica congelado, como sempre desde a remoção do L/P, e
+ * o médio guardado não é recalculado — a linha do médio aprox. só lê
+ * os lotes que restam.
+ */
+export function editLbtcPurchase(
+  assets: Asset[],
+  lbtcId: string,
+  index: number,
+  patch: PurchasePatch,
+): { assets: Asset[] } | { error: string } {
+  const lbtc = assets.find((a) => a.id === lbtcId && a.kind === 'lbtc')
+  const purchase = lbtc?.purchases?.[index]
+  if (!lbtc || !purchase) return { error: 'Compra não encontrada' }
+  if (!Number.isInteger(patch.sats) || patch.sats <= 0) return { error: 'Quantidade inválida' }
+  if (patch.depix !== undefined && (!Number.isFinite(patch.depix) || patch.depix < 0)) return { error: 'DePix pago inválido' }
+  const oldRemaining = remainingSatsOf(purchase)
+  const consumed = Math.max(0, purchase.sats - oldRemaining)
+  const newRemaining = Math.max(0, patch.sats - consumed)
+  const deltaSats = newRemaining - oldRemaining
+  const oldDepix = purchase.depix ?? 0
+  const newDepix = patch.depix ?? 0
+  const deltaDepix = newDepix - oldDepix
+  if (deltaDepix > 0) {
+    const depix = assets.find((a) => a.kind === 'depix')
+    if (depix && deltaDepix > depix.quantity) {
+      return { error: `DePix pago maior que o saldo DePix (${fmtQty(depix.quantity, 2)}).` }
+    }
+  }
+  const { date: _date, depix: _depix, remainingSats: _remaining, ...kept } = purchase
+  const next: LbtcPurchase = {
+    ...kept,
+    sats: patch.sats,
+    ...(patch.date ? { date: patch.date } : {}),
+    ...(newDepix > 0 ? { depix: newDepix } : {}),
+    ...(newRemaining === patch.sats ? {} : { remainingSats: newRemaining }),
+  }
+  let out = assets.map((a) => {
+    if (a.id !== lbtcId) return a
+    return {
+      ...a,
+      quantity: (toSats(a.quantity) + deltaSats) / 1e8,
+      purchases: (a.purchases ?? []).map((p, i) => (i === index ? next : p)),
+    }
+  })
+  if (deltaDepix > 0) out = debitDepix(out, deltaDepix)
+  else if (deltaDepix < 0) out = creditDepix(out, -deltaDepix)
+  return { assets: out }
+}
+
+/**
+ * Apaga uma compra registrada: o DePix pago volta ao saldo DePix e o
+ * L-BTC perde só os sats que ainda restam do lote — os que já saíram
+ * (on-chain, por ligação ou não) ficam onde estão. Se a compra
+ * alimentou uma transferência ligada, a marcação é desfeita e a entrada
+ * on-chain fica como entrada comum: nunca se apaga a entrada junto. O
+ * médio guardado não é recalculado — a linha do médio aprox. só lê os
+ * lotes que restam.
+ */
+export function deleteLbtcPurchase(
+  assets: Asset[],
+  lbtcId: string,
+  index: number,
+): { assets: Asset[] } | { error: string } {
+  const lbtc = assets.find((a) => a.id === lbtcId && a.kind === 'lbtc')
+  const purchase = lbtc?.purchases?.[index]
+  if (!lbtc || !purchase) return { error: 'Compra não encontrada' }
+  const remaining = remainingSatsOf(purchase)
+  const linked = linkedPurchases(lbtc, allLinkedTransfers(assets)).find((x) => x.index === index)
+  const unlinkTxids = new Set((linked?.links ?? []).map((l) => l.txid))
+  let out = assets.map((a) => {
+    if (a.id === lbtcId) {
+      const purchases = (a.purchases ?? []).filter((_, i) => i !== index)
+      return {
+        ...a,
+        quantity: Math.max(0, toSats(a.quantity) - remaining) / 1e8,
+        purchases: purchases.length ? purchases : undefined,
+      }
+    }
+    if (a.kind === 'btc-onchain' && (a.liquidLinks ?? []).some((l) => unlinkTxids.has(l.txid))) {
+      const rest = (a.liquidLinks ?? []).filter((l) => !unlinkTxids.has(l.txid))
+      return { ...a, liquidLinks: rest.length ? rest : undefined }
+    }
+    return a
+  })
+  if (purchase.depix) out = creditDepix(out, purchase.depix)
+  return { assets: out }
 }
 
 /**
