@@ -41,4 +41,20 @@ describe('geometria do gráfico', () => {
     expect(stepPath([{ x: 0, y: 10 }, null, { x: 20, y: 5 }])).toBe('')
     expect(stepAreaPath([{ x: 0, y: 10 }, null, { x: 20, y: 5 }], 20)).toBe('')
   })
+
+  it('degraus: o último nível estende até a borda direita, sem ponte sobre buraco', () => {
+    const pts = [{ x: 0, y: 10 }, { x: 10, y: 0 }, { x: 20, y: 5 }]
+    // Sem a extensão, o último degrau morre no último ponto, colado na
+    // borda, com cara de cortado: o nível vale até o fim do gráfico.
+    expect(stepPath(pts, 30)).toBe('M0 10 H10 V0 H20 V5 H30')
+    expect(stepAreaPath(pts, 20, 30)).toBe('M0 10 H10 V0 H20 V5 H30 L30 20 L0 20 Z')
+    // Sem endX, nada muda; com endX atrás do último ponto, nada muda.
+    expect(stepPath(pts)).toBe('M0 10 H10 V0 H20 V5')
+    expect(stepPath(pts, 15)).toBe('M0 10 H10 V0 H20 V5')
+    // Só o último trecho estende: um trecho anterior não pode atravessar
+    // o buraco que vem depois dele.
+    const comBuraco = [{ x: 0, y: 10 }, { x: 10, y: 0 }, null, { x: 30, y: 5 }, { x: 40, y: 5 }]
+    expect(stepPath(comBuraco, 50)).toBe('M0 10 H10 V0 M30 5 H40 V5 H50')
+    expect(stepAreaPath(comBuraco, 20, 50)).toBe('M0 10 H10 V0 L10 20 L0 20 Z M30 5 H40 V5 H50 L50 20 L30 20 Z')
+  })
 })

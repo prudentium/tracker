@@ -70,26 +70,36 @@ export function areaPath(points: (XY | null)[], baseline: number): string {
  * Degraus (série de sats): o nível do dia vale até o próximo dia, e só aí
  * salta. Horizontal até o próximo x, depois vertical — nunca diagonal,
  * que fingiria acumulação gradual entre dois dias sem movimento.
+ * `endX` estende o último nível até a borda direita do gráfico: sem ele
+ * o último degrau morre no último ponto, colado na borda, com cara de
+ * cortado. Sem `endX`, o caminho termina no último ponto, como antes.
  */
-export function stepPath(points: (XY | null)[]): string {
-  return segments(points)
-    .filter((s) => s.length > 1)
-    .map((s) => {
+export function stepPath(points: (XY | null)[], endX?: number): string {
+  const segs = segments(points).filter((s) => s.length > 1)
+  return segs
+    .map((s, si) => {
       let d = `M${n(s[0].x)} ${n(s[0].y)}`
       for (let i = 1; i < s.length; i++) d += ` H${n(s[i].x)} V${n(s[i].y)}`
+      // Só o último trecho estende: estender um trecho anterior desenharia
+      // uma ponte por cima do buraco que vem depois dele.
+      const last = s[s.length - 1]
+      if (si === segs.length - 1 && endX !== undefined && endX > last.x) d += ` H${n(endX)}`
       return d
     })
     .join(' ')
 }
 
 /** Área sob os degraus, trecho a trecho, até a base. */
-export function stepAreaPath(points: (XY | null)[], baseline: number): string {
-  return segments(points)
-    .filter((s) => s.length > 1)
-    .map((s) => {
+export function stepAreaPath(points: (XY | null)[], baseline: number, endX?: number): string {
+  const segs = segments(points).filter((s) => s.length > 1)
+  return segs
+    .map((s, si) => {
       let d = `M${n(s[0].x)} ${n(s[0].y)}`
       for (let i = 1; i < s.length; i++) d += ` H${n(s[i].x)} V${n(s[i].y)}`
-      return `${d} L${n(s[s.length - 1].x)} ${n(baseline)} L${n(s[0].x)} ${n(baseline)} Z`
+      const last = s[s.length - 1]
+      const right = si === segs.length - 1 && endX !== undefined && endX > last.x ? endX : last.x
+      if (right > last.x) d += ` H${n(right)}`
+      return `${d} L${n(right)} ${n(baseline)} L${n(s[0].x)} ${n(baseline)} Z`
     })
     .join(' ')
 }

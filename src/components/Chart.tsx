@@ -5,6 +5,7 @@ import type { BtcAverage } from '../lib/portfolio'
 import { btcPriceWindow, btcSatsSeries, priceChange, satsChange, type BtcPricePoint, type SatsPoint } from '../lib/timeline'
 import type { Asset, PriceHistory, Prices } from '../lib/types'
 import ScrubChart, { type ChartMarker } from './ScrubChart'
+import PeriodMenu from './PeriodMenu'
 import Segmented from './Segmented'
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
   hidden: boolean
   /** Vista inicial; a home usa sempre o preço (só os testes abrem no sats). */
   initialView?: ChartView
+  /** Menu de período aberto; só os testes usam (só os testes abrem o menu sem tocar). */
+  periodOpen?: boolean
 }
 
 const RANGES = { '1s': 7, '1m': 30, '3m': 90, '1a': 365 } as const
@@ -117,9 +120,9 @@ function satsDayText(p: SatsPoint): string {
  * registro confiável lê isso mesmo. No modo oculto nada disto entra no
  * DOM — as marcas são pessoais, e preço com variação ao lado de saldos
  * mascarados só convida a fazer conta. A forma da linha de sats vaza
- * informação do mesmo jeito, então o seletor e a pílula somem junto.
+ * informação do mesmo jeito, então o seletor de vista e o de período somem junto.
  */
-export default function Chart({ history, prices, assets, average, hidden, initialView = 'preco' }: Props) {
+export default function Chart({ history, prices, assets, average, hidden, initialView = 'preco', periodOpen = false }: Props) {
   const [view, setView] = useState<ChartView>(initialView)
   const [priceRange, setPriceRange] = useState<Range>('1m')
   const [satsRange, setSatsRange] = useState<SatsRange>('all')
@@ -135,6 +138,14 @@ export default function Chart({ history, prices, assets, average, hidden, initia
     [history, assets, priceRange, prices],
   )
   const sats = useMemo(() => btcSatsSeries(assets, SATS_RANGES[satsRange]), [assets, satsRange])
+  // Eixo do "Tudo": mês+ano num intervalo de três semanas repetia
+  // "nov 26" três vezes seguidas. Intervalo curto mostra dias ("26 nov");
+  // com quatro meses ou mais, mês+ano não repete (ticks a 1/3 do intervalo).
+  const satsSpanDays =
+    sats.points.length > 1
+      ? (at(sats.points[sats.points.length - 1].date) - at(sats.points[0].date)) / 86_400_000
+      : 0
+  const satsFormatTick = satsRange === 'all' && satsSpanDays < 120 ? fmtAxisDay : SATS_RANGE_TICK[satsRange]
   const priceChangeValue = priceChange(pricePoints)
   const satsChangeValue = satsChange(sats.points)
   const hasAny = pricePoints.length > 0 || sats.points.length > 0
@@ -184,7 +195,10 @@ export default function Chart({ history, prices, assets, average, hidden, initia
       ) : (view === 'preco' ? pricePoints.length > 0 : sats.points.length > 0) ? (
         <>
           {/* Leitura e período na mesma linha: a vista é a pergunta maior
-              ("o quê?"), o período é a menor ("quanto tempo?"). */}
+              ("o quê?"), o período é a menor ("quanto tempo?"). O total e
+              a variação vivem em linhas próprias, e o período é um botão
+              compacto de tocar-e-escolher — a pílula de cinco opções
+              roubava a linha inteira e o texto quebrava por baixo dela. */}
           <div className="flex min-h-11 items-center justify-between gap-3">
             <div className="tabular flex min-w-0 flex-1 flex-col justify-center px-1">
               {view === 'preco' ? (
@@ -199,12 +213,12 @@ export default function Chart({ history, prices, assets, average, hidden, initia
                     </p>
                   </>
                 ) : priceChangeValue ? (
-                  <p className="text-[17px] font-semibold">
-                    {fmtUsdWhole(priceChangeValue.last)}{' '}
-                    <span className={priceChangeValue.pct >= 0 ? 'text-gain' : 'text-loss'}>
+                  <>
+                    <p className="text-[17px] font-semibold">{fmtUsdWhole(priceChangeValue.last)}</p>
+                    <p className={`text-[17px] font-semibold ${priceChangeValue.pct >= 0 ? 'text-gain' : 'text-loss'}`}>
                       {fmtPctShort(priceChangeValue.pct)} em {RANGE_LABEL[priceRange]}
-                    </span>
-                  </p>
+                    </p>
+                  </>
                 ) : (
                   <p className="text-xs text-muted">Um preço só neste período</p>
                 )
@@ -221,15 +235,17 @@ export default function Chart({ history, prices, assets, average, hidden, initia
                   </p>
                 </>
               ) : satsChangeValue ? (
-                <p className="text-[17px] font-semibold">
-                  {fmtSats(sats.totalNow)}{' '}
-                  {satsChangeLabel(satsChangeValue.delta, SATS_RANGE_LABEL[satsRange])}
-                </p>
+                <>
+                  <p className="text-[17px] font-semibold">{fmtSats(sats.totalNow)}</p>
+                  <p className="text-[17px] font-semibold">
+                    {satsChangeLabel(satsChangeValue.delta, SATS_RANGE_LABEL[satsRange])}
+                  </p>
+                </>
               ) : (
                 <p className="text-xs text-muted">Um total só neste período</p>
               )}
             </div>
-            <Segmented
+            <PeriodMenu
               value={view === 'preco' ? priceRange : satsRange}
               onChange={(v) => {
                 setSelected(null)
@@ -238,6 +254,7 @@ export default function Chart({ history, prices, assets, average, hidden, initia
               }}
               label="Período"
               options={view === 'preco' ? PERIOD_OPTIONS : SATS_PERIOD_OPTIONS}
+              defaultOpen={periodOpen}
             />
           </div>
           <ScrubChart
@@ -250,7 +267,7 @@ export default function Chart({ history, prices, assets, average, hidden, initia
             markers={view === 'preco' ? markers : undefined}
             reference={view === 'preco' && average ? { value: average.priceUsd, label: averageLabel(average) } : undefined}
             yDomain={paddedDomain(view === 'preco' ? pricePoints.map((p) => p.price) : sats.points.map((p) => p.total))}
-            formatTick={view === 'preco' ? RANGE_TICK[priceRange] : SATS_RANGE_TICK[satsRange]}
+            formatTick={view === 'preco' ? RANGE_TICK[priceRange] : satsFormatTick}
             fadeKey={view === 'preco' ? `preco-${priceRange}` : `sats-${satsRange}`}
             selected={selected}
             onSelect={setSelected}
