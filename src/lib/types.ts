@@ -140,6 +140,9 @@ export interface LiquidLink {
   date: string
 }
 
+/** Rótulo manual de uma entrada on-chain: compra, própria carteira ou recebimento. */
+export type TxLabel = 'buy' | 'own' | 'received'
+
 export interface Asset {
   id: string
   kind: AssetKind
@@ -178,6 +181,13 @@ export interface Asset {
    * de histórico de propósito: refazer o cache nunca apaga correção.
    */
   txPrices?: { txid: string; brl?: number; usd?: number }[]
+  /**
+   * Rótulo manual por txid da entrada on-chain, fora do cache de
+   * histórico de propósito: refazer o cache nunca apaga correção. Na
+   * leitura vence a detecção automática e o kind da cadeia; nunca toca
+   * no evento nem no custo. Só on-chain usa.
+   */
+  txLabels?: { txid: string; label: TxLabel }[]
   /** Compras de L-BTC registradas à mão, em ordem. Só L-BTC usa. */
   purchases?: LbtcPurchase[]
   /** Entradas on-chain marcadas como vindas do Liquid. Só on-chain usa. */

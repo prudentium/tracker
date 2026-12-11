@@ -81,6 +81,7 @@ export default function RestoreDialog({ onClose, onRestored }: Props) {
             {error}
           </p>
         )}
+        <p className="text-xs text-muted">O restauro substitui tudo, incluindo correções de movimentos.</p>
         <button
           type="submit"
           disabled={!blob || !password || busy}

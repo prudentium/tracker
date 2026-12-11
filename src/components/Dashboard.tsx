@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession } from '../lib/crypto'
+import { removeTxLabel, setTxLabel } from '../lib/labels'
 import {
   allLinkedTransfers,
   applyLbtcSave,
@@ -13,8 +14,7 @@ import {
   type PurchasePatch,
 } from '../lib/liquid'
 import { btcAverage, breakdown, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
-import { detectOwnTransfers } from '../lib/timeline'
-import type { Asset, VaultData } from '../lib/types'
+import type { Asset, TxLabel, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
 import Goals from './Goals'
@@ -110,10 +110,6 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   // Médio aprox. de todos os BTC com custo, para a linha do gráfico: só
   // referência, sem L/P. Recalcula quando ativos ou séries mudam.
   const average = useMemo(() => btcAverage(data.assets, data.history), [data.assets, data.history])
-  // Transferências próprias entre carteiras cadastradas: o mesmo txid é
-  // envio num ativo e recebimento noutro. Sem isto, mudar de bolso leria
-  // como compra no gráfico de sats e nos Movimentos.
-  const ownTxids = useMemo(() => detectOwnTransfers(data.assets), [data.assets])
   const detail = vals.find((v) => v.asset.id === detailId)
 
   /** Entra um ativo recém-atualizado sem desfazer edição feita no meio. */
@@ -220,6 +216,22 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   function unlinkTransfer(txid: string) {
     if (!detailId) return
     onChange(recordTodaySnapshot({ ...dataRef.current, assets: unlinkLiquidTransfer(dataRef.current.assets, detailId, txid) }))
+  }
+
+  /**
+   * Corrigir a classificação de uma entrada: compra, própria carteira ou
+   * recebimento. Só o rótulo muda — saldo, patrimônio e médio ficam onde
+   * estavam; o gráfico de sats e o de preço leem o rótulo novo.
+   */
+  function relabelTransfer(txid: string, label: TxLabel) {
+    if (!detailId) return
+    onChange(recordTodaySnapshot({ ...dataRef.current, assets: setTxLabel(dataRef.current.assets, detailId, txid, label) }))
+  }
+
+  /** Apagar a correção: a entrada volta a ser lida pelo automático. */
+  function clearLabel(txid: string) {
+    if (!detailId) return
+    onChange(recordTodaySnapshot({ ...dataRef.current, assets: removeTxLabel(dataRef.current.assets, detailId, txid) }))
   }
 
   /**
@@ -349,7 +361,9 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                   ? linkedPurchases(detail.asset, allLinkedTransfers(data.assets))
                   : undefined
               }
-              ownTxids={ownTxids}
+              assets={data.assets}
+              onRelabel={relabelTransfer}
+              onClearLabel={clearLabel}
             />
           )}
 

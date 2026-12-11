@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { btcPriceWindow, btcSatsSeries, detectOwnTransfers, priceChange, satsChange } from './timeline'
+import { btcPriceWindow, btcSatsSeries, buildTxLabelIndex, detectOwnTransfers, priceChange, resolveOwnTxids, resolveTxClass, satsChange, txClassChangesChart } from './timeline'
 import type { Asset, BtcHistoryCount, BtcTxEvent } from './types'
 
 // Valores e datas inventados.
@@ -85,6 +85,28 @@ describe('preço do BTC com movimentos marcados', () => {
     const stale = btcPriceWindow(series.slice(0, 3), [], 30, { usd: 108_000, at: new Date(2026, 11, 8, 9).toISOString() }, now)
     expect(stale.find((p) => p.date === '2026-12-08')?.price).toBe(108_000)
     expect(stale.at(-1)?.price).toBeNull()
+  })
+
+  it('própria detectada entre carteiras não marca o preço; corrigida para compra, marca', () => {
+    const pair = [
+      asset([ev('x', noon(2026, 12, 3), -10_012, 'send')]),
+      asset([ev('x', noon(2026, 12, 3), 10_000)]),
+    ]
+    expect(btcPriceWindow(series, pair, 30, undefined, now).find((p) => p.date === '2026-12-03')).toMatchObject({ inSats: 0, outSats: 0 })
+    const labelled = [
+      asset([ev('x', noon(2026, 12, 3), -10_012, 'send')]),
+      { ...asset([ev('x', noon(2026, 12, 3), 10_000)]), txLabels: [{ txid: 'x'.repeat(64), label: 'buy' as const }] },
+    ]
+    expect(btcPriceWindow(series, labelled, 30, undefined, now).find((p) => p.date === '2026-12-03')).toMatchObject({ inSats: 10_000, outSats: 10_012 })
+  })
+
+  it('entrada única corrigida para própria perde o marcador no preço', () => {
+    const plain = btcPriceWindow(series, [asset([ev('a', noon(2026, 12, 3), 10_000)])], 30, undefined, now)
+    expect(plain.find((p) => p.date === '2026-12-03')).toMatchObject({ inSats: 10_000 })
+    const labelled = [
+      { ...asset([ev('a', noon(2026, 12, 3), 10_000)]), txLabels: [{ txid: 'a'.repeat(64), label: 'own' as const }] },
+    ]
+    expect(btcPriceWindow(series, labelled, 30, undefined, now).find((p) => p.date === '2026-12-03')).toMatchObject({ inSats: 0, outSats: 0 })
   })
 
   it('sem série ou com um preço só, vazio; variação é da janela', () => {
@@ -243,5 +265,106 @@ describe('série de sats por evento', () => {
     expect(empty.points).toEqual([])
     expect(empty.totalNow).toBe(50_000)
     expect(satsChange([])).toBeUndefined()
+  })
+})
+
+describe('reclassificação manual de evento', () => {
+  const txid = (c: string) => c.repeat(64).slice(0, 64)
+  const wallet = (id: string, qtyBtc: number, events: BtcTxEvent[], extra: Partial<Asset> = {}): Asset => {
+    const counts: BtcHistoryCount[] = [
+      {
+        ref: '0/0',
+        chain: events.filter((e) => e.confirmed).length,
+        mempool: 0,
+        chainSats: events.filter((e) => e.confirmed).reduce((s, e) => s + e.netSats, 0),
+        complete: true,
+      },
+    ]
+    return {
+      id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc, avgPriceBrl: 0,
+      txHistory: { source: 'x', counts, events },
+      ...extra,
+    }
+  }
+  const total = (s: ReturnType<typeof btcSatsSeries>, date: string) => s.points.find((p) => p.date === date)?.total
+
+  it('o manual vence a detecção, nas duas pernas; sem ele, as duas leem própria', () => {
+    const x = txid('x')
+    const assets = [
+      wallet('a', 0, [ev('x', noon(2026, 12, 4), -10_012, 'send')]),
+      wallet('b', 0.0001, [ev('x', noon(2026, 12, 4), 10_000)], { txLabels: [{ txid: x, label: 'buy' }] }),
+    ]
+    expect(detectOwnTransfers(assets)).toEqual(new Set([x]))
+    expect(resolveOwnTxids(assets)).toEqual(new Set())
+    const index = buildTxLabelIndex(assets)
+    expect(resolveTxClass(index, resolveOwnTxids(assets), 'b', assets[1].txHistory?.events[0] as BtcTxEvent)).toBe('buy')
+    expect(resolveTxClass(index, resolveOwnTxids(assets), 'a', assets[0].txHistory?.events[0] as BtcTxEvent)).toBe('send')
+    // Voltar ao automático devolve a detecção: sem a correção, é própria.
+    const without = assets.map((a) => (a.id === 'b' ? { ...a, txLabels: [] } : a))
+    expect(resolveTxClass(buildTxLabelIndex(without), resolveOwnTxids(without), 'b', assets[1].txHistory?.events[0] as BtcTxEvent)).toBe('own')
+    const plain = [
+      wallet('a', 0, [ev('x', noon(2026, 12, 4), -10_012, 'send')]),
+      wallet('b', 0.0001, [ev('x', noon(2026, 12, 4), 10_000)]),
+    ]
+    const index2 = buildTxLabelIndex(plain)
+    expect(resolveTxClass(index2, resolveOwnTxids(plain), 'b', plain[1].txHistory?.events[0] as BtcTxEvent)).toBe('own')
+    expect(resolveTxClass(index2, resolveOwnTxids(plain), 'a', plain[0].txHistory?.events[0] as BtcTxEvent)).toBe('own')
+  })
+
+  it('só a troca de lado redesenha o gráfico', () => {
+    expect(txClassChangesChart('receive', 'buy')).toBe(false)
+    expect(txClassChangesChart('buy', 'received')).toBe(false)
+    expect(txClassChangesChart('receive', 'own')).toBe(true)
+    expect(txClassChangesChart('own', 'buy')).toBe(true)
+    expect(txClassChangesChart('own', 'own')).toBe(false)
+  })
+
+  it('entrada única corrigida para própria não desenha degrau', () => {
+    const x = txid('x')
+    const s = btcSatsSeries([
+      wallet('w', 0.0001, [ev('x', noon(2026, 12, 4), 10_000)], { txLabels: [{ txid: x, label: 'own' }] }),
+    ], 'all', now)
+    expect(s.totalNow).toBe(10_000)
+    // Os sats já eram teus: vivem na abertura, sem degrau no dia.
+    expect(total(s, '2026-12-03')).toBe(10_000)
+    expect(total(s, '2026-12-04')).toBe(10_000)
+    expect(s.points.find((p) => p.date === '2026-12-04')?.legs).toMatchObject({ inSats: 0, own: true, ownNetSats: 0 })
+    // Sem a correção, o mesmo evento sobe no dia.
+    const plain = btcSatsSeries([wallet('w', 0.0001, [ev('x', noon(2026, 12, 4), 10_000)])], 'all', now)
+    expect(total(plain, '2026-12-03')).toBe(0)
+    expect(total(plain, '2026-12-04')).toBe(10_000)
+  })
+
+  it('própria detectada reclassificada para compra volta a desdobrar as pernas', () => {
+    const x = txid('x')
+    const assets = [
+      wallet('a', 0, [ev('x', noon(2026, 12, 4), -10_012, 'send')]),
+      wallet('b', 0.0001, [ev('x', noon(2026, 12, 4), 10_000)], { txLabels: [{ txid: x, label: 'buy' }] }),
+    ]
+    const s = btcSatsSeries(assets, 'all', now)
+    expect(s.totalNow).toBe(10_000)
+    // O nível não muda — as pernas somam a mesma taxa — só o desdobramento muda.
+    expect(total(s, '2026-12-03')).toBe(10_012)
+    expect(total(s, '2026-12-04')).toBe(10_000)
+    expect(s.points.find((p) => p.date === '2026-12-04')?.legs).toMatchObject({
+      inSats: 10_000, outSats: 10_012, ownNetSats: 0, own: false,
+    })
+  })
+
+  it('própria manual não é Liquid por marcar; compra continua candidata', () => {
+    const lbtcAsset: Asset = {
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.0001, avgPriceBrl: 0,
+      purchases: [{ date: '2026-12-03', sats: 10_000 }],
+    }
+    const own = btcSatsSeries([
+      wallet('w', 0.0001, [ev('a', noon(2026, 12, 5), 10_000)], { txLabels: [{ txid: txid('a'), label: 'own' }] }),
+      lbtcAsset,
+    ], 'all', now)
+    expect(own.unlinkedLiquid).toBe(false)
+    const bought = btcSatsSeries([
+      wallet('w', 0.0001, [ev('a', noon(2026, 12, 5), 10_000)], { txLabels: [{ txid: txid('a'), label: 'buy' }] }),
+      lbtcAsset,
+    ], 'all', now)
+    expect(bought.unlinkedLiquid).toBe(true)
   })
 })

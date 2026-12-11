@@ -1,11 +1,11 @@
-import { useState } from 'react'
-import { ChevronLeft, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Check, ChevronLeft, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
 import { HIDDEN, fmtDay, fmtQty, fmtQty2, fmtSats, fmtUsd, parseNumber, relativeTime } from '../lib/format'
 import { looksLikeLiquidTransfer, type LinkedTransfer, type PurchasePatch } from '../lib/liquid'
 import { isInflow } from '../lib/pl'
-import { isOwnTransferLeg } from '../lib/timeline'
+import { buildTxLabelIndex, detectOwnTransfers, resolveOwnTxids, resolveTxClass, txClassChangesChart, type TxClass } from '../lib/timeline'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
-import type { Asset, BtcTxEvent } from '../lib/types'
+import type { Asset, BtcTxEvent, TxLabel } from '../lib/types'
 import AssetIcon from './AssetIcon'
 import PurchaseEditor from './PurchaseEditor'
 
@@ -29,8 +29,16 @@ interface Props {
   onDeletePurchase?: (index: number) => void
   /** Transferências ligadas por compra, pelos lotes FIFO. */
   purchaseLinks?: { index: number; links: LinkedTransfer[] }[]
-  /** Txids de transferências próprias detectadas entre carteiras cadastradas. */
-  ownTxids?: Set<string>
+  /** Todos os ativos, para resolver a classe final (manual vence detecção). */
+  assets?: Asset[]
+  /** Grava o rótulo manual de uma entrada. */
+  onRelabel?: (txid: string, label: TxLabel) => void
+  /** Apaga o rótulo manual: a entrada volta ao automático. */
+  onClearLabel?: (txid: string) => void
+  /** Painel aberto ao nascer; só os testes abrem sem tocar. */
+  initialOpenPanel?: string | null
+  /** Confirmação pendente ao nascer; só os testes a mostram sem tocar. */
+  initialPending?: TxLabel | 'clear' | null
 }
 
 /** Começo e fim bastam para reconhecer; o meio só sob demanda. */
@@ -46,12 +54,22 @@ export function recentEvents(events: BtcTxEvent[], limit = 20): BtcTxEvent[] {
     .slice(0, limit)
 }
 
-const EVENT_LABEL: Record<BtcTxEvent['kind'], string> = {
+const EVENT_LABEL: Record<TxClass, string> = {
+  buy: 'Compra',
+  own: 'Própria carteira',
+  received: 'Recebimento',
   receive: 'Entrada',
   send: 'Saída',
   self: 'Própria carteira',
   mixed: 'Mista',
 }
+
+/** As três opções do painel, na ordem da tela. */
+const LABEL_OPTIONS: [TxLabel, string][] = [
+  ['buy', 'Compra'],
+  ['own', 'Própria carteira'],
+  ['received', 'Recebimento'],
+]
 
 /**
  * Ponto à esquerda do rótulo: cheio = entrou, anel = saiu — a mesma
@@ -60,9 +78,9 @@ const EVENT_LABEL: Record<BtcTxEvent['kind'], string> = {
  * o rótulo já diz a direção, e o valor já traz o sinal. Sem cor
  * semântica: verde/vermelho significam ganho/perda neste app.
  */
-function MoveDot({ kind, pending }: { kind: BtcTxEvent['kind']; pending: boolean }) {
-  if (kind === 'self' || kind === 'mixed') return null
-  const ring = kind === 'send'
+function MoveDot({ cls, pending }: { cls: TxClass; pending: boolean }) {
+  if (cls === 'own' || cls === 'self' || cls === 'mixed') return null
+  const ring = cls === 'send'
   return (
     <span
       aria-hidden
@@ -76,15 +94,33 @@ function MoveDot({ kind, pending }: { kind: BtcTxEvent['kind']; pending: boolean
  * busca rede: saldo e movimentos vêm do que a atualização já guardou
  * no cofre. No modo oculto some a história inteira, não só os algarismos.
  */
-export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink, depixBalance, onEditPurchase, onDeletePurchase, purchaseLinks, ownTxids }: Props) {
+export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink, depixBalance, onEditPurchase, onDeletePurchase, purchaseLinks, assets, onRelabel, onClearLabel, initialOpenPanel = null, initialPending = null }: Props) {
   const { asset } = val
   const info = KIND_INFO[asset.kind]
   const [revealed, setRevealed] = useState(false)
   const [copied, setCopied] = useState('')
-  // Ligação do Liquid, dentro dos Movimentos: uma entrada aberta por vez.
-  const [openLink, setOpenLink] = useState<string | null>(null)
+  // Painel dentro da linha, em Movimentos: uma entrada aberta por vez,
+  // com a classificação primeiro e o Liquid abaixo, quando há os dois.
+  const [openPanel, setOpenPanel] = useState<string | null>(initialOpenPanel)
   const [sent, setSent] = useState('')
   const [linkError, setLinkError] = useState('')
+  // Segundo toque pendente: só quando a troca redesenha o gráfico ou
+  // muda a outra perna. Sem ele, um toque grava e fecha.
+  const [pending, setPending] = useState<TxLabel | 'clear' | null>(initialPending)
+  // Classe final de cada evento, resolvida sobre todos os ativos: a
+  // correção manual vence a detecção, que vence o kind da cadeia.
+  const allAssets = assets ?? [asset]
+  const labelIndex = useMemo(() => buildTxLabelIndex(allAssets), [allAssets])
+  const ownTxids = useMemo(() => resolveOwnTxids(allAssets), [allAssets])
+  const detectedTxids = useMemo(() => detectOwnTransfers(allAssets), [allAssets])
+  const classOf = (e: BtcTxEvent): TxClass => resolveTxClass(labelIndex, ownTxids, asset.id, e)
+  /** Classe sem a correção deste ativo: o "automático" de voltar atrás. */
+  const autoClassOf = (e: BtcTxEvent): TxClass => {
+    const without = allAssets.map((a) =>
+      a.id === asset.id ? { ...a, txLabels: (a.txLabels ?? []).filter((l) => l.txid !== e.txid) } : a,
+    )
+    return resolveTxClass(buildTxLabelIndex(without), resolveOwnTxids(without), asset.id, e)
+  }
   // Compra do recibo aberta no editor; o índice é a identidade dela no
   // cofre e não muda com a ordem da lista.
   const [editingPurchase, setEditingPurchase] = useState<number | null>(null)
@@ -101,10 +137,11 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
   const linkOf = (txid: string) => (asset.liquidLinks ?? []).find((l) => l.txid === txid)
   const lbtcSats = lbtc ? Math.round(lbtc.quantity * 1e8) : 0
 
-  function toggleLink(e: BtcTxEvent) {
-    setOpenLink(openLink === e.txid ? null : e.txid)
+  function togglePanel(e: BtcTxEvent) {
+    setOpenPanel(openPanel === e.txid ? null : e.txid)
     setSent(String(e.netSats))
     setLinkError('')
+    setPending(null)
   }
 
   function link(e: BtcTxEvent) {
@@ -113,8 +150,59 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
     if (!Number.isFinite(sats) || sats <= 0) return setLinkError('Sats que saíram inválidos')
     const err = onLink(e.txid, sats)
     if (err) return setLinkError(err)
-    setOpenLink(null)
+    setOpenPanel(null)
     setLinkError('')
+  }
+
+  /** A outra perna muda de leitura quando esta deixa de ser própria. */
+  const twinChanges = (e: BtcTxEvent, from: TxClass, to: TxClass) =>
+    detectedTxids.has(e.txid) && from === 'own' && (to === 'buy' || to === 'received' || to === 'receive')
+
+  /** O que a troca faz ao gráfico, dito antes de gravar. */
+  function consequenceLines(e: BtcTxEvent, from: TxClass, to: TxClass): string[] {
+    const lines: string[] = []
+    if (to === 'own' && from !== 'own') lines.push('No gráfico de sats, este dia deixa de subir — só a taxa desce.')
+    if (from === 'own' && to !== 'own') lines.push('No gráfico de sats, este dia passa a subir.')
+    if (twinChanges(e, from, to)) lines.push('A outra perna passa a ler Saída.')
+    return lines
+  }
+
+  /** Tocar num rótulo grava na hora, salvo quando o gráfico muda. */
+  function chooseLabel(e: BtcTxEvent, label: TxLabel) {
+    if (!onRelabel) return
+    const current = classOf(e)
+    if (label === current) {
+      setOpenPanel(null)
+      setPending(null)
+      return
+    }
+    if (txClassChangesChart(current, label) || twinChanges(e, current, label)) {
+      setPending(label)
+      return
+    }
+    onRelabel(e.txid, label)
+    setOpenPanel(null)
+  }
+
+  /** Voltar ao automático apaga a correção; o gráfico pode mudar junto. */
+  function chooseClear(e: BtcTxEvent) {
+    if (!onClearLabel) return
+    const current = classOf(e)
+    const auto = autoClassOf(e)
+    if (txClassChangesChart(current, auto) || twinChanges(e, current, auto)) {
+      setPending('clear')
+      return
+    }
+    onClearLabel(e.txid)
+    setOpenPanel(null)
+  }
+
+  function confirmPending(e: BtcTxEvent) {
+    if (!pending) return
+    if (pending === 'clear') onClearLabel?.(e.txid)
+    else onRelabel?.(e.txid, pending)
+    setPending(null)
+    setOpenPanel(null)
   }
   const quantity = info.btcBased
     ? `${fmtSats(asset.quantity * 1e8)} · ${fmtQty(asset.quantity)} BTC`
@@ -201,7 +289,7 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                 <span className="flex min-w-0 items-center gap-2.5">
                   {/* Uma compra é uma entrada: o mesmo ponto cheio branco
                       dos Movimentos e do gráfico. */}
-                  <MoveDot kind="receive" pending={false} />
+                  <MoveDot cls="receive" pending={false} />
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span className="text-[15px] font-medium">
                       {purchase.date ? fmtDay(purchase.date) : 'sem data'}
@@ -242,65 +330,63 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
             <>
               <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl bg-surface">
                 {shown.map((e) => {
-                  // Transferência própria detectada lê como tal, nos dois
-                  // lados — e não é do Liquid: veio da outra carteira
-                  // cadastrada, então não há o que ligar.
-                  const own = ownTxids ? isOwnTransferLeg(e, ownTxids) : false
-                  const kind = own ? 'self' : e.kind
+                  // Classe final: a correção manual vence a detecção, que
+                  // vence o kind da cadeia — o mesmo resolvedor dos
+                  // gráficos. Só a entrada confirmada vira botão: saída,
+                  // mista, própria da cadeia e pendente continuam linha
+                  // comum, sem toque morto.
+                  const cls = classOf(e)
+                  const manual = (asset.txLabels ?? []).find((l) => l.txid === e.txid)?.label
+                  const classifiable = e.confirmed && e.kind === 'receive'
                   // Ligação do Liquid mora aqui, na linha da entrada: só
-                  // entrada confirmada, só com L-BTC cadastrado. O resto
-                  // continua linha comum, sem botão nem painel.
-                  const linkable = e.confirmed && isInflow(e) && !!lbtc && !!onLink && !!onUnlink && !own
+                  // entrada confirmada, só com L-BTC cadastrado, e nunca
+                  // própria — veio da outra carteira, não do Liquid.
+                  const linkable = e.confirmed && isInflow(e) && !!lbtc && !!onLink && !!onUnlink && cls !== 'own' && cls !== 'self'
                   const linked = linkOf(e.txid)
+                  const openable = classifiable || linkable
                   const sentSats = Math.round(parseNumber(sent))
                   const feeSats = Number.isFinite(sentSats) ? sentSats - e.netSats : NaN
+                  const open = openPanel === e.txid
+                  const pendingLines =
+                    open && pending !== null
+                      ? consequenceLines(e, cls, pending === 'clear' ? autoClassOf(e) : pending)
+                      : []
+                  const row = (
+                    <>
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <MoveDot cls={cls} pending={!e.confirmed} />
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <span className="text-[15px] font-medium">{EVENT_LABEL[cls]}</span>
+                          <span className="text-xs text-muted">
+                            {e.confirmed && e.time
+                              ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
+                              : 'sem confirmação'}
+                            {linked && ' · do Liquid'}
+                            {manual && ' · editado por você'}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="tabular shrink-0 text-[15px] whitespace-nowrap">
+                        {e.netSats > 0 ? '+' : ''}
+                        {fmtSats(e.netSats)}
+                      </span>
+                    </>
+                  )
                   return (
                     <li key={e.txid} className="flex flex-col">
-                      {linkable ? (
+                      {openable ? (
                         <button
                           type="button"
-                          onClick={() => toggleLink(e)}
-                          aria-expanded={openLink === e.txid}
+                          onClick={() => togglePanel(e)}
+                          aria-expanded={open}
                           className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2.5 text-left"
                         >
-                          <span className="flex min-w-0 items-center gap-2.5">
-                            <MoveDot kind={kind} pending={!e.confirmed} />
-                            <span className="flex min-w-0 flex-col gap-0.5">
-                              <span className="text-[15px] font-medium">{EVENT_LABEL[kind]}</span>
-                              <span className="text-xs text-muted">
-                                {e.confirmed && e.time
-                                  ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
-                                  : 'sem confirmação'}
-                                {linked && ' · do Liquid'}
-                              </span>
-                            </span>
-                          </span>
-                          <span className="tabular shrink-0 text-[15px] whitespace-nowrap">
-                            {e.netSats > 0 ? '+' : ''}
-                            {fmtSats(e.netSats)}
-                          </span>
+                          {row}
                         </button>
                       ) : (
-                        <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-2.5">
-                          <span className="flex min-w-0 items-center gap-2.5">
-                            <MoveDot kind={kind} pending={!e.confirmed} />
-                            <span className="flex min-w-0 flex-col gap-0.5">
-                              <span className="text-[15px] font-medium">{EVENT_LABEL[kind]}</span>
-                              <span className="text-xs text-muted">
-                                {e.confirmed && e.time
-                                  ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
-                                  : 'sem confirmação'}
-                                {linked && ' · do Liquid'}
-                              </span>
-                            </span>
-                          </span>
-                          <span className="tabular shrink-0 text-[15px] whitespace-nowrap">
-                            {e.netSats > 0 ? '+' : ''}
-                            {fmtSats(e.netSats)}
-                          </span>
-                        </div>
+                        <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-2.5">{row}</div>
                       )}
-                      {linkable && openLink === e.txid && (
+                      {openable && open && (
                         <div className="flex flex-col gap-2 px-4 pb-4">
                           {linked ? (
                             <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
@@ -310,8 +396,8 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                               <button
                                 type="button"
                                 onClick={() => {
-                                  onUnlink(e.txid)
-                                  setOpenLink(null)
+                                  onUnlink?.(e.txid)
+                                  setOpenPanel(null)
                                 }}
                                 className="h-11 rounded-xl border border-border text-sm"
                               >
@@ -319,42 +405,97 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                               </button>
                             </div>
                           ) : (
-                            <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
-                              {looksLikeLiquidTransfer(e.netSats, lbtcSats) && (
-                                <p className="text-sm">
-                                  Valor parecido com o seu L-BTC ({fmtSats(lbtcSats)}). Se veio de lá, marque: o
-                                  L-BTC baixa e o patrimônio para de contar duas vezes.
-                                </p>
+                            <>
+                              {classifiable && (
+                                <div className="flex flex-col gap-1 rounded-xl bg-surface-2 p-3">
+                                  <p className="px-3 pt-1 text-sm font-medium">O que foi isto?</p>
+                                  {LABEL_OPTIONS.map(([label, text]) => (
+                                    <button
+                                      key={label}
+                                      type="button"
+                                      aria-pressed={cls === label}
+                                      onClick={() => chooseLabel(e, label)}
+                                      className="flex min-h-11 w-full items-center justify-between gap-6 rounded-xl px-3 text-left text-[15px] font-medium"
+                                    >
+                                      {text}
+                                      {cls === label && <Check size={16} className="text-primary" aria-hidden />}
+                                    </button>
+                                  ))}
+                                  {manual && (
+                                    <button
+                                      type="button"
+                                      onClick={() => chooseClear(e)}
+                                      className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-[15px] text-muted"
+                                    >
+                                      Voltar ao automático
+                                    </button>
+                                  )}
+                                  {pending !== null && (
+                                    <div className="flex flex-col gap-2 px-3 pt-1 pb-1">
+                                      {pendingLines.map((line) => (
+                                        <p key={line} className="text-sm text-muted">
+                                          {line}
+                                        </p>
+                                      ))}
+                                      <div className="flex gap-3">
+                                        <button
+                                          type="button"
+                                          onClick={() => confirmPending(e)}
+                                          className="h-11 flex-1 rounded-xl bg-primary text-sm font-medium text-primary-foreground"
+                                        >
+                                          Confirmar
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setPending(null)}
+                                          className="h-11 flex-1 rounded-xl border border-border text-sm"
+                                        >
+                                          Cancelar
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
                               )}
-                              <label className="flex flex-col gap-1.5">
-                                <span className="text-sm text-muted">Sats que saíram do Liquid</span>
-                                <input
-                                  autoComplete="off"
-                                  inputMode="decimal"
-                                  value={sent}
-                                  onChange={(ev) => setSent(ev.target.value)}
-                                  placeholder={String(e.netSats)}
-                                  className="field w-full bg-background"
-                                />
-                                <span className="text-xs leading-relaxed text-muted">
-                                  {Number.isFinite(feeSats) && feeSats >= 0
-                                    ? `Taxa: ${fmtSats(feeSats)}.`
-                                    : 'Saiu menos do que chegou — confira o valor.'}
-                                </span>
-                              </label>
-                              {linkError && (
-                                <p role="alert" className="text-sm text-loss">
-                                  {linkError}
-                                </p>
+                              {linkable && (
+                                <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
+                                  {looksLikeLiquidTransfer(e.netSats, lbtcSats) && (
+                                    <p className="text-sm">
+                                      Valor parecido com o seu L-BTC ({fmtSats(lbtcSats)}). Se veio de lá, marque: o
+                                      L-BTC baixa e o patrimônio para de contar duas vezes.
+                                    </p>
+                                  )}
+                                  <label className="flex flex-col gap-1.5">
+                                    <span className="text-sm text-muted">Sats que saíram do Liquid</span>
+                                    <input
+                                      autoComplete="off"
+                                      inputMode="decimal"
+                                      value={sent}
+                                      onChange={(ev) => setSent(ev.target.value)}
+                                      placeholder={String(e.netSats)}
+                                      className="field w-full bg-background"
+                                    />
+                                    <span className="text-xs leading-relaxed text-muted">
+                                      {Number.isFinite(feeSats) && feeSats >= 0
+                                        ? `Taxa: ${fmtSats(feeSats)}.`
+                                        : 'Saiu menos do que chegou — confira o valor.'}
+                                    </span>
+                                  </label>
+                                  {linkError && (
+                                    <p role="alert" className="text-sm text-loss">
+                                      {linkError}
+                                    </p>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => link(e)}
+                                    className="h-11 rounded-xl bg-primary text-sm font-medium text-primary-foreground"
+                                  >
+                                    Marcar como vinda do Liquid
+                                  </button>
+                                </div>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => link(e)}
-                                className="h-11 rounded-xl bg-primary text-sm font-medium text-primary-foreground"
-                              >
-                                Marcar como vinda do Liquid
-                              </button>
-                            </div>
+                            </>
                           )}
                         </div>
                       )}
@@ -362,6 +503,9 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                   )
                 })}
               </ul>
+              {shown.some((e) => e.confirmed && e.kind === 'receive') && (
+                <p className="px-1 text-xs text-muted">Toque numa entrada para corrigir a classificação.</p>
+              )}
               {events.length > shown.length && (
                 <p className="px-1 text-xs text-muted">
                   {shown.length} mais recentes de {events.length}.

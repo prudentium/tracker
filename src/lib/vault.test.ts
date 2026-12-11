@@ -151,6 +151,35 @@ describe('normalize', () => {
     expect(normalize(vault({ assets: [{ ...lbtc, liquidLinks: [link] }] })).assets[0].liquidLinks).toBeUndefined()
   })
 
+  it('rótulos manuais são aditivos: antigo abre, torto cai um a um', () => {
+    const txid = 'a'.repeat(64)
+    const label = { txid, label: 'buy' }
+    const onchain = { ...asset, kind: 'btc-onchain', source: 'x' }
+    expect(normalize(vault({ assets: [onchain] })).assets[0].txLabels).toBeUndefined()
+    expect(normalize(vault({ assets: [{ ...onchain, txLabels: [label] }] })).assets[0].txLabels).toEqual([label])
+    // Rótulo inválido, txid torto e duplicata caem; o bom fica.
+    const d = normalize(
+      vault({
+        assets: [
+          {
+            ...onchain,
+            txLabels: [
+              label,
+              { txid: 'b'.repeat(64), label: 'presente' },
+              { ...label },
+              { txid: 'curto', label: 'own' },
+              { txid: 'c'.repeat(64), label: 'received' },
+            ],
+          },
+        ],
+      }),
+    )
+    expect(d.assets[0].txLabels).toEqual([label, { txid: 'c'.repeat(64), label: 'received' }])
+    // Rótulo em ativo que não é on-chain não entra.
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0 }
+    expect(normalize(vault({ assets: [{ ...lbtc, txLabels: [label] }] })).assets[0].txLabels).toBeUndefined()
+  })
+
   it('rejeita ativo inválido', () => {
     for (const bad of [
       { ...asset, kind: 'doge' },

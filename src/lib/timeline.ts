@@ -2,7 +2,7 @@ import { historyCoverage } from './btc'
 import { toLocalDate } from './format'
 import { looksLikeLiquidTransfer } from './liquid'
 import { isInflow } from './pl'
-import type { Asset, BtcTxEvent } from './types'
+import type { Asset, BtcTxEvent, TxLabel } from './types'
 
 export interface BtcPricePoint {
   /** YYYY-MM-DD local. */
@@ -71,10 +71,17 @@ export function btcPriceWindow(
   }
 
   const moves = new Map<string, { inSats: number; outSats: number }>()
+  // Marcadores leem o rótulo final resolvido: própria (detectada ou
+  // corrigida) não marca nada — antes, a detectada entre carteiras
+  // marcava ponto cheio + anel no preço.
+  const labelIndex = buildTxLabelIndex(assets)
+  const own = resolveOwnTxids(assets)
   for (const asset of assets) {
     if (asset.kind !== 'btc-onchain') continue
     for (const e of asset.txHistory?.events ?? []) {
-      if (!e.confirmed || e.time === undefined || e.kind === 'self' || e.netSats === 0) continue
+      if (!e.confirmed || e.time === undefined || e.netSats === 0) continue
+      const cls = resolveTxClass(labelIndex, own, asset.id, e)
+      if (cls === 'own' || cls === 'self') continue
       const date = toLocalDate(new Date(e.time * 1000))
       const day = moves.get(date) ?? { inSats: 0, outSats: 0 }
       if (e.netSats > 0) day.inSats += e.netSats
@@ -151,6 +158,84 @@ export function isOwnTransferLeg(e: BtcTxEvent, ownTxids: Set<string>): boolean 
   return ownTxids.has(e.txid) && (e.kind === 'receive' || e.kind === 'send')
 }
 
+/** Classe final de um evento: rótulo manual, detecção ou kind da cadeia. */
+export type TxClass = TxLabel | BtcTxEvent['kind']
+
+/** Índice dos rótulos manuais: txid → ativo → rótulo. */
+export function buildTxLabelIndex(assets: Asset[]): Map<string, Map<string, TxLabel>> {
+  const index = new Map<string, Map<string, TxLabel>>()
+  for (const a of assets) {
+    if (a.kind !== 'btc-onchain') continue
+    for (const l of a.txLabels ?? []) {
+      let perTxid = index.get(l.txid)
+      if (!perTxid) {
+        perTxid = new Map()
+        index.set(l.txid, perTxid)
+      }
+      if (!perTxid.has(a.id)) perTxid.set(a.id, l.label)
+    }
+  }
+  return index
+}
+
+/**
+ * Transferências próprias detectadas que continuam próprias: uma correção
+ * manual de compra ou recebimento numa das pernas tira o txid do conjunto
+ * — as duas pernas são o mesmo fato, e a perna de envio volta a ler
+ * "Saída". Um 'own' manual não tira: ele confirma a detecção.
+ */
+export function resolveOwnTxids(assets: Asset[]): Set<string> {
+  const detected = detectOwnTransfers(assets)
+  const inflow = new Set<string>()
+  for (const a of assets) {
+    if (a.kind !== 'btc-onchain') continue
+    for (const l of a.txLabels ?? []) {
+      if (l.label === 'buy' || l.label === 'received') inflow.add(l.txid)
+    }
+  }
+  return new Set([...detected].filter((t) => !inflow.has(t)))
+}
+
+/**
+ * O resolvedor único: a correção manual vence a detecção automática, que
+ * vence o kind da cadeia — o mesmo em `btcPriceWindow`, `btcSatsSeries`
+ * e nos Movimentos, senão o gráfico mente pela metade. Rótulo manual só
+ * existe em perna de recebimento (a tela não oferece noutra); numa perna
+ * de envio, só a suspensão da detecção se aplica.
+ */
+export function resolveTxClass(
+  index: Map<string, Map<string, TxLabel>>,
+  ownTxids: Set<string>,
+  assetId: string,
+  e: BtcTxEvent,
+): TxClass {
+  const labels = index.get(e.txid)
+  const mine = labels?.get(assetId)
+  const anyInflow = labels ? [...labels.values()].some((l) => l === 'buy' || l === 'received') : false
+  if (e.kind === 'receive') {
+    if (mine) {
+      // Uma correção de entrada noutra perna vence o meu 'own'.
+      if (mine === 'own' && anyInflow) return 'receive'
+      return mine
+    }
+    if (anyInflow) return 'receive'
+    if (ownTxids.has(e.txid)) return 'own'
+    return 'receive'
+  }
+  if (anyInflow) return e.kind
+  if (ownTxids.has(e.txid) && e.kind === 'send') return 'own'
+  return e.kind
+}
+
+/** Inflow no gráfico (sobe) ou própria (quase plana): o que muda de lado. */
+const inflowLike = (c: TxClass) => c === 'buy' || c === 'received' || c === 'receive'
+const ownLike = (c: TxClass) => c === 'own' || c === 'self'
+
+/** Trocar de uma classe para a outra redesenha o gráfico de sats. */
+export function txClassChangesChart(from: TxClass, to: TxClass): boolean {
+  return (inflowLike(from) && ownLike(to)) || (ownLike(from) && inflowLike(to))
+}
+
 /**
  * Transferência do Liquid por marcar: entrada confirmada, sem marcação,
  * com valor parecido com o saldo L-BTC — a mesma sugestão que os
@@ -162,7 +247,8 @@ export function hasUnlinkedLiquidTransfer(assets: Asset[]): boolean {
   const lbtc = assets.find((a) => a.kind === 'lbtc')
   const lbtcSats = lbtc ? Math.round(lbtc.quantity * 1e8) : 0
   if (lbtcSats <= 0) return false
-  const own = detectOwnTransfers(assets)
+  const labelIndex = buildTxLabelIndex(assets)
+  const own = resolveOwnTxids(assets)
   return assets.some(
     (a) =>
       a.kind === 'btc-onchain' &&
@@ -170,7 +256,7 @@ export function hasUnlinkedLiquidTransfer(assets: Asset[]): boolean {
         (e) =>
           e.confirmed &&
           isInflow(e) &&
-          !own.has(e.txid) &&
+          resolveTxClass(labelIndex, own, a.id, e) !== 'own' &&
           !(a.liquidLinks ?? []).some((l) => l.txid === e.txid) &&
           looksLikeLiquidTransfer(e.netSats, lbtcSats),
       ),
@@ -248,9 +334,13 @@ const shiftDate = (date: string, days: number) => {
  *   Transferência ligada: a entrada on-chain sobe e o L-BTC desce pelos
  *   sats originais que saíram, no dia da entrada — líquido −taxa, quase
  *   plana. Nunca `remainingSats`: o FIFO já consumiu o lote ao ligar.
- * - Transferência própria (na mesma carteira ou entre cadastradas)
- *   anula por construção: sai de um lado, entra no outro, só a taxa
- *   desce. No scrub ela lê `própria carteira`, nunca compra.
+ * - Transferência própria (na mesma carteira, entre cadastradas ou
+ *   corrigida à mão) anula por construção: sai de um lado, entra no
+ *   outro, só a taxa desce. No scrub ela lê `própria carteira`, nunca
+ *   compra. Uma própria de perna única (a outra carteira não está no
+ *   app) não desenha degrau: os sats já eram teus e vivem na abertura.
+ *   A correção manual vence a detecção; compra e recebimento sobem
+ *   igual, só o nome muda.
  * - Lightning fora da série: sem histórico datado, somá-lo seria
  *   inventar passado. O total de agora também não o inclui — senão o
  *   cabeçalho e o fim da linha discordariam.
@@ -268,7 +358,8 @@ const shiftDate = (date: string, days: number) => {
  *   a tela mostra o estado curto em vez de um plano inventado.
  */
 export function btcSatsSeries(assets: Asset[], days: number | 'all', now = new Date()): SatsSeries {
-  const own = detectOwnTransfers(assets)
+  const labelIndex = buildTxLabelIndex(assets)
+  const own = resolveOwnTxids(assets)
   const deltas = new Map<string, SatsDayLegs>()
   const day = (date: string) => {
     const d = deltas.get(date) ?? emptyLegs()
@@ -290,12 +381,21 @@ export function btcSatsSeries(assets: Asset[], days: number | 'all', now = new D
     for (const e of a.txHistory?.events ?? []) {
       if (!e.confirmed || e.time === undefined || e.netSats === 0) continue
       const d = day(toLocalDate(new Date(e.time * 1000)))
-      if (isOwnTransferLeg(e, own) || e.kind === 'self') {
+      const cls = resolveTxClass(labelIndex, own, a.id, e)
+      if (e.netSats > 0 && linked.has(e.txid)) {
+        // Ligada ganha da correção: a ligação já baixou o L-BTC, e a
+        // correção fica dormente até desfazer a marcação.
+        d.linkedInSats += e.netSats
+      } else if (cls === 'own' || cls === 'self') {
         d.own = true
-        d.ownNetSats += e.netSats
+        // Perna única de própria (sem envio gémeo no app): os sats já
+        // eram teus — vivem na abertura, sem degrau. O par detectado
+        // soma as duas pernas e só a taxa desce, como antes.
+        if (!(cls === 'own' && e.kind === 'receive' && !own.has(e.txid))) {
+          d.ownNetSats += e.netSats
+        }
       } else if (e.netSats > 0) {
-        if (linked.has(e.txid)) d.linkedInSats += e.netSats
-        else d.inSats += e.netSats
+        d.inSats += e.netSats
       } else {
         d.outSats += -e.netSats
       }
