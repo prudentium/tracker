@@ -60,7 +60,6 @@ export default function Summary({ total, pricesAt, unpriced, hidden }: Props) {
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted">
           Patrimônio <span className="text-xs">· {relativeTime(pricesAt)}</span>
-          {!hidden && unpriced && <span className="text-xs"> · sem preço</span>}
         </p>
         <Segmented value={lens} onChange={setLens} label="Moeda do total" options={[['usd', 'US$'], ['sats', 'sats']]} />
       </div>
@@ -72,7 +71,12 @@ export default function Summary({ total, pricesAt, unpriced, hidden }: Props) {
           <HiddenValue />
         ) : (
           <span key={lens} className="lens-enter">
-            {lens === 'usd' ? (
+            {unpriced ? (
+              // Sem preço, o total não é zero: é "sem preço ainda", nas duas
+              // lentes. A ressalva miúda ao lado de "Patrimônio" saiu junto,
+              // porque o número grande já diz isso.
+              'Sem preço ainda'
+            ) : lens === 'usd' ? (
               <>
                 <span className="text-[0.58em] font-medium text-muted">US$ </span>
                 {fmtUsd(usd).replace(/^US\$\s*/, '')}
@@ -86,7 +90,7 @@ export default function Summary({ total, pricesAt, unpriced, hidden }: Props) {
           </span>
         )}
       </p>
-      {lens === 'sats' && (
+      {lens === 'sats' && !unpriced && (
         <div className="tabular flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
           <span className="text-muted">{h(fmtUsd(usd))}</span>
         </div>
