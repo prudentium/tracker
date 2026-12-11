@@ -10,6 +10,11 @@ export default defineConfig({
     react(),
     tailwindcss(),
     // CSP só no build (o servidor de desenvolvimento usa scripts inline).
+    // Limite do GitHub Pages: a CSP vem por meta, e `frame-ancestors`
+    // é ignorado em meta — só valeria num cabeçalho de resposta, que o
+    // Pages não deixa o app definir. Não há o que "corrigir" aqui sem
+    // sair do Pages; o app também não carrega nada de fora que um
+    // iframe alheio pudesse sequestrar (tudo é `self`).
     {
       name: 'csp',
       apply: 'build',

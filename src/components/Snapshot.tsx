@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ChevronLeft } from 'lucide-react'
-import { fmtDay, fmtSats, fmtUsd, toLocalDate } from '../lib/format'
+import { fmtDay, fmtDayShort, fmtSats, fmtUsd, toLocalDate } from '../lib/format'
 import { onchainSnapshotAt } from '../lib/timeline'
 import type { Asset, PriceHistory } from '../lib/types'
 import { DayField } from './AssetForm'
@@ -17,8 +17,6 @@ interface Props {
   initialDate?: string
 }
 
-const fullDay = (date: string) =>
-  new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
 const yesterday = (now = new Date()) => toLocalDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
 
 /** Mensagem do estado sem número; ausente quando há número. */
@@ -94,7 +92,7 @@ export default function Snapshot({ assets, history, usdcUsd, hidden, onBack, onT
                     </>
                   )}
                 </p>
-                <p className="truncate text-[15px] text-muted">{fullDay(date)}</p>
+                <p className="truncate text-[15px] text-muted">{fmtDayShort(date)}</p>
                 <p className="truncate text-xs text-muted">
                   {snap.state === 'no-price' ? 'sem preço' : snap.priceDate ? `Preço de ${fmtDay(snap.priceDate)}` : ' '}
                 </p>

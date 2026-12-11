@@ -63,7 +63,10 @@ as consultas invisíveis:
 
 Nenhum servidor conhece a carteira inteira, mas quem observa a rede vê mais
 do que nada. A tela de Privacidade do app diz o mesmo, e as fronteiras estão
-em [VIGIA-002](docs/VIGIA-002-fronteiras.md).
+em [VIGIA-002](docs/VIGIA-002-fronteiras.md). Limite conhecido: o GitHub Pages
+não deixa o app definir cabeçalhos de resposta, então a proteção contra o app
+ser embutido num iframe alheio (`frame-ancestors`) não pode ser ligada — a CSP
+vem por meta, onde essa diretiva é ignorada.
 
 ## Usar no iPhone
 

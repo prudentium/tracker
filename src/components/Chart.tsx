@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { paddedDomain } from '../lib/chart'
-import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPctShort, fmtQty, fmtRange, fmtSats, fmtUsdWhole } from '../lib/format'
+import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtDayShort, fmtPctShort, fmtQty, fmtRange, fmtSats, fmtUsdWhole } from '../lib/format'
 import type { BtcAverage } from '../lib/portfolio'
 import { btcPriceWindow, btcSatsSeries, priceChange, satsChange, type BtcPricePoint, type SatsPoint } from '../lib/timeline'
 import type { Asset, PriceHistory, Prices } from '../lib/types'
@@ -39,8 +39,6 @@ const PERIOD_OPTIONS: [Range, string][] = [['1s', '1S'], ['1m', '1M'], ['3m', '3
 const SATS_PERIOD_OPTIONS: [SatsRange, string][] = [...PERIOD_OPTIONS, ['all', 'Tudo']]
 
 const at = (date: string) => Date.parse(`${date}T12:00:00`)
-const fullDay = (date: string) =>
-  new Date(at(date)).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
 
 /** "médio aprox. US$ 42.100": referência, não preço pago. Sats sem custo conhecido são ditos, não escondidos. */
 export function averageLabel(a: BtcAverage): string {
@@ -190,7 +188,7 @@ export default function Chart({ history, prices, assets, average, hidden, initia
           total: priceChosen.price !== null ? fmtUsdWhole(priceChosen.price) : 'Sem preço neste dia',
           mid: moveText(priceChosen),
           midClass: 'text-primary',
-          date: fullDay(priceChosen.date),
+          date: fmtDayShort(priceChosen.date),
         }
       }
       if (priceChangeValue) {
@@ -214,7 +212,7 @@ export default function Chart({ history, prices, assets, average, hidden, initia
         total: satsChosen.total !== null ? fmtSats(satsChosen.total) : 'Sem registro neste dia',
         mid: satsChosen.total !== null ? satsDayText(satsChosen) : '',
         midClass: 'text-primary',
-        date: fullDay(satsChosen.date),
+        date: fmtDayShort(satsChosen.date),
       }
     }
     if (satsChangeValue) {
@@ -304,14 +302,14 @@ export default function Chart({ history, prices, assets, average, hidden, initia
             valueText={
               view === 'preco'
                 ? priceChosen
-                  ? `${fullDay(priceChosen.date)}: ${priceChosen.price !== null ? fmtUsdWhole(priceChosen.price) : 'sem preço'}${moveText(priceChosen) ? `, ${moveText(priceChosen)}` : ''}`
+                  ? `${fmtDayShort(priceChosen.date)}: ${priceChosen.price !== null ? fmtUsdWhole(priceChosen.price) : 'sem preço'}${moveText(priceChosen) ? `, ${moveText(priceChosen)}` : ''}`
                   : priceChangeValue
                     ? `${fmtUsdWhole(priceChangeValue.last)}, ${fmtPctShort(priceChangeValue.pct)} ${fmtRange(priceChangeValue.from, priceChangeValue.to)}`
                     : 'Nenhum dia escolhido'
                 : satsChosen
                   ? satsChosen.total !== null
-                    ? `${fullDay(satsChosen.date)}: ${fmtSats(satsChosen.total)}${satsDayText(satsChosen) ? `, ${satsDayText(satsChosen)}` : ''}`
-                    : `${fullDay(satsChosen.date)}: sem registro`
+                    ? `${fmtDayShort(satsChosen.date)}: ${fmtSats(satsChosen.total)}${satsDayText(satsChosen) ? `, ${satsDayText(satsChosen)}` : ''}`
+                    : `${fmtDayShort(satsChosen.date)}: sem registro`
                   : satsChangeValue
                     ? satsRedundant
                       ? `${fmtSats(sats.totalNow)}`

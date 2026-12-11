@@ -208,7 +208,10 @@ function validTxHistory(x: unknown): BtcHistoryCache | undefined {
   for (const e of x.events) {
     if (!isRecord(e) || typeof e.txid !== 'string' || !/^[0-9a-f]{64}$/.test(e.txid)) return undefined
     if (!['receive', 'send', 'self', 'mixed'].includes(e.kind as string)) return undefined
-    if (!int(e.inSats, 2.1e15) || !int(e.outSats, 2.1e15) || !int(e.feeSats, 2.1e15)) return undefined
+    if (!int(e.inSats, 2.1e15) || !int(e.outSats, 2.1e15)) return undefined
+    // Taxa de evento é legado: evento antigo traz, novo não grava.
+    // Torto, derruba o cache; ausente ou válido, o normalize descarta.
+    if (e.feeSats !== undefined && !int(e.feeSats, 2.1e15)) return undefined
     if (e.netSats !== e.inSats - e.outSats || typeof e.confirmed !== 'boolean') return undefined
     if (e.blockHeight !== undefined && !int(e.blockHeight, 1e8)) return undefined
     if (e.time !== undefined && !int(e.time, 1e11)) return undefined
@@ -218,7 +221,7 @@ function validTxHistory(x: unknown): BtcHistoryCache | undefined {
     if (!Array.isArray(e.refs) || !e.refs.length || e.refs.length > 1000 || !e.refs.every(ref)) return undefined
     events.push({
       txid: e.txid, kind: e.kind as BtcHistoryCache['events'][number]['kind'],
-      netSats: e.netSats, inSats: e.inSats, outSats: e.outSats, feeSats: e.feeSats,
+      netSats: e.netSats, inSats: e.inSats, outSats: e.outSats,
       confirmed: e.confirmed, blockHeight: e.blockHeight as number | undefined,
       time: e.time as number | undefined, refs: e.refs as string[],
       marketUsd: e.marketUsd as number | undefined, marketTime: e.marketTime as number | undefined,

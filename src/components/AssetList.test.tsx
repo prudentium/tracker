@@ -59,4 +59,10 @@ describe('AssetList', () => {
     const html = renderToStaticMarkup(<AssetList vals={[val]} hasPrices hidden={false} onSelect={() => {}} />)
     expect(html).toContain('data-focus-return="asset-x"')
   })
+
+  it('sem ativos, o vazio aponta para o +', () => {
+    const html = renderToStaticMarkup(<AssetList vals={[]} hasPrices hidden={false} onSelect={() => {}} />)
+    expect(html).toContain('Nenhum ativo ainda.')
+    expect(html).toContain('Toque no + acima para adicionar o primeiro.')
+  })
 })

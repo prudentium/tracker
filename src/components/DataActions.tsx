@@ -68,6 +68,9 @@ export default function DataActions({ data, session, onReplace, onChangePassword
           Trocar senha
         </button>
       </div>
+      <p className="px-1 text-xs leading-relaxed text-muted">
+        O CSV traz seus saldos e valores em texto aberto — guarde-o num lugar seguro.
+      </p>
       {backupFailed && (
         <p role="alert" className="text-sm text-loss">
           Não foi possível gerar o backup. Nada foi alterado.

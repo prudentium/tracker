@@ -319,23 +319,15 @@ export function classifyTx(tx: EsploraTx, wallet: Map<string, string>): BtcTxEve
   const refs = new Set<string>()
   let outSats = 0
   let inSats = 0
-  let totalIn = 0
-  let allPrevouts = true
   for (const v of tx.vin) {
-    if (!v.prevout) {
-      allPrevouts = false
-      continue
-    }
-    totalIn += v.prevout.value
+    if (!v.prevout) continue
     const ref = refOf(v.prevout.scriptpubkey_address)
     if (ref) {
       outSats += v.prevout.value
       refs.add(ref)
     }
   }
-  let totalOut = 0
   for (const v of tx.vout) {
-    totalOut += v.value
     const ref = refOf(v.scriptpubkey_address)
     if (ref) {
       inSats += v.value
@@ -353,7 +345,6 @@ export function classifyTx(tx: EsploraTx, wallet: Map<string, string>): BtcTxEve
     netSats: inSats - outSats,
     inSats,
     outSats,
-    feeSats: tx.fee ?? (allPrevouts ? Math.max(0, totalIn - totalOut) : 0),
     confirmed: tx.status.confirmed,
     blockHeight: tx.status.block_height,
     time: tx.status.block_time,
