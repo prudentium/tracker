@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { areaPath, linePath, nearestIndex, scale, segments, type XY } from '../lib/chart'
+import { areaPath, linePath, nearestIndex, scale, segments, stepAreaPath, stepPath, type XY } from '../lib/chart'
 
 export interface ChartSeries {
   /** Valores alinhados com `xs`; `null` é buraco, nunca zero. */
@@ -9,6 +9,8 @@ export interface ChartSeries {
   dots?: boolean
   /** Opacidade da área sob a série; ausente, sem área. */
   fill?: number
+  /** Degraus em vez de linha: o nível do dia vale até o próximo dia. */
+  step?: boolean
 }
 
 export interface ChartMarker {
@@ -179,9 +181,11 @@ export default function ScrubChart({ xs, series, markers = [], reference, yDomai
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: séries são fixas por gráfico, nunca reordenam
             <g key={i}>
-              {s.fill !== undefined && <path d={areaPath(pts, height - PAD_BOTTOM)} fill={s.color} fillOpacity={s.fill} />}
+              {s.fill !== undefined && (
+                <path d={s.step ? stepAreaPath(pts, height - PAD_BOTTOM) : areaPath(pts, height - PAD_BOTTOM)} fill={s.color} fillOpacity={s.fill} />
+              )}
               <path
-                d={linePath(pts)}
+                d={s.step ? stepPath(pts) : linePath(pts)}
                 fill="none"
                 stroke={s.color}
                 strokeWidth={2}

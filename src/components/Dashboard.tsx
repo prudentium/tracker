@@ -13,6 +13,7 @@ import {
   type PurchasePatch,
 } from '../lib/liquid'
 import { btcAverage, breakdown, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
+import { detectOwnTransfers } from '../lib/timeline'
 import type { Asset, VaultData } from '../lib/types'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
@@ -109,6 +110,10 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   // Médio aprox. de todos os BTC com custo, para a linha do gráfico: só
   // referência, sem L/P. Recalcula quando ativos ou séries mudam.
   const average = useMemo(() => btcAverage(data.assets, data.history), [data.assets, data.history])
+  // Transferências próprias entre carteiras cadastradas: o mesmo txid é
+  // envio num ativo e recebimento noutro. Sem isto, mudar de bolso leria
+  // como compra no gráfico de sats e nos Movimentos.
+  const ownTxids = useMemo(() => detectOwnTransfers(data.assets), [data.assets])
   const detail = vals.find((v) => v.asset.id === detailId)
 
   /** Entra um ativo recém-atualizado sem desfazer edição feita no meio. */
@@ -344,6 +349,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                   ? linkedPurchases(detail.asset, allLinkedTransfers(data.assets))
                   : undefined
               }
+              ownTxids={ownTxids}
             />
           )}
 

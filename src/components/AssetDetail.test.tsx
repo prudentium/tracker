@@ -44,7 +44,7 @@ const lbtc = {
   avgPriceBrl: 0,
 }
 
-const render = (v: AssetValuation, hidden = false, extra: { lbtc?: typeof lbtc } = {}) =>
+const render = (v: AssetValuation, hidden = false, extra: { lbtc?: typeof lbtc; ownTxids?: Set<string> } = {}) =>
   renderToStaticMarkup(
     <AssetDetail
       val={v}
@@ -55,6 +55,7 @@ const render = (v: AssetValuation, hidden = false, extra: { lbtc?: typeof lbtc }
       lbtc={extra.lbtc}
       onLink={() => undefined}
       onUnlink={() => {}}
+      ownTxids={extra.ownTxids}
     />,
   )
 
@@ -100,6 +101,33 @@ describe('AssetDetail', () => {
     expect(html).toContain('opacity-50')
     expect(html).not.toContain('text-gain')
     expect(html).not.toContain('text-loss')
+  })
+
+  it('transferência própria detectada lê como tal e não oferece ligação do Liquid', () => {
+    // O mesmo txid é envio noutra carteira cadastrada e recebimento aqui:
+    // mudar de bolso não é entrada, e não veio do Liquid.
+    const propria: AssetValuation = {
+      ...val,
+      asset: {
+        ...val.asset,
+        txHistory: {
+          source: 'x',
+          counts: [],
+          events: [event('a', { kind: 'receive', netSats: 10_000 })],
+        },
+      },
+    }
+    const html = render(propria, false, { lbtc, ownTxids: new Set(['a']) })
+    expect(html).toContain('Própria carteira')
+    expect(html).not.toContain('>Entrada<')
+    // Própria não leva ponto nem botão de ligação: a linha é comum, e o
+    // único aria-expanded da tela é o do Revelar da origem.
+    expect(html).not.toContain('h-2 w-2')
+    expect((html.match(/aria-expanded/g) ?? []).length).toBe(1)
+    // Sem detecção, a mesma entrada lê como entrada comum, com ponto e botão.
+    const semDeteccao = render(propria, false, { lbtc })
+    expect(semDeteccao).toContain('>Entrada<')
+    expect((semDeteccao.match(/aria-expanded/g) ?? []).length).toBe(2)
   })
 
   it('entrada com L-BTC vira botão para ligar; sem L-BTC, linha comum', () => {

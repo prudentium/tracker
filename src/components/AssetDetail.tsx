@@ -3,6 +3,7 @@ import { ChevronLeft, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
 import { HIDDEN, fmtDay, fmtQty, fmtQty2, fmtSats, fmtUsd, parseNumber, relativeTime } from '../lib/format'
 import { looksLikeLiquidTransfer, type LinkedTransfer, type PurchasePatch } from '../lib/liquid'
 import { isInflow } from '../lib/pl'
+import { isOwnTransferLeg } from '../lib/timeline'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { Asset, BtcTxEvent } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -28,6 +29,8 @@ interface Props {
   onDeletePurchase?: (index: number) => void
   /** Transferências ligadas por compra, pelos lotes FIFO. */
   purchaseLinks?: { index: number; links: LinkedTransfer[] }[]
+  /** Txids de transferências próprias detectadas entre carteiras cadastradas. */
+  ownTxids?: Set<string>
 }
 
 /** Começo e fim bastam para reconhecer; o meio só sob demanda. */
@@ -73,7 +76,7 @@ function MoveDot({ kind, pending }: { kind: BtcTxEvent['kind']; pending: boolean
  * busca rede: saldo e movimentos vêm do que a atualização já guardou
  * no cofre. No modo oculto some a história inteira, não só os algarismos.
  */
-export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink, depixBalance, onEditPurchase, onDeletePurchase, purchaseLinks }: Props) {
+export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink, depixBalance, onEditPurchase, onDeletePurchase, purchaseLinks, ownTxids }: Props) {
   const { asset } = val
   const info = KIND_INFO[asset.kind]
   const [revealed, setRevealed] = useState(false)
@@ -239,10 +242,15 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
             <>
               <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl bg-surface">
                 {shown.map((e) => {
+                  // Transferência própria detectada lê como tal, nos dois
+                  // lados — e não é do Liquid: veio da outra carteira
+                  // cadastrada, então não há o que ligar.
+                  const own = ownTxids ? isOwnTransferLeg(e, ownTxids) : false
+                  const kind = own ? 'self' : e.kind
                   // Ligação do Liquid mora aqui, na linha da entrada: só
                   // entrada confirmada, só com L-BTC cadastrado. O resto
                   // continua linha comum, sem botão nem painel.
-                  const linkable = e.confirmed && isInflow(e) && !!lbtc && !!onLink && !!onUnlink
+                  const linkable = e.confirmed && isInflow(e) && !!lbtc && !!onLink && !!onUnlink && !own
                   const linked = linkOf(e.txid)
                   const sentSats = Math.round(parseNumber(sent))
                   const feeSats = Number.isFinite(sentSats) ? sentSats - e.netSats : NaN
@@ -256,9 +264,9 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                           className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2.5 text-left"
                         >
                           <span className="flex min-w-0 items-center gap-2.5">
-                            <MoveDot kind={e.kind} pending={!e.confirmed} />
+                            <MoveDot kind={kind} pending={!e.confirmed} />
                             <span className="flex min-w-0 flex-col gap-0.5">
-                              <span className="text-[15px] font-medium">{EVENT_LABEL[e.kind]}</span>
+                              <span className="text-[15px] font-medium">{EVENT_LABEL[kind]}</span>
                               <span className="text-xs text-muted">
                                 {e.confirmed && e.time
                                   ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
@@ -275,9 +283,9 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                       ) : (
                         <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-2.5">
                           <span className="flex min-w-0 items-center gap-2.5">
-                            <MoveDot kind={e.kind} pending={!e.confirmed} />
+                            <MoveDot kind={kind} pending={!e.confirmed} />
                             <span className="flex min-w-0 flex-col gap-0.5">
-                              <span className="text-[15px] font-medium">{EVENT_LABEL[e.kind]}</span>
+                              <span className="text-[15px] font-medium">{EVENT_LABEL[kind]}</span>
                               <span className="text-xs text-muted">
                                 {e.confirmed && e.time
                                   ? new Date(e.time * 1000).toLocaleDateString('pt-BR')
