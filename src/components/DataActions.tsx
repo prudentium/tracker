@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Download, FileSpreadsheet, KeyRound, Upload } from 'lucide-react'
-import type { CryptoSession } from '../lib/crypto'
+import type { CryptoSession, EncryptedBlob } from '../lib/crypto'
 import { buildCsv, downloadFile, stamp } from '../lib/export'
 import type { VaultData } from '../lib/types'
 import { encryptVault } from '../lib/vault'
@@ -10,7 +10,7 @@ import RestoreDialog from './RestoreDialog'
 interface Props {
   data: VaultData
   session: CryptoSession
-  onReplace: (s: CryptoSession, d: VaultData) => void
+  onReplace: (s: CryptoSession, d: VaultData, blob: EncryptedBlob, password: string) => Promise<void>
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>
   onBackup: () => void
 }
@@ -83,9 +83,11 @@ export default function DataActions({ data, session, onReplace, onChangePassword
       {restoring && (
         <RestoreDialog
           onClose={() => setRestoring(false)}
-          onRestored={(s, d) => {
+          onRestored={async (s, d, blob, password) => {
+            // O restore é enfileirado com as gravações (ver App): a folha
+            // só fecha depois que ele termina de fato.
+            await onReplace(s, d, blob, password)
             setRestoring(false)
-            onReplace(s, d)
           }}
         />
       )}

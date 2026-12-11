@@ -1,12 +1,18 @@
 import { useState, type FormEvent } from 'react'
 import { isEncryptedBlob, type CryptoSession, type EncryptedBlob } from '../lib/crypto'
+import { downloadFile, stamp } from '../lib/export'
 import type { VaultData } from '../lib/types'
-import { unlockBlob, upgradeVault, writeBlob } from '../lib/vault'
+import { readRaw, unlockBlob } from '../lib/vault'
 import Modal from './Modal'
 
 interface Props {
   onClose: () => void
-  onRestored: (s: CryptoSession, d: VaultData) => void
+  /**
+   * Quem chama decide como persistir o restore: com o app desbloqueado
+   * ele entra na fila de gravação (ver App); na tela de login, sem fila,
+   * o blob é gravado direto. A folha só fecha depois que termina.
+   */
+  onRestored: (s: CryptoSession, d: VaultData, blob: EncryptedBlob, password: string) => Promise<void>
 }
 
 /** Restaura um backup cifrado. Exige a senha usada quando o backup foi gerado. */
@@ -16,6 +22,14 @@ export default function RestoreDialog({ onClose, onRestored }: Props) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // Há um cofre atual neste aparelho: oferecer a cópia antes de substituir.
+  const hasCurrent = readRaw() !== null
+
+  /** Cópia exata do blob gravado, sem recifrar: o que está no aparelho. */
+  function downloadCurrent() {
+    const raw = readRaw()
+    if (raw) downloadFile(`vigia-backup-${stamp()}.json`, raw, 'application/json')
+  }
 
   async function pick(file: File | undefined) {
     setError('')
@@ -43,10 +57,7 @@ export default function RestoreDialog({ onClose, onRestored }: Props) {
         setBusy(false)
         return
       }
-      writeBlob(blob)
-      // Backup antigo, com menos iterações, é recifrado já na restauração
-      // (upgradeVault só grava depois de confirmar que o novo abre).
-      onRestored(await upgradeVault(password, session, data), data)
+      await onRestored(session, data, blob, password)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao restaurar.')
       setBusy(false)
@@ -82,6 +93,15 @@ export default function RestoreDialog({ onClose, onRestored }: Props) {
           </p>
         )}
         <p className="text-xs text-muted">O restauro substitui tudo, incluindo correções de movimentos.</p>
+        {hasCurrent && (
+          <button
+            type="button"
+            onClick={downloadCurrent}
+            className="h-11 rounded-xl border border-border px-4 text-sm font-medium active:bg-surface-2"
+          >
+            Baixar cópia do atual
+          </button>
+        )}
         <button
           type="submit"
           disabled={!blob || !password || busy}

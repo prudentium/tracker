@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import type { CryptoSession } from './lib/crypto'
+import type { CryptoSession, EncryptedBlob } from './lib/crypto'
+import { createQueue } from './lib/queue'
 import type { VaultData } from './lib/types'
-import { changeVaultPassword, saveVault } from './lib/vault'
+import { changeVaultPassword, saveVault, upgradeVault, writeBlob } from './lib/vault'
 import Login from './components/Login'
 import Dashboard from './components/Dashboard'
 
@@ -10,7 +11,9 @@ export default function App() {
   const [session, setSession] = useState<CryptoSession | null>(null)
   const [data, setData] = useState<VaultData | null>(null)
   // Fila de gravação: garante que gravações cifradas ocorram em ordem.
-  const saving = useRef<Promise<unknown>>(Promise.resolve())
+  const saving = useRef(createQueue())
+  // O refresh em curso, para o bloqueio abortá-lo (vive no Dashboard).
+  const refreshAbort = useRef<AbortController | null>(null)
 
   const [saveFailed, setSaveFailed] = useState(false)
   const [covered, setCovered] = useState(false)
@@ -35,8 +38,8 @@ export default function App() {
       const atCall = session
       dataRef.current = next
       setData(next)
-      saving.current = saving.current
-        .then(() => saveVault(sessionRef.current ?? atCall, next))
+      saving.current
+        .enqueue(() => saveVault(sessionRef.current ?? atCall, next))
         .then(() => setSaveFailed(false))
         .catch(() => setSaveFailed(true))
     },
@@ -46,18 +49,37 @@ export default function App() {
   // Entra na mesma fila das gravações: espera o que estava pendente, recifra
   // os dados mais recentes e só então as gravações seguintes continuam.
   const changePassword = useCallback((currentPassword: string, newPassword: string) => {
-    const op = saving.current.then(async () => {
+    return saving.current.enqueue(async () => {
       const latest = dataRef.current
       if (!latest) throw new Error('Cofre bloqueado. Nada foi alterado.')
       const next = await changeVaultPassword(currentPassword, newPassword, latest)
       sessionRef.current = next
       setSession(next)
     })
-    saving.current = op.catch(() => {})
-    return op
+  }, [])
+
+  /**
+   * Restore entra na mesma fila das gravações: espera uma gravação pendente
+   * terminar e só então substitui o blob — nem a gravação pendente reescreve
+   * o cofre restaurado por cima depois, nem o restore pisa nela no meio.
+   * Backup antigo é recifrado com mais iterações já na restauração.
+   */
+  const restore = useCallback((session: CryptoSession, data: VaultData, blob: EncryptedBlob, password: string) => {
+    return saving.current.enqueue(async () => {
+      const next = await upgradeVault(password, session, data)
+      // Sem upgrade, nada foi gravado ainda: grava o blob do backup.
+      if (next === session) writeBlob(blob)
+      sessionRef.current = next
+      dataRef.current = data
+      setSession(next)
+      setData(data)
+    })
   }, [])
 
   const lock = useCallback(() => {
+    // Bloquear aborta o refresh em curso: sem isso ele continuaria
+    // buscando e gravaria por cima do cofre bloqueado ao terminar.
+    refreshAbort.current?.abort()
     sessionRef.current = null
     dataRef.current = null
     setSession(null)
@@ -106,7 +128,7 @@ export default function App() {
   }
   return (
     <>
-      <Dashboard data={data} session={session} onChange={update} onReplace={unlock} onChangePassword={changePassword} onLock={lock} />
+      <Dashboard data={data} session={session} onChange={update} onReplace={restore} onChangePassword={changePassword} onLock={lock} refreshAbort={refreshAbort} />
       {saveFailed && (
         <p role="alert" className="fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 rounded-xl bg-loss p-3 text-sm text-white">
           Não foi possível salvar. O cofre anterior continua intacto.

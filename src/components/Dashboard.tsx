@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
-import type { CryptoSession } from '../lib/crypto'
+import type { CryptoSession, EncryptedBlob } from '../lib/crypto'
 import { removeTxLabel, setTxLabel } from '../lib/labels'
 import {
   allLinkedTransfers,
@@ -33,15 +33,17 @@ interface Props {
   data: VaultData
   session: CryptoSession
   onChange: (d: VaultData) => void
-  onReplace: (s: CryptoSession, d: VaultData) => void
+  onReplace: (s: CryptoSession, d: VaultData, blob: EncryptedBlob, password: string) => Promise<void>
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>
   onLock: () => void
+  /** O refresh em curso, para o bloqueio abortá-lo (vive aqui, é do App). */
+  refreshAbort: RefObject<AbortController | null>
 }
 
-export default function Dashboard({ data, session, onChange, onReplace, onChangePassword, onLock }: Props) {
+export default function Dashboard({ data, session, onChange, onReplace, onChangePassword, onLock, refreshAbort }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [progress, setProgress] = useState<RefreshProgress | null>(null)
-  const abort = useRef<AbortController | null>(null)
+  const abort = refreshAbort
   const [errors, setErrors] = useState<string[]>([])
   const [editing, setEditing] = useState<Asset | 'new' | null>(null)
   const [tab, setTab] = useState<Tab>('carteira')
