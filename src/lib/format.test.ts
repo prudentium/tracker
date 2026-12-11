@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HIDDEN, fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtDayLong, fmtPct, fmtPctShort, fmtQty, fmtQty2, hideValue, parseNumber, signedUsdShort, toLocalDate, toLocalStamp } from './format'
+import { HIDDEN, fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtDayLong, fmtPct, fmtPctShort, fmtQty, fmtQty2, fmtRange, hideValue, parseNumber, signedUsdShort, toLocalDate, toLocalStamp } from './format'
 
 describe('parseNumber', () => {
   it('lê pt-BR e en com milhar e decimal', () => {
@@ -81,6 +81,11 @@ describe('format', () => {
 
   it('fmtDayLong por extenso, para frases de consequência', () => {
     expect(fmtDayLong('2026-11-20')).toBe('20 de novembro de 2026')
+  })
+
+  it('fmtRange: intervalo real, com ano curto quando cruza o ano', () => {
+    expect(fmtRange('2026-11-12', '2026-12-11')).toBe('de 12 nov a 11 dez')
+    expect(fmtRange('2025-12-12', '2026-01-11')).toBe('de 12 dez 25 a 11 jan 26')
   })
 
   it('toLocalStamp com data e hora locais, para nome de arquivo', () => {

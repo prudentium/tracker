@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { paddedDomain } from '../lib/chart'
-import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPctShort, fmtQty, fmtSats, fmtUsdWhole } from '../lib/format'
+import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPctShort, fmtQty, fmtRange, fmtSats, fmtUsdWhole } from '../lib/format'
 import type { BtcAverage } from '../lib/portfolio'
 import { btcPriceWindow, btcSatsSeries, priceChange, satsChange, type BtcPricePoint, type SatsPoint } from '../lib/timeline'
 import type { Asset, PriceHistory, Prices } from '../lib/types'
@@ -28,8 +28,6 @@ type Range = keyof typeof RANGES
 const SATS_RANGES = { ...RANGES, all: 'all' } as const
 type SatsRange = keyof typeof SATS_RANGES
 type ChartView = 'preco' | 'sats'
-const RANGE_LABEL: Record<Range, string> = { '1s': '1S', '1m': '1M', '3m': '3M', '1a': '1A' }
-const SATS_RANGE_LABEL: Record<SatsRange, string> = { ...RANGE_LABEL, all: 'Tudo' }
 const RANGE_TICK: Record<Range, (t: number) => string> = {
   '1s': fmtAxisWeekday,
   '1m': fmtAxisDay,
@@ -65,9 +63,10 @@ function satsDeltaText(delta: number): string {
   return delta > 0 ? `+${fmtQty(delta, 0)}` : delta < 0 ? `-${fmtQty(-delta, 0)}` : ''
 }
 
-/** "+12.000 em Tudo" ou só "em Tudo" quando nada mudou no período. */
-function satsChangeLabel(delta: number, label: string): string {
-  return delta === 0 ? `em ${label}` : `${satsDeltaText(delta)} em ${label}`
+/** "+12.000 de 4 dez a 9 dez" ou só o intervalo quando nada mudou no período. */
+function satsChangeLabel(delta: number, change: { from: string; to: string }): string {
+  const interval = fmtRange(change.from, change.to)
+  return delta === 0 ? interval : `${satsDeltaText(delta)} ${interval}`
 }
 
 /**
@@ -197,7 +196,7 @@ export default function Chart({ history, prices, assets, average, hidden, initia
       if (priceChangeValue) {
         return {
           total: fmtUsdWhole(priceChangeValue.last),
-          mid: `${fmtPctShort(priceChangeValue.pct)} em ${RANGE_LABEL[priceRange]}`,
+          mid: `${fmtPctShort(priceChangeValue.pct)} ${fmtRange(priceChangeValue.from, priceChangeValue.to)}`,
           midClass: priceChangeValue.pct >= 0 ? 'text-gain' : 'text-loss',
           date: '',
         }
@@ -221,7 +220,7 @@ export default function Chart({ history, prices, assets, average, hidden, initia
     if (satsChangeValue) {
       return {
         total: fmtSats(sats.totalNow),
-        mid: satsRedundant ? '' : satsChangeLabel(satsChangeValue.delta, SATS_RANGE_LABEL[satsRange]),
+        mid: satsRedundant ? '' : satsChangeLabel(satsChangeValue.delta, satsChangeValue),
         midClass: '',
         date: '',
       }
@@ -307,7 +306,7 @@ export default function Chart({ history, prices, assets, average, hidden, initia
                 ? priceChosen
                   ? `${fullDay(priceChosen.date)}: ${priceChosen.price !== null ? fmtUsdWhole(priceChosen.price) : 'sem preço'}${moveText(priceChosen) ? `, ${moveText(priceChosen)}` : ''}`
                   : priceChangeValue
-                    ? `${fmtUsdWhole(priceChangeValue.last)}, ${fmtPctShort(priceChangeValue.pct)} em ${RANGE_LABEL[priceRange]}`
+                    ? `${fmtUsdWhole(priceChangeValue.last)}, ${fmtPctShort(priceChangeValue.pct)} ${fmtRange(priceChangeValue.from, priceChangeValue.to)}`
                     : 'Nenhum dia escolhido'
                 : satsChosen
                   ? satsChosen.total !== null
@@ -316,7 +315,7 @@ export default function Chart({ history, prices, assets, average, hidden, initia
                   : satsChangeValue
                     ? satsRedundant
                       ? `${fmtSats(sats.totalNow)}`
-                      : `${fmtSats(sats.totalNow)}, ${satsChangeLabel(satsChangeValue.delta, SATS_RANGE_LABEL[satsRange])}`
+                      : `${fmtSats(sats.totalNow)}, ${satsChangeLabel(satsChangeValue.delta, satsChangeValue)}`
                     : 'Nenhum dia escolhido'
             }
           />

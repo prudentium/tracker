@@ -123,6 +123,40 @@ describe('pl: custo médio', () => {
     expect(b?.receives[0].corrected).toBe(true)
     expect(b?.receives[0].linked).toBe(false)
   })
+
+  it('transferência própria carrega o custo da origem, não o mercado do dia', () => {
+    // Origem: 1 BTC a 300 mil; sai metade em 01/03. Destino: recebe a
+    // metade no mesmo txid, num dia em que o mercado está a 400 mil.
+    const own = new Set([txid(3)])
+    const origem = asset([
+      ev(1, 'receive', 100_000_000, '2026-01-10'),
+      ev(3, 'send', -50_000_000, '2026-03-01'),
+    ])
+    const destino = asset([ev(3, 'receive', 50_000_000, '2026-03-01', { marketUsd: 400_000 })])
+    // A origem registra o médio da pilha na hora do envio.
+    const baseOrigem = btcCostBasis(origem, series, [], { ownTxids: own })
+    expect(baseOrigem?.ownSendCost.get(txid(3))).toBe(300_000)
+    // Sem o custo carregado, o destino toma o mercado do dia.
+    expect(btcCostBasis(destino, series, [], { ownTxids: own })?.costUsd).toBe(200_000)
+    // Com ele, a metade chega a 300 mil — e não é estimativa.
+    const carregado = btcCostBasis(destino, series, [], { ownTxids: own, originCost: baseOrigem?.ownSendCost })
+    expect(carregado?.costUsd).toBe(150_000)
+    expect(carregado?.estimated).toBe(false)
+    expect(carregado?.receives[0].carried).toBe(true)
+    expect(carregado?.receives[0].priceUsd).toBe(300_000)
+    // Correção manual continua vencendo o custo carregado.
+    const corrigido = btcCostBasis(
+      asset([ev(3, 'receive', 50_000_000, '2026-03-01', { marketUsd: 400_000 })], {
+        txPrices: [{ txid: txid(3), usd: 350_000 }],
+      }),
+      series,
+      [],
+      { ownTxids: own, originCost: baseOrigem?.ownSendCost },
+    )
+    expect(corrigido?.costUsd).toBe(175_000)
+    expect(corrigido?.receives[0].carried).toBe(false)
+    expect(corrigido?.receives[0].corrected).toBe(true)
+  })
 })
 
 describe('pl: na carteira', () => {

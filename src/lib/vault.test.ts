@@ -256,6 +256,39 @@ describe('normalize', () => {
     const old = normalize(vault())
     expect(old.snapshots[0].brl).toBe(500)
   })
+
+  it('composição do snapshot: antiga sem ela abre; torta é descartada uma a uma', () => {
+    const d = normalize(
+      vault({
+        snapshots: [
+          { date: '2026-12-08', usd: 90, sats: 100_000, btcSats: 100_000 },
+          {
+            date: '2026-12-09',
+            usd: 90,
+            sats: 100_000,
+            btcSats: 100_000,
+            byAsset: [
+              { id: 'a', btcSats: 60_000 },
+              { id: 'b', btcSats: 40_000 },
+              { id: 'a', btcSats: 1 },
+              { id: '', btcSats: 1 },
+              { id: 'c', btcSats: -1 },
+              { btcSats: 1 },
+            ],
+          },
+        ],
+      }),
+    )
+    expect('byAsset' in d.snapshots[0]).toBe(false)
+    expect(d.snapshots[1].byAsset).toEqual([
+      { id: 'a', btcSats: 60_000 },
+      { id: 'b', btcSats: 40_000 },
+    ])
+    const allBad = normalize(
+      vault({ snapshots: [{ date: '2026-12-09', usd: 90, sats: 100_000, btcSats: 100_000, byAsset: [{ id: '', btcSats: 1 }] }] }),
+    )
+    expect('byAsset' in allBad.snapshots[0]).toBe(false)
+  })
 })
 
 describe('purge dos campos mortos (PR 1)', () => {

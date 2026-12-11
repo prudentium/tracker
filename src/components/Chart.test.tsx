@@ -55,7 +55,10 @@ describe('gráfico e acúmulo na tela', () => {
     const html = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} />)
     expect(html).toContain('Bitcoin')
     expect(html).toContain('role="slider"')
-    expect(html).toContain('em 1M')
+    // A série começa em 20/11 e a janela em 09/11: a variação cobre o
+    // intervalo real, não o período escolhido.
+    expect(html).toContain('de 20 nov a 9 dez')
+    expect(html).not.toContain('em 1M')
     // Sem a legenda antiga: os marcadores ficam, o texto explicando sai.
     expect(html).not.toContain('Ponto claro')
     // Sem a alternância antiga nem o título repetido.
@@ -215,7 +218,7 @@ describe('gráfico e acúmulo na tela', () => {
     expect(html).toContain('>Sats</button>')
     expect(html).not.toContain('>Tudo</button>')
     // Vista de preço por padrão: variação do período e marcadores.
-    expect(html).toContain('em 1M')
+    expect(html).toContain('de 20 nov a 9 dez')
     // Menu aberto no preço: quatro períodos, sem "Tudo".
     const menuPreco = renderToStaticMarkup(<Chart history={history} assets={[wallet]} hidden={false} periodOpen />)
     for (const label of ['1S', '1M', '3M', '1A']) expect(menuPreco).toContain(`>${label}<`)
@@ -310,7 +313,7 @@ describe('gráfico e acúmulo na tela', () => {
     const html = renderToStaticMarkup(
       <Chart history={history} assets={[lbtc]} initialView="sats" hidden={false} />,
     )
-    expect(readingLines(html)).toEqual(['20.000 sats', '+10.000 em Tudo', '\u00A0'])
+    expect(readingLines(html)).toEqual(['20.000 sats', '+10.000 de 4 dez a 9 dez', '\u00A0'])
   })
 
   it('leitura em três linhas fixas: dia com evento, dia sem evento e sem escolha têm a mesma altura', () => {
@@ -353,7 +356,7 @@ describe('gráfico e acúmulo na tela', () => {
       renderToStaticMarkup(
         <Chart history={history} assets={[wallet]} initialSelected={initialSelected} hidden={false} />,
       )
-    expect(readingLines(renderPreco())).toEqual(['US$\u00A0108.000', '+8% em 1M', '\u00A0'])
+    expect(readingLines(renderPreco())).toEqual(['US$\u00A0108.000', '+8% de 20 nov a 9 dez', '\u00A0'])
     expect(readingLines(renderPreco(18))).toEqual(['US$\u00A0110.000', '+10.000 sats · -2.000 sats', '8 de dez. de 2026'])
     // Dia sem preço (buraco na série): total vira o aviso, meio vazio, data na linha 3.
     expect(readingLines(renderPreco(2))).toEqual(['Sem preço neste dia', '\u00A0', '22 de nov. de 2026'])

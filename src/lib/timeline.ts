@@ -123,13 +123,13 @@ export function btcPriceWindow(
   return points.slice(first)
 }
 
-/** Variação do primeiro preço da janela ao último; sem dois preços, nada. */
-export function priceChange(points: BtcPricePoint[]): { last: number; pct: number } | undefined {
+/** Variação do primeiro preço da janela ao último, com o intervalo real que ela cobre; sem dois preços, nada. */
+export function priceChange(points: BtcPricePoint[]): { last: number; pct: number; from: string; to: string } | undefined {
   const present = points.filter((p): p is BtcPricePoint & { price: number } => p.price !== null)
   if (present.length < 2) return undefined
   const first = present[0].price
   const last = present[present.length - 1].price
-  return { last, pct: last / first - 1 }
+  return { last, pct: last / first - 1, from: present[0].date, to: present[present.length - 1].date }
 }
 
 /**
@@ -340,7 +340,7 @@ export function onchainCoverage(assets: Asset[], now = new Date()): { partial: b
 }
 
 /** Saldo confirmado on-chain de um ativo, em sats: por endereço quando guardado, senão quantidade menos o pendente. */
-function confirmedSats(a: Asset): number {
+export function confirmedSats(a: Asset): number {
   const counts = a.txHistory?.counts ?? []
   if (counts.length > 0 && counts.every((c) => c.chainSats !== undefined)) {
     return counts.reduce((s, c) => s + (c.chainSats ?? 0), 0)
@@ -562,9 +562,14 @@ export function btcSatsSeries(assets: Asset[], days: number | 'all', now = new D
   return { points, totalNow, partial, unlinkedLiquid }
 }
 
-/** Variação do primeiro total da janela ao último; sem dois totais, nada. */
-export function satsChange(points: SatsPoint[]): { last: number; delta: number } | undefined {
+/** Variação do primeiro total da janela ao último, com o intervalo real que ela cobre; sem dois totais, nada. */
+export function satsChange(points: SatsPoint[]): { last: number; delta: number; from: string; to: string } | undefined {
   const present = points.filter((p): p is SatsPoint & { total: number } => p.total !== null)
   if (present.length < 2) return undefined
-  return { last: present[present.length - 1].total, delta: present[present.length - 1].total - present[0].total }
+  return {
+    last: present[present.length - 1].total,
+    delta: present[present.length - 1].total - present[0].total,
+    from: present[0].date,
+    to: present[present.length - 1].date,
+  }
 }

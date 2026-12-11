@@ -218,6 +218,35 @@ describe('portfolio: médio aprox. de todos os BTC', () => {
     expect(btcAverage([asset({ id: '2', quantity: 0.1 })], h)).toBeUndefined()
     expect(btcAverage([], h)).toBeUndefined()
   })
+
+  it('transferência própria carrega o custo da origem: a linha não mexe', () => {
+    // Carteira A: 1 BTC a 80 mil, envia metade para a carteira B no mesmo
+    // txid, num dia em que o mercado está a 300 mil. Sem carregar, a linha
+    // subiria para 190 mil; carregando, fica nos 80 mil de antes.
+    const send = {
+      txid: txid(9),
+      kind: 'send' as const,
+      netSats: -50_000_000,
+      inSats: 0,
+      outSats: 50_000_000,
+      feeSats: 0,
+      confirmed: true,
+      time: noon('2026-02-01'),
+      refs: ['0/0'],
+    }
+    const a = asset({
+      id: '1',
+      quantity: 0.5,
+      txHistory: { source: 'x', counts: [], events: [ev(1, 100_000_000, 80_000, '2026-01-10'), send] },
+    })
+    const b = asset({
+      id: '2',
+      quantity: 0.5,
+      txHistory: { source: 'y', counts: [], events: [ev(9, 50_000_000, 300_000, '2026-02-01')] },
+    })
+    expect(btcAverage([a], history)?.priceUsd).toBe(80_000)
+    expect(btcAverage([a, b], history)).toEqual({ priceUsd: 80_000, unknownSats: 0, knownSats: 100_000_000 })
+  })
 })
 
 describe('portfolio: registro do dia', () => {
@@ -257,6 +286,38 @@ describe('portfolio: registro do dia', () => {
     expect(recordTodaySnapshot(staleAuto, now).snapshots[0].usd).toBe(1)
     const failed = { ...base, assets: [{ ...base.assets[0], error: 'falhou' }, base.assets[1]] }
     expect(recordTodaySnapshot(failed, now).snapshots[0].usd).toBe(1)
+  })
+
+  it('registro do dia guarda a composição por ativo, com on-chain confirmado', () => {
+    const now = new Date(2026, 11, 9, 18, 0, 0)
+    const today = new Date(2026, 11, 9, 9, 0, 0).toISOString()
+    // Saldo divergente: quantidade 0,6 BTC, mas o confirmado é 0,5 BTC —
+    // o registro ancora no confirmado, não na quantidade.
+    const base = vault({
+      assets: [
+        asset({
+          id: '1',
+          source: 'bc1qexemplo',
+          quantity: 0.6,
+          updatedAt: today,
+          txHistory: {
+            source: 'x',
+            counts: [{ ref: '0/0', chain: 1, mempool: 0, chainSats: 50_000_000, complete: true }],
+            events: [],
+          },
+        }),
+        asset({ id: '2', kind: 'lbtc', quantity: 0.1 }),
+      ],
+      prices: { ...prices, updatedAt: today },
+      snapshots: [],
+    })
+    const fresh = recordTodaySnapshot(base, now)
+    expect(fresh.snapshots).toHaveLength(1)
+    expect(fresh.snapshots[0].btcSats).toBe(60_000_000)
+    expect(fresh.snapshots[0].byAsset).toEqual([
+      { id: '1', btcSats: 50_000_000 },
+      { id: '2', btcSats: 10_000_000 },
+    ])
   })
 })
 
