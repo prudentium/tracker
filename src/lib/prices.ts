@@ -198,7 +198,7 @@ export async function fetchHistory(
     }
   }
   return {
-    history: { fetchedAt, btcFetchedAt, btcBrl: previous?.btcBrl ?? [], btcUsd, usdcBrl },
+    history: { fetchedAt, btcFetchedAt, btcUsd, usdcBrl },
     btcPoints,
     btcError,
     fxError,

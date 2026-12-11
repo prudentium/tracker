@@ -25,7 +25,6 @@ const val: AssetValuation = {
     label: 'Frio',
     source: 'zpubInventadoParaTesteSemValorReal123456',
     quantity: 0.01,
-    avgPriceBrl: 0,
     updatedAt: new Date().toISOString(),
     addressCount: 9,
     txHistory: { source: 'zpubInventadoParaTesteSemValorReal123456', counts: [], events: [event('a')] },
@@ -41,7 +40,6 @@ const lbtc = {
   kind: 'lbtc' as const,
   label: 'L-BTC',
   quantity: 0.002,
-  avgPriceBrl: 0,
 }
 
 const render = (
@@ -126,7 +124,6 @@ describe('AssetDetail', () => {
       kind: 'btc-onchain',
       label: 'Outra',
       quantity: 0,
-      avgPriceBrl: 0,
       txHistory: {
         source: 'x',
         counts: [],
@@ -272,7 +269,6 @@ describe('AssetDetail', () => {
       kind: 'btc-onchain',
       label: 'Outra',
       quantity: 0,
-      avgPriceBrl: 0,
       txHistory: {
         source: 'x',
         counts: [],
@@ -309,7 +305,7 @@ describe('AssetDetail', () => {
   it('manual sem L/P nem histórico: só valor e quantidade', () => {
     const manual: AssetValuation = {
       ...val,
-      asset: { id: 'm', kind: 'lightning', label: 'Bolso', quantity: 0.001, avgPriceBrl: 0 },
+      asset: { id: 'm', kind: 'lightning', label: 'Bolso', quantity: 0.001 },
     }
     const html = render(manual)
     expect(html).toContain('Bolso')
@@ -327,11 +323,10 @@ describe('AssetDetail', () => {
         kind: 'lbtc',
         label: 'L-BTC',
         quantity: 0.01,
-        avgPriceBrl: 0,
         avgPriceUsd: 90_000,
         purchases: [
-          { date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000, real: false },
-          { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true },
+          { date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000 },
+          { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000 },
         ],
       },
     }
@@ -353,7 +348,7 @@ describe('AssetDetail', () => {
     expect(render(lbtc, true)).not.toContain('compras')
     const uma: AssetValuation = {
       ...lbtc,
-      asset: { ...lbtc.asset, purchases: [{ date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000, real: false }] },
+      asset: { ...lbtc.asset, purchases: [{ date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000 }] },
     }
     expect(render(uma)).toContain('1 compra · última em 09/12/2026: 50.000 sats')
     expect(render(uma)).not.toContain('mercado na entrada')
@@ -367,9 +362,8 @@ describe('AssetDetail', () => {
         kind: 'lbtc',
         label: 'L-BTC',
         quantity: 0.01,
-        avgPriceBrl: 0,
         avgPriceUsd: 90_000,
-        purchases: [{ sats: 50_000, usdPerBtc: 90_000, real: false }],
+        purchases: [{ sats: 50_000, usdPerBtc: 90_000 }],
       },
     }
     const html = render(semData)
@@ -397,7 +391,6 @@ describe('AssetDetail', () => {
         kind: 'lbtc',
         label: 'L-BTC',
         quantity: 0.01,
-        avgPriceBrl: 0,
         avgPriceUsd: 90_000,
         purchases: [{ date: '2026-12-10', sats: 50_000, depix: 350 }],
       },
@@ -413,7 +406,7 @@ describe('AssetDetail', () => {
     expect(padrao).toContain('Atualizado agora')
     expect(padrao).not.toContain('BTC on-chain ·')
     expect(render(val)).toContain('BTC on-chain · atualizado')
-    const manual = render({ ...val, asset: { id: 'm', kind: 'lightning', label: 'Lightning', quantity: 0.001, avgPriceBrl: 0 } })
+    const manual = render({ ...val, asset: { id: 'm', kind: 'lightning', label: 'Lightning', quantity: 0.001 } })
     expect(manual).toContain('>Manual<')
   })
 

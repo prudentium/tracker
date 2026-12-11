@@ -6,10 +6,10 @@ import type { VaultData } from './types'
 const data: VaultData = {
   version: 1,
   assets: [
-    { id: '1', kind: 'btc-onchain', label: 'Frio', quantity: 0.5, avgPriceBrl: 0, avgPriceUsd: 80_000 },
-    { id: '2', kind: 'lbtc', label: 'L-BTC', quantity: 0.1, avgPriceBrl: 0 },
-    { id: '3', kind: 'usdc-base', label: 'USDC', quantity: 1000, avgPriceBrl: 0 },
-    { id: '4', kind: 'depix', label: 'DePix', quantity: 500, avgPriceBrl: 0 },
+    { id: '1', kind: 'btc-onchain', label: 'Frio', quantity: 0.5, avgPriceUsd: 80_000 },
+    { id: '2', kind: 'lbtc', label: 'L-BTC', quantity: 0.1 },
+    { id: '3', kind: 'usdc-base', label: 'USDC', quantity: 1000 },
+    { id: '4', kind: 'depix', label: 'DePix', quantity: 500 },
   ],
   snapshots: [{ date: '2026-12-09', brl: 1000, usd: 200, sats: 200_000, btcSats: 100_000 }],
   settings: { hideBalances: false },

@@ -224,9 +224,8 @@ function validTxPrices(x: unknown): Asset['txPrices'] {
 /**
  * Compras de L-BTC são registro do usuário: entrada torta é descartada uma
  * a uma, nunca tranca o cofre nem apaga as compras boas. Desde a remoção
- * do L/P, a compra nova não guarda preço: `usdPerBtc` e `real` só existem
- * em compras antigas, e só valem juntos e coerentes — `real` só com DePix
- * pago. A data é opcional: compra sem data conhecida fica sem data, e
+ * do L/P, a compra nova não guarda preço: `usdPerBtc` só existe
+ * em compras antigas. A data é opcional: compra sem data conhecida fica sem data, e
  * data torta derruba só o registro.
  */
 function validPurchases(x: unknown): Asset['purchases'] {
@@ -239,8 +238,6 @@ function validPurchases(x: unknown): Asset['purchases'] {
     if (p.depix !== undefined && depix === undefined) continue
     const price = p.usdPerBtc === undefined ? undefined : num(p.usdPerBtc, 1e12) && (p.usdPerBtc as number) > 0 ? (p.usdPerBtc as number) : undefined
     if (p.usdPerBtc !== undefined && price === undefined) continue
-    const real = price === undefined ? undefined : typeof p.real === 'boolean' && p.real === (depix !== undefined) ? p.real : undefined
-    if (price !== undefined && real === undefined) continue
     // O que restou do lote: inteiro de 0 até o que entrou. Torto, o campo
     // cai e o lote volta inteiro — o registro da compra não cai junto.
     const remaining =
@@ -249,7 +246,7 @@ function validPurchases(x: unknown): Asset['purchases'] {
         : Number.isInteger(p.remainingSats) && num(p.remainingSats, 2.1e15) && (p.remainingSats as number) >= 0 && (p.remainingSats as number) <= p.sats
           ? (p.remainingSats as number)
           : undefined
-    out.push({ ...(isDay(p.date) ? { date: p.date as string } : {}), sats: p.sats, ...(depix !== undefined ? { depix } : {}), ...(price !== undefined ? { usdPerBtc: price, real } : {}), ...(remaining !== undefined ? { remainingSats: remaining } : {}) })
+    out.push({ ...(isDay(p.date) ? { date: p.date as string } : {}), sats: p.sats, ...(depix !== undefined ? { depix } : {}), ...(price !== undefined ? { usdPerBtc: price } : {}), ...(remaining !== undefined ? { remainingSats: remaining } : {}) })
   }
   return out.length ? out : undefined
 }
@@ -306,11 +303,10 @@ function validLiquidLinks(x: unknown): Asset['liquidLinks'] {
 function validAsset(x: unknown): Asset {
   if (!isRecord(x)) return invalid()
   if (!str(x.id, 200) || !x.id || !KINDS.includes(x.kind as string) || !str(x.label, 500)) return invalid()
-  if (!num(x.quantity, 1e15) || !num(x.avgPriceBrl, 1e12)) return invalid()
+  if (!num(x.quantity, 1e15)) return invalid()
   if (x.avgPriceUsd !== undefined && (!num(x.avgPriceUsd, 1e12) || x.avgPriceUsd <= 0)) return invalid()
   if (x.source !== undefined && !str(x.source, 2000)) return invalid()
   if (x.scriptType !== undefined && !SCRIPTS.includes(x.scriptType as string)) return invalid()
-  if (x.inEquivalent !== undefined && typeof x.inEquivalent !== 'boolean') return invalid()
   if (x.error !== undefined && !str(x.error, 2000)) return invalid()
   if (x.addressCount !== undefined && (!Number.isInteger(x.addressCount) || !num(x.addressCount, 1e6))) return invalid()
   return {
@@ -320,11 +316,7 @@ function validAsset(x: unknown): Asset {
     source: x.source as string | undefined,
     scriptType: x.scriptType as Asset['scriptType'],
     quantity: x.quantity,
-    avgPriceBrl: x.avgPriceBrl,
     avgPriceUsd: x.avgPriceUsd as number | undefined,
-    // Aditivo: backup antigo não tem, e data torta é descartada, não tranca.
-    costDate: x.kind === 'depix' && isDay(x.costDate) ? x.costDate : undefined,
-    inEquivalent: x.inEquivalent as boolean | undefined,
     updatedAt: timestamp(x.updatedAt),
     error: x.error as string | undefined,
     addressCount: x.addressCount as number | undefined,
@@ -377,13 +369,12 @@ function validHistory(x: unknown): PriceHistory | undefined {
   }
   // As séries acumulam anos no cache. Cofre de antes da moeda única não tem
   // btcUsd: abre com ela vazia e a próxima atualização busca.
-  const btcBrl = series(x.btcBrl ?? [], 5000)
   // Um ponto por dia desde 2010, com folga de décadas sem cortar o passado.
   const btcUsd = series(x.btcUsd ?? [], 10_000)
   const usdcBrl = series(x.usdcBrl, 5000)
   const fetchedAt = timestamp(x.fetchedAt)
-  return btcBrl && btcUsd && usdcBrl && fetchedAt
-    ? { fetchedAt, btcFetchedAt: timestamp(x.btcFetchedAt), btcBrl, btcUsd, usdcBrl }
+  return btcUsd && usdcBrl && fetchedAt
+    ? { fetchedAt, btcFetchedAt: timestamp(x.btcFetchedAt), btcUsd, usdcBrl }
     : undefined
 }
 

@@ -8,7 +8,6 @@ import ScrubChart from './ScrubChart'
 // Valores inventados, como nos outros testes de tela.
 const history: PriceHistory = {
   fetchedAt: '2026-12-09T12:00:00.000Z',
-  btcBrl: [],
   btcUsd: [
     ['2026-11-20', 100_000],
     ['2026-11-21', 102_000],
@@ -18,7 +17,7 @@ const history: PriceHistory = {
   usdcBrl: [],
 }
 const wallet: Asset = {
-  id: '1', kind: 'btc-onchain', label: 'BTC', quantity: 0, avgPriceBrl: 0,
+  id: '1', kind: 'btc-onchain', label: 'BTC', quantity: 0,
   txHistory: {
     source: 'x', counts: [],
     events: [
@@ -81,7 +80,7 @@ describe('gráfico e acúmulo na tela', () => {
     // e ele não ler como um "C" solto. O alvo do mesmo dia (teste acima)
     // continua com anel r 7 e traço 2,5 em volta do ponto.
     const soSaida: Asset = {
-      id: '2', kind: 'btc-onchain', label: 'BTC', quantity: 0, avgPriceBrl: 0,
+      id: '2', kind: 'btc-onchain', label: 'BTC', quantity: 0,
       txHistory: {
         source: 'x', counts: [],
         events: [
@@ -136,15 +135,15 @@ describe('gráfico e acúmulo na tela', () => {
 
   it('compra manual com data marca o dia com o mesmo ponto; sem data não marca', () => {
     const lbtc: Asset = {
-      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.02, avgPriceBrl: 0,
-      purchases: [{ date: '2026-12-08', sats: 12_000, usdPerBtc: 100_000, real: false }],
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.02,
+      purchases: [{ date: '2026-12-08', sats: 12_000, usdPerBtc: 100_000 }],
     }
     const comData = renderToStaticMarkup(<Chart history={history} assets={[lbtc]} hidden={false} />)
     expect(comData).toContain('fill="var(--color-foreground)"')
     expect(comData).not.toContain('Ponto claro')
     const semData: Asset = {
       ...lbtc,
-      purchases: [{ sats: 12_000, usdPerBtc: 100_000, real: false }],
+      purchases: [{ sats: 12_000, usdPerBtc: 100_000 }],
     }
     const sem = renderToStaticMarkup(<Chart history={history} assets={[semData]} hidden={false} />)
     expect(sem).not.toContain('fill="var(--color-foreground)"')
@@ -226,7 +225,7 @@ describe('gráfico e acúmulo na tela', () => {
   it('vista de sats: degraus e total agora, sem marcadores nem médio — variação igual ao total some', () => {
     // Cobertura completa: contagem e saldo batem com o evento.
     const satsWallet: Asset = {
-      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.0001, avgPriceBrl: 0,
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.0001,
       txHistory: {
         source: 'x',
         counts: [{ ref: '0/0', chain: 1, mempool: 0, chainSats: 10_000, complete: true }],
@@ -239,7 +238,7 @@ describe('gráfico e acúmulo na tela', () => {
       },
     }
     const lbtc: Asset = {
-      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00012, avgPriceBrl: 0,
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00012,
       purchases: [{ date: '2026-12-05', sats: 12_000 }],
     }
     const html = renderToStaticMarkup(
@@ -280,7 +279,7 @@ describe('gráfico e acúmulo na tela', () => {
       refs: ['0/0'],
     })
     const curto: Asset = {
-      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00059361, avgPriceBrl: 0,
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00059361,
       txHistory: {
         source: 'x',
         counts: [{ ref: '0/0', chain: 4, mempool: 0, chainSats: 59_361, complete: true }],
@@ -305,7 +304,7 @@ describe('gráfico e acúmulo na tela', () => {
     // (10.000, saldo que já existia) faz a variação (+10.000) diferir do
     // total, então a linha aparece.
     const lbtc: Asset = {
-      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.0002, avgPriceBrl: 0,
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.0002,
       purchases: [{ date: '2026-12-05', sats: 10_000 }],
     }
     const html = renderToStaticMarkup(
@@ -330,7 +329,7 @@ describe('gráfico e acúmulo na tela', () => {
       refs: ['0/0'],
     })
     const curto: Asset = {
-      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00059361, avgPriceBrl: 0,
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00059361,
       txHistory: {
         source: 'x',
         counts: [{ ref: '0/0', chain: 4, mempool: 0, chainSats: 59_361, complete: true }],
@@ -366,7 +365,7 @@ describe('gráfico e acúmulo na tela', () => {
     // vive na linha do meio, sozinho. Pontos de 04/12 (índice 0) a 09/12;
     // 05/12 é o índice 1.
     const satsWallet: Asset = {
-      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.0001, avgPriceBrl: 0,
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.0001,
       txHistory: {
         source: 'x',
         counts: [{ ref: '0/0', chain: 1, mempool: 0, chainSats: 10_000, complete: true }],
@@ -379,7 +378,7 @@ describe('gráfico e acúmulo na tela', () => {
       },
     }
     const lbtc: Asset = {
-      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00012, avgPriceBrl: 0,
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00012,
       purchases: [{ date: '2026-12-05', sats: 12_000 }],
     }
     const html = renderToStaticMarkup(
@@ -428,7 +427,7 @@ describe('gráfico e acúmulo na tela', () => {
   it('vista de sats: avisos de Liquid por marcar e de cobertura parcial', () => {
     // Entrada parecida com o L-BTC, sem marcação: o total pode contar 2×.
     const lbtc: Asset = {
-      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.0001, avgPriceBrl: 0,
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.0001,
       purchases: [{ date: '2026-12-05', sats: 10_000 }],
     }
     const naoLigado = renderToStaticMarkup(
@@ -448,7 +447,7 @@ describe('gráfico e acúmulo na tela', () => {
 
   it('modo oculto some com o seletor e a pílula junto com o gráfico', () => {
     const lbtc: Asset = {
-      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00012, avgPriceBrl: 0,
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00012,
       purchases: [{ date: '2026-12-05', sats: 12_000 }],
     }
     const html = renderToStaticMarkup(

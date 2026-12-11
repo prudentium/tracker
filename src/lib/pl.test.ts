@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { btcCostBasis, btcPriceOn, marketPriceAt, matchMarketPrices, migrateTxPrices, priceOn } from './pl'
+import { btcCostBasis, btcPriceOn, marketPriceAt, matchMarketPrices, priceOn } from './pl'
 import { btcAverage, valueAsset } from './portfolio'
 import type { Asset, BtcTxEvent, Prices } from './types'
 import { normalize } from './vault'
@@ -26,7 +26,6 @@ const asset = (events: BtcTxEvent[], extra: Partial<Asset> = {}): Asset => ({
   label: 'teste',
   source: 'x',
   quantity: 0,
-  avgPriceBrl: 0,
   txHistory: { source: 'x', counts: [], events },
   ...extra,
 })
@@ -128,7 +127,7 @@ describe('pl: custo médio', () => {
 
 describe('pl: na carteira', () => {
   const prices: Prices = { btc: { brl: 2_500_000, usd: 500_000 }, usdc: { brl: 5, usd: 1 }, updatedAt: '2026-12-09T12:00:00.000Z' }
-  const history = { fetchedAt: prices.updatedAt, btcBrl: [] as [string, number][], btcUsd: series, usdcBrl: [] as [string, number][] }
+  const history = { fetchedAt: prices.updatedAt, btcUsd: series, usdcBrl: [] as [string, number][] }
   const a = asset([ev(1, 'receive', 10_000_000, '2024-01-10'), ev(2, 'receive', 10_000_000, '2026-01-10')], { quantity: 0.2 })
 
   it('linha do médio: só os sats com preço pesam; sem preço fica fora e é dito', () => {
@@ -162,18 +161,18 @@ describe('pl: na carteira', () => {
     expect(data.assets[0].txPrices).toEqual([{ txid: txid(2), brl: 280_000 }])
   })
 
-  it('legado em real: correção com câmbio converte e sem câmbio não inventa', () => {
-    // Preço médio antigo em real não vira custo: o valor é quantidade vezes preço de hoje.
-    expect(valueAsset({ ...a, avgPriceBrl: 250_000 }, prices).valueUsd).toBe(100_000)
+  it('legado em real: correção com câmbio converte na hora e sem câmbio não inventa', () => {
     const fx: [string, number][] = [['2026-01-10', 5]]
     const old = asset([ev(2, 'receive', 10_000_000, '2026-01-10')], {
       txPrices: [{ txid: txid(2), brl: 1_400_000 }],
     })
+    // Sem migrateTxPrices, a conversão é on-the-fly no btcCostBasis:
+    // 1.400.000 ÷ 5 = 280 mil por BTC, 0,1 BTC = 28 mil.
     expect(btcCostBasis(old, series, fx)?.costUsd).toBe(28_000)
     expect(btcCostBasis(old, series, [])?.unpricedSats).toBe(10_000_000)
-    // Migração grava o dólar ao lado, nunca apaga o real.
-    expect(migrateTxPrices(old, fx).txPrices).toEqual([{ txid: txid(2), brl: 1_400_000, usd: 280_000 }])
-    expect(migrateTxPrices(old, []).txPrices).toEqual(old.txPrices)
+    // Abrir não grava o dólar ao lado: a correção continua só em real.
+    const data = normalize({ version: 1, assets: [old], snapshots: [], settings: { hideBalances: false } })
+    expect(data.assets[0].txPrices).toEqual([{ txid: txid(2), brl: 1_400_000 }])
   })
 })
 
@@ -239,7 +238,7 @@ describe('pl: mercado na entrada', () => {
     const [matched] = matchMarketPrices([asset([ev(1, 'receive', 1000, '2012-01-02', { time: t0 })])], points)
     const history = {
       fetchedAt: '2026-12-10T12:00:00.000Z', btcFetchedAt: '2026-12-09T12:00:00.000Z',
-      btcBrl: [], btcUsd: [['2012-01-02', 10]] as [string, number][], usdcBrl: [],
+      btcUsd: [['2012-01-02', 10]] as [string, number][], usdcBrl: [],
     }
     const data = normalize({ version: 1, assets: [matched], snapshots: [], history, settings: { hideBalances: false } })
     expect(data.assets[0].txHistory?.events[0]).toMatchObject({ marketUsd: 10, marketTime: t0 })

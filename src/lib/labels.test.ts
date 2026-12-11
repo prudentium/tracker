@@ -10,10 +10,9 @@ const onchain = (extra: Partial<Asset> = {}): Asset => ({
   kind: 'btc-onchain',
   label: 'BTC',
   quantity: 0,
-  avgPriceBrl: 0,
   ...extra,
 })
-const lbtc = (): Asset => ({ id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0, avgPriceBrl: 0 })
+const lbtc = (): Asset => ({ id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0 })
 
 describe('rótulo manual por txid', () => {
   it('grava, troca e apaga; resto do cofre intacto', () => {

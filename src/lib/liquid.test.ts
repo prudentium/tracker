@@ -31,7 +31,6 @@ const onchain = (extra: Partial<Asset> = {}): Asset => ({
   kind: 'btc-onchain',
   label: 'On-chain',
   quantity: 0.002,
-  avgPriceBrl: 0,
   txHistory: {
     source: 'x',
     counts: [],
@@ -57,7 +56,6 @@ const lbtc = (extra: Partial<Asset> = {}): Asset => ({
   kind: 'lbtc',
   label: 'L-BTC',
   quantity: 0.002,
-  avgPriceBrl: 0,
   avgPriceUsd: 90_000,
   ...extra,
 })
@@ -68,7 +66,6 @@ const asset = (extra: Partial<Asset>): Asset => ({
   kind: 'lbtc',
   label: 'Teste',
   quantity: 0.01,
-  avgPriceBrl: 0,
   ...extra,
 })
 
@@ -80,7 +77,6 @@ const priced = (date: string | undefined, sats: number, usdPerBtc: number, depix
   sats,
   ...(depix !== undefined ? { depix } : {}),
   usdPerBtc,
-  real: depix !== undefined,
 })
 
 describe('realCostUsdPerBtc', () => {
@@ -302,8 +298,8 @@ describe('applyLbtcOutflow', () => {
     expect(r.consumedAvg).toBeCloseTo(50_000, 6)
     expect(r.avgPriceUsd).toBeCloseTo(100_000, 6)
     expect(r.purchases).toEqual([
-      { date: '2026-01-10', sats: 100_000, usdPerBtc: 50_000, real: false, remainingSats: 0 },
-      { date: '2026-06-10', sats: 100_000, usdPerBtc: 100_000, real: false },
+      { date: '2026-01-10', sats: 100_000, usdPerBtc: 50_000, remainingSats: 0 },
+      { date: '2026-06-10', sats: 100_000, usdPerBtc: 100_000 },
     ])
   })
 
@@ -312,7 +308,7 @@ describe('applyLbtcOutflow', () => {
     expect(r.consumedAvg).toBeCloseTo(50_000, 6)
     expect(r.avgPriceUsd).toBeCloseTo(83_333.33, 2)
     expect(r.purchases?.[0].remainingSats).toBe(50_000)
-    expect(r.purchases?.[1]).toEqual({ date: '2026-06-10', sats: 100_000, usdPerBtc: 100_000, real: false })
+    expect(r.purchases?.[1]).toEqual({ date: '2026-06-10', sats: 100_000, usdPerBtc: 100_000 })
   })
 
   it('zerar o saldo zera os lotes e tira o médio', () => {
@@ -521,7 +517,7 @@ describe('unlinkLiquidTransfer', () => {
 
 describe('creditDepix', () => {
   it('devolve ao primeiro DePix; sem DePix, nada muda', () => {
-    const depix: Asset = { id: 'd', kind: 'depix', label: 'DePix', quantity: 1000, avgPriceBrl: 0 }
+    const depix: Asset = { id: 'd', kind: 'depix', label: 'DePix', quantity: 1000 }
     expect(creditDepix([depix], 350)[0].quantity).toBe(1350)
     expect(creditDepix([lbtc()], 350)).toEqual([lbtc()])
     expect(creditDepix([depix], 0)).toEqual([depix])
@@ -595,7 +591,7 @@ describe('linkedPurchases', () => {
 })
 
 describe('editLbtcPurchase', () => {
-  const depix: Asset = { id: 'd', kind: 'depix', label: 'DePix', quantity: 1000, avgPriceBrl: 0 }
+  const depix: Asset = { id: 'd', kind: 'depix', label: 'DePix', quantity: 1000 }
   const base = () =>
     lbtc({ quantity: 0.001, purchases: [lbtcPurchase('2026-12-01', 100_000, 350)] })
 
@@ -656,7 +652,7 @@ describe('editLbtcPurchase', () => {
   it('preço guardado da compra antiga fica congelado; compra inexistente ou zero recusa', () => {
     const antiga = lbtc({
       quantity: 0.001,
-      purchases: [{ date: '2026-12-01', sats: 100_000, depix: 350, usdPerBtc: 90_000, real: true }],
+      purchases: [{ date: '2026-12-01', sats: 100_000, depix: 350, usdPerBtc: 90_000 }],
     })
     const r = editLbtcPurchase([antiga], 'l', 0, { sats: 110_000, depix: 350, date: '2026-12-01' })
     expect('error' in r).toBe(false)
@@ -666,7 +662,6 @@ describe('editLbtcPurchase', () => {
       sats: 110_000,
       depix: 350,
       usdPerBtc: 90_000,
-      real: true,
     })
     expect(editLbtcPurchase([base()], 'l', 3, { sats: 1 })).toEqual({ error: 'Compra não encontrada' })
     expect(editLbtcPurchase([base()], 'l', 0, { sats: 0 })).toEqual({ error: 'Quantidade inválida' })
@@ -674,7 +669,7 @@ describe('editLbtcPurchase', () => {
 })
 
 describe('deleteLbtcPurchase', () => {
-  const depix: Asset = { id: 'd', kind: 'depix', label: 'DePix', quantity: 1000, avgPriceBrl: 0 }
+  const depix: Asset = { id: 'd', kind: 'depix', label: 'DePix', quantity: 1000 }
 
   it('apagar devolve o DePix e tira o saldo; última compra some do registro', () => {
     const r = deleteLbtcPurchase(

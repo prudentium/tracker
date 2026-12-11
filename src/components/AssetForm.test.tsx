@@ -8,7 +8,7 @@ const form = (a: Asset) =>
   renderToStaticMarkup(<AssetForm initial={a} assets={[a]} onSave={() => {}} onDelete={() => {}} onClose={() => {}} />)
 const createForm = () =>
   renderToStaticMarkup(<AssetForm assets={[]} onSave={() => {}} onDelete={() => {}} onClose={() => {}} />)
-const asset = (extra: Partial<Asset>): Asset => ({ id: 'x', kind: 'lbtc', label: 'Teste', quantity: 1, avgPriceBrl: 0, ...extra })
+const asset = (extra: Partial<Asset>): Asset => ({ id: 'x', kind: 'lbtc', label: 'Teste', quantity: 1, ...extra })
 
 describe('AssetForm', () => {
   it('manual BTC: nome e sats na mesma fileira, com eco em BTC; sem preço nem dia', () => {

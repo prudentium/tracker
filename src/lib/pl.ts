@@ -185,29 +185,6 @@ export function btcCostBasis(asset: Asset, btcUsd: [string, number][] = [], usdc
   }
 }
 
-/**
- * Grava o dólar ao lado da correção antiga em real, pelo câmbio do dia do
- * bloco. O original nunca é apagado; correção sem câmbio na série fica
- * legada, como está.
- */
-export function migrateTxPrices(asset: Asset, usdcBrl: [string, number][] = []): Asset {
-  if (!asset.txPrices?.length || !usdcBrl.length) return asset
-  const dates = new Map(
-    (asset.txHistory?.events ?? [])
-      .filter((e) => e.time !== undefined)
-      .map((e) => [e.txid, toLocalDate(new Date((e.time ?? 0) * 1000))]),
-  )
-  let changed = false
-  const txPrices = asset.txPrices.map((c) => {
-    const date = dates.get(c.txid)
-    const fx = date ? priceOn(usdcBrl, date) : undefined
-    if (c.usd !== undefined || !c.brl || !fx) return c
-    changed = true
-    return { ...c, usd: c.brl / fx }
-  })
-  return changed ? { ...asset, txPrices } : asset
-}
-
 /** Preço do BTC em dólar no dia escolhido, ou por que não há. */
 export type BtcDayPrice = { usd: number; date: string } | { error: 'invalida' | 'futura' | 'sem-preco' }
 

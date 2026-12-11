@@ -44,7 +44,6 @@ describe('preços: fronteira', () => {
     const sec = (ms: number) => Math.floor(ms / 1000)
     const previous = {
       fetchedAt: '2026-12-08T12:00:00.000Z',
-      btcBrl: [['2026-12-08', 490_000]] as [string, number][],
       btcUsd: [['2026-12-08', 99_000]] as [string, number][],
       usdcBrl: [['2026-12-08', 5]] as [string, number][],
     }
@@ -71,7 +70,8 @@ describe('preços: fronteira', () => {
     expect(r.history.btcUsd.at(-1)?.[1]).toBe(101_000)
     expect(r.history.btcFetchedAt).toBeTruthy()
     expect(r.history.usdcBrl).toEqual(previous.usdcBrl)
-    expect(r.history.btcBrl).toEqual(previous.btcBrl)
+    // A série em real não é mais preservada: o campo morto some no fetch.
+    expect('btcBrl' in r.history).toBe(false)
     expect(r.history.fetchedAt).toBe(previous.fetchedAt)
     expect(r.fxError).toContain('inválida')
   })
@@ -81,7 +81,6 @@ describe('preços: fronteira', () => {
     const previous: PriceHistory = {
       fetchedAt: '2026-12-08T12:00:00.000Z',
       btcFetchedAt: '2026-12-08T12:00:00.000Z',
-      btcBrl: [],
       btcUsd: [['2012-01-02', 10], ['2026-12-08', 99_000]],
       usdcBrl: [['2026-12-08', 5]],
     }
@@ -115,11 +114,11 @@ describe('preços: fronteira', () => {
   it('cadência: cofre antigo já, semana, entrada nova com respiro, nunca a cada abertura', () => {
     const now = Date.parse('2026-12-10T12:00:00.000Z')
     const history = (btcFetchedAt?: string): PriceHistory => ({
-      fetchedAt: '2026-12-10T12:00:00.000Z', btcFetchedAt, btcBrl: [],
+      fetchedAt: '2026-12-10T12:00:00.000Z', btcFetchedAt,
       btcUsd: [['2012-01-02', 10], ['2026-12-09', 100_000]], usdcBrl: [],
     })
     const wallet = (time: number, marketUsd?: number): Asset => ({
-      id: 'a', kind: 'btc-onchain', label: 'teste', source: 'x', quantity: 0, avgPriceBrl: 0,
+      id: 'a', kind: 'btc-onchain', label: 'teste', source: 'x', quantity: 0,
       txHistory: { source: 'x', counts: [], events: [{
         txid: '1'.padStart(64, '0'), kind: 'receive', netSats: 1000, inSats: 1000, outSats: 0,
         feeSats: 0, confirmed: true, time, refs: ['0/0'],
@@ -140,7 +139,7 @@ describe('preços: fronteira', () => {
   it('preço de agora só entra na diária se for de hoje', () => {
     const history: PriceHistory = {
       fetchedAt: '2026-12-09T12:00:00.000Z', btcFetchedAt: '2026-12-09T12:00:00.000Z',
-      btcBrl: [], btcUsd: [['2026-12-09', 100_000]], usdcBrl: [],
+      btcUsd: [['2026-12-09', 100_000]], usdcBrl: [],
     }
     const prices = { btc: { brl: 500_000, usd: 101_000 }, usdc: { brl: 5, usd: 1 }, updatedAt: '2026-12-10T15:00:00' }
     expect(withCurrentBtcPrice(history, prices, '2026-12-10').btcUsd.at(-1)).toEqual(['2026-12-10', 101_000])
