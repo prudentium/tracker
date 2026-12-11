@@ -94,9 +94,8 @@ describe('AssetDetail', () => {
     expect(html).toContain('bg-foreground')
     expect(html).toContain('border-foreground')
     expect((html.match(/h-2 w-2/g) ?? []).length).toBe(3)
-    // O ponto encosta na borda do cartão: deslocado 8 px para a esquerda,
-    // só visual — o texto da linha não mexe.
-    expect(html).toContain('-translate-x-2')
+    // O ponto fica onde estava no #53: sem deslocamento para a esquerda.
+    expect(html).not.toContain('-translate-x-2')
     // Pendente perde metade da opacidade; nada de verde/vermelho de direção.
     expect(html).toContain('opacity-50')
     expect(html).not.toContain('text-gain')
