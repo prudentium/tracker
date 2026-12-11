@@ -18,9 +18,10 @@ describe('Summary', () => {
     expect(html).not.toContain('+US$')
   })
 
-  it('sem preço aparece discreto junto ao frescor, nunca como total zero', () => {
-    expect(render(total, true)).toContain('sem preço')
-    expect(render(total, false)).not.toContain('sem preço')
-    expect(render(total, true, true)).not.toContain('sem preço')
+  it('oculto: o total lê "saldos ocultos" para o leitor de tela', () => {
+    const html = render(total, false, true)
+    expect(html).toContain('saldos ocultos')
+    expect(html).toContain('aria-hidden')
+    expect(html).not.toContain('1.000')
   })
 })

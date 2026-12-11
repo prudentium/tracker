@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { HIDDEN, fmtSats, fmtUsd, relativeTime } from '../lib/format'
+import { fmtSats, fmtUsd, hideValue, relativeTime } from '../lib/format'
 import { countAt, shouldCount } from '../lib/motion'
 import type { totals } from '../lib/portfolio'
+import HiddenValue from './HiddenValue'
 import Segmented from './Segmented'
 
 interface Props {
@@ -48,7 +49,7 @@ function useCounted(value: number, enabled: boolean): number {
 
 export default function Summary({ total, pricesAt, unpriced, hidden }: Props) {
   const [lens, setLens] = useState<'usd' | 'sats'>('usd')
-  const h = (s: string) => (hidden ? HIDDEN : s)
+  const h = (s: string) => hideValue(hidden, s)
   // Cada régua conta na sua: trocar de lente não conta de uma para a outra.
   // Sats é o patrimônio inteiro convertido, todos os ativos, sem seleção.
   const usd = useCounted(total.usd, !hidden)
@@ -68,7 +69,7 @@ export default function Summary({ total, pricesAt, unpriced, hidden }: Props) {
           moeda menor e quieta — o número é a notícia, ela é o rótulo. */}
       <p className="tabular text-[clamp(2.25rem,11vw,2.75rem)] leading-[1.05] font-semibold tracking-[-0.02em]">
         {hidden ? (
-          HIDDEN
+          <HiddenValue />
         ) : (
           <span key={lens} className="lens-enter">
             {lens === 'usd' ? (

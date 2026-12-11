@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { Calendar, ChevronRight } from 'lucide-react'
 import { accumulationMonths, recentPace, satsRecords } from '../lib/accumulation'
 import { paddedDomain } from '../lib/chart'
-import { HIDDEN, fmtSats } from '../lib/format'
+import { fmtSats, hideValue } from '../lib/format'
 import type { breakdown } from '../lib/portfolio'
 import type { Snapshot } from '../lib/types'
+import HiddenValue from './HiddenValue'
 import ScrubChart from './ScrubChart'
 
 interface Props {
@@ -14,6 +15,15 @@ interface Props {
   hidden: boolean
   onGoal: (n?: number) => void
   onSnapshot: () => void
+  /** Editor aberto ao nascer; só os testes abrem sem tocar. */
+  initialEditing?: boolean
+  /** Confirmação de apagar ao nascer; só os testes a mostram sem tocar. */
+  initialConfirmDelete?: boolean
+}
+
+/** Abrir o editor sem revelar a meta quando oculta: campo vazio, sem pré-preenchimento. */
+export function goalEditText(goal: number | undefined, hidden: boolean): string {
+  return hidden || !goal ? '' : String(goal)
 }
 
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
@@ -30,13 +40,15 @@ const PLOT = 112
  * e a linha só aparece com uma semana de registros, pela mesma razão do
  * gráfico da Carteira: os primeiros pontos podem ser de carteira incompleta.
  */
-export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnapshot }: Props) {
-  const [editing, setEditing] = useState(false)
-  const [text, setText] = useState('')
+export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnapshot, initialEditing = false, initialConfirmDelete = false }: Props) {
+  const [editing, setEditing] = useState(initialEditing)
+  const [text, setText] = useState(initialEditing ? goalEditText(goal, hidden) : '')
   const [error, setError] = useState('')
+  // Apagar pede confirmação na mesma tela: campo vazio apagava a meta sem dizer nada.
+  const [confirmDelete, setConfirmDelete] = useState(initialConfirmDelete)
   const [monthIndex, setMonthIndex] = useState<number | null>(null)
   const [recordIndex, setRecordIndex] = useState<number | null>(null)
-  const h = (s: string) => (hidden ? HIDDEN : s)
+  const h = (s: string) => hideValue(hidden, s)
   const months = accumulationMonths(snapshots)
   const records = satsRecords(snapshots)
   const pace = recentPace(snapshots)
@@ -53,8 +65,12 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
   const chosenRecord = recordIndex === null ? undefined : records[recordIndex]
 
   function save() {
-    // Campo vazio apaga a meta; texto inválido mantém a meta anterior.
+    // Campo vazio com meta apaga — mas só depois de confirmar, na tela.
     if (!text.trim()) {
+      if (goal) {
+        setConfirmDelete(true)
+        return
+      }
       onGoal(undefined)
       setError('')
       setEditing(false)
@@ -82,8 +98,9 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
         <button
           type="button"
           onClick={() => {
-            setText(goal ? String(goal) : '')
+            setText(goalEditText(goal, hidden))
             setError('')
+            setConfirmDelete(false)
             setEditing(!editing)
           }}
           className="flex h-11 items-center px-3 text-[17px] text-primary"
@@ -117,13 +134,39 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
                 {error}
               </p>
             )}
+            {confirmDelete && goal && (
+              <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
+                <p className="text-sm">Apagar a meta de {h(fmtSats(goal))}?</p>
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onGoal(undefined)
+                      setConfirmDelete(false)
+                      setError('')
+                      setEditing(false)
+                    }}
+                    className="h-11 flex-1 rounded-xl bg-loss text-sm font-medium text-white"
+                  >
+                    Apagar meta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="h-11 flex-1 rounded-xl border border-border text-sm"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
           </>
         )}
         {goal ? (
           <>
             <div className="tabular flex items-baseline justify-between gap-3">
               <p className="text-[28px] leading-none font-semibold tracking-tight">
-                {hidden ? HIDDEN : `${(pct * 100).toFixed(1).replace('.', ',')}%`}
+                {hidden ? <HiddenValue /> : `${(pct * 100).toFixed(1).replace('.', ',')}%`}
               </p>
               <p className="text-right text-[13px] text-muted">
                 {h(fmtSats(btcSats))} de {h(fmtSats(goal))}

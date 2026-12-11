@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPct, fmtPctShort, fmtQty, fmtQty2, parseNumber, signedUsdShort, toLocalDate } from './format'
+import { HIDDEN, fmtAxisDay, fmtAxisMonth, fmtAxisWeekday, fmtPct, fmtPctShort, fmtQty, fmtQty2, hideValue, parseNumber, signedUsdShort, toLocalDate } from './format'
 
 describe('parseNumber', () => {
   it('lê pt-BR e en com milhar e decimal', () => {
@@ -30,6 +30,14 @@ describe('parseNumber', () => {
     for (const bad of ['', 'abc', '1,2,3', '1.2.3', '1..2', 'R$ 10', '1e3', '--1']) {
       expect(parseNumber(bad), bad).toBeNaN()
     }
+  })
+})
+
+describe('hideValue', () => {
+  it('mascara quando oculto, passa o valor quando visível', () => {
+    expect(hideValue(true, '1.000 sats')).toBe(HIDDEN)
+    expect(hideValue(false, '1.000 sats')).toBe('1.000 sats')
+    expect(hideValue(true, '')).toBe(HIDDEN)
   })
 })
 

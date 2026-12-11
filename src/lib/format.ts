@@ -9,6 +9,12 @@ const qty2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumF
 
 export const HIDDEN = '••••••'
 
+/** Rótulo do leitor de tela para um valor mascarado: seis pontos não dizem nada. */
+export const HIDDEN_LABEL = 'saldos ocultos'
+
+/** A máscara de valor oculto, num lugar só: antes cada componente tinha a sua cópia. */
+export const hideValue = (hidden: boolean, s: string) => (hidden ? HIDDEN : s)
+
 export const fmtBrl = (v: number) => brl.format(v)
 export const fmtUsd = (v: number) => usd.format(v)
 /** Preço do BTC: centavo num número de cinco dígitos é só ruído. */
