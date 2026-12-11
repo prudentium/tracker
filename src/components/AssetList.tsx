@@ -41,10 +41,14 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
         // Sem preço, o valor é "sem preço": quantidade maior que zero com
         // valor zero é falta de preço, não patrimônio zero.
         const noPrice = !hasPrices && v.asset.quantity > 0
+        // Poeira: valor positivo que arredonda para US$ 0,00 não é zero —
+        // é pequeno demais para mostrar. Zero de verdade continua 0,00.
+        const dust = !noPrice && v.valueUsd > 0 && v.valueUsd < 0.005
         return (
           <li key={v.asset.id}>
             <button
               type="button"
+              data-focus-return={`asset-${v.asset.id}`}
               onClick={() => onSelect(v.asset)}
               className="grid min-h-16 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2.5 text-left active:bg-surface-2"
             >
@@ -56,7 +60,7 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
                 {v.asset.error && <AlertCircle className="size-4 shrink-0 text-loss" aria-label="Erro ao atualizar" />}
               </span>
               <span className="tabular text-[17px] font-medium whitespace-nowrap">
-                {hidden ? HIDDEN : noPrice ? <span className="text-muted">sem preço</span> : fmtUsd(v.valueUsd)}
+                {hidden ? HIDDEN : noPrice ? <span className="text-muted">sem preço</span> : dust ? <span className="text-muted">—</span> : fmtUsd(v.valueUsd)}
               </span>
               <span className="col-span-2 flex min-w-0 items-baseline justify-between gap-3">
                 <span className="tabular truncate text-[13px] text-muted">

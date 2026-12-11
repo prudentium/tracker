@@ -40,4 +40,23 @@ describe('AssetList', () => {
     expect(html).toContain('BTC on-chain')
     expect(html).not.toMatch(/1\.000|sats|%/)
   })
+
+  it('valor positivo abaixo de US$ 0,005 lê "—", nunca "US$ 0,00"', () => {
+    const html = renderToStaticMarkup(
+      <AssetList vals={[{ ...val, valueUsd: 0.004 }]} hasPrices hidden={false} onSelect={() => {}} />,
+    )
+    expect(html).toContain('—')
+    expect(html).not.toContain('US$\u00a00,00')
+    // Zero de verdade continua zero.
+    const zero = renderToStaticMarkup(
+      <AssetList vals={[{ ...val, valueUsd: 0 }]} hasPrices hidden={false} onSelect={() => {}} />,
+    )
+    expect(zero).toContain('US$\u00a00,00')
+    expect(zero).not.toContain('—')
+  })
+
+  it('a linha marca o alvo do retorno de foco', () => {
+    const html = renderToStaticMarkup(<AssetList vals={[val]} hasPrices hidden={false} onSelect={() => {}} />)
+    expect(html).toContain('data-focus-return="asset-x"')
+  })
 })

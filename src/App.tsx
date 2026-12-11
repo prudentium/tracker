@@ -3,9 +3,11 @@ import { flushSync } from 'react-dom'
 import type { CryptoSession, EncryptedBlob } from './lib/crypto'
 import { createQueue } from './lib/queue'
 import type { VaultData } from './lib/types'
-import { changeVaultPassword, restoreBlob, saveVault } from './lib/vault'
+import { changeVaultPassword, encryptVault, restoreBlob, saveVault } from './lib/vault'
+import { downloadFile, stamp } from './lib/export'
 import Login from './components/Login'
 import Dashboard from './components/Dashboard'
+import SaveFailedBanner from './components/SaveFailedBanner'
 
 export default function App() {
   const [session, setSession] = useState<CryptoSession | null>(null)
@@ -19,6 +21,12 @@ export default function App() {
   const lockEpoch = useRef(0)
 
   const [saveFailed, setSaveFailed] = useState(false)
+  // Aviso dispensado: esconde o banner até a próxima falha — dispensar
+  // não finge que a gravação voltou a funcionar.
+  const [saveBannerDismissed, setSaveBannerDismissed] = useState(false)
+  useEffect(() => {
+    if (saveFailed) setSaveBannerDismissed(false)
+  }, [saveFailed])
   const [covered, setCovered] = useState(false)
 
   // Sessão vigente para a fila: uma gravação enfileirada durante a troca de
@@ -131,6 +139,18 @@ export default function App() {
     }
   }, [lock])
 
+  // Backup do que está na tela agora, direto do banner de falha: a
+  // gravação falhou, então o disco tem o cofre anterior — o arquivo
+  // guarda o estado atual antes que se perca. Não marca backup como
+  // feito (isso gravaria, e gravar é o que está falhando).
+  const backupNow = useCallback(async () => {
+    const s = sessionRef.current
+    const d = dataRef.current
+    if (!s || !d) throw new Error('Cofre bloqueado.')
+    const blob = await encryptVault(s, d)
+    downloadFile(`vigia-backup-${stamp()}.json`, JSON.stringify(blob), 'application/json')
+  }, [])
+
   if (!session || !data) return <Login onUnlock={unlock} />
   // Troca a árvore inteira, não só uma camada por cima: assim nenhuma folha
   // aberta (<dialog> fica acima de qualquer z-index) continua na tela.
@@ -144,10 +164,8 @@ export default function App() {
   return (
     <>
       <Dashboard data={data} session={session} onChange={update} onReplace={restore} onChangePassword={changePassword} onLock={lock} refreshAbort={refreshAbort} saveFailed={saveFailed} onDrainSave={drainSave} />
-      {saveFailed && (
-        <p role="alert" className="fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 rounded-xl bg-loss p-3 text-sm text-white">
-          Não foi possível salvar. O cofre anterior continua intacto.
-        </p>
+      {saveFailed && !saveBannerDismissed && (
+        <SaveFailedBanner onBackup={backupNow} onDismiss={() => setSaveBannerDismissed(true)} />
       )}
     </>
   )
