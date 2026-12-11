@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { AssetValuation } from '../lib/portfolio'
-import type { BtcTxEvent } from '../lib/types'
+import type { Asset, BtcTxEvent, TxLabel } from '../lib/types'
 import AssetDetail, { maskSource, recentEvents } from './AssetDetail'
 
 // Tudo inventado: nenhum saldo, origem ou movimento de ninguém.
@@ -44,7 +44,18 @@ const lbtc = {
   avgPriceBrl: 0,
 }
 
-const render = (v: AssetValuation, hidden = false, extra: { lbtc?: typeof lbtc; ownTxids?: Set<string> } = {}) =>
+const render = (
+  v: AssetValuation,
+  hidden = false,
+  extra: {
+    lbtc?: typeof lbtc
+    assets?: Asset[]
+    initialOpenPanel?: string | null
+    initialPending?: TxLabel | 'clear' | null
+    onRelabel?: (txid: string, label: TxLabel) => void
+    onClearLabel?: (txid: string) => void
+  } = {},
+) =>
   renderToStaticMarkup(
     <AssetDetail
       val={v}
@@ -55,7 +66,11 @@ const render = (v: AssetValuation, hidden = false, extra: { lbtc?: typeof lbtc; 
       lbtc={extra.lbtc}
       onLink={() => undefined}
       onUnlink={() => {}}
-      ownTxids={extra.ownTxids}
+      assets={extra.assets}
+      onRelabel={extra.onRelabel}
+      onClearLabel={extra.onClearLabel}
+      initialOpenPanel={extra.initialOpenPanel}
+      initialPending={extra.initialPending}
     />,
   )
 
@@ -103,9 +118,21 @@ describe('AssetDetail', () => {
     expect(html).not.toContain('text-loss')
   })
 
-  it('transferência própria detectada lê como tal e não oferece ligação do Liquid', () => {
+  it('transferência própria detectada lê como tal, abre o painel e não oferece ligação do Liquid', () => {
     // O mesmo txid é envio noutra carteira cadastrada e recebimento aqui:
     // mudar de bolso não é entrada, e não veio do Liquid.
+    const outra: Asset = {
+      id: 'y',
+      kind: 'btc-onchain',
+      label: 'Outra',
+      quantity: 0,
+      avgPriceBrl: 0,
+      txHistory: {
+        source: 'x',
+        counts: [],
+        events: [event('a', { kind: 'send', netSats: -10_012, inSats: 0, outSats: 10_012 })],
+      },
+    }
     const propria: AssetValuation = {
       ...val,
       asset: {
@@ -117,26 +144,26 @@ describe('AssetDetail', () => {
         },
       },
     }
-    const html = render(propria, false, { lbtc, ownTxids: new Set(['a']) })
+    const html = render(propria, false, { lbtc, assets: [propria.asset, outra] })
     expect(html).toContain('Própria carteira')
     expect(html).not.toContain('>Entrada<')
-    // Própria não leva ponto nem botão de ligação: a linha é comum, e o
-    // único aria-expanded da tela é o do Revelar da origem.
+    // Própria não leva ponto nem bloco do Liquid — mas a linha abre o
+    // painel de classificação, para corrigir a detecção se ela errou.
     expect(html).not.toContain('h-2 w-2')
-    expect((html.match(/aria-expanded/g) ?? []).length).toBe(1)
-    // Sem detecção, a mesma entrada lê como entrada comum, com ponto e botão.
+    const painel = render(propria, false, { lbtc, assets: [propria.asset, outra], initialOpenPanel: 'a' })
+    expect(painel).toContain('O que foi isto?')
+    expect(painel).not.toContain('Sats que saíram do Liquid')
+    // Sem a outra carteira, a mesma entrada lê como entrada comum, com ponto.
     const semDeteccao = render(propria, false, { lbtc })
     expect(semDeteccao).toContain('>Entrada<')
-    expect((semDeteccao.match(/aria-expanded/g) ?? []).length).toBe(2)
   })
 
-  it('entrada com L-BTC vira botão para ligar; sem L-BTC, linha comum', () => {
-    const comLbtc = render(val, false, { lbtc })
-    // A linha da entrada é botão (abre o painel): dois aria-expanded na
-    // tela, o da linha e o do Revelar. Sem L-BTC, só o do Revelar.
-    expect(comLbtc).toContain('aria-expanded="false"')
-    expect((comLbtc.match(/aria-expanded/g) ?? []).length).toBe(2)
-    expect((render(val).match(/aria-expanded/g) ?? []).length).toBe(1)
+  it('entrada vira botão com L-BTC e sem ele; o bloco do Liquid só com L-BTC', () => {
+    const comLbtc = render(val, false, { lbtc, initialOpenPanel: 'a' })
+    expect(comLbtc).toContain('Sats que saíram do Liquid')
+    const semLbtc = render(val, false, { initialOpenPanel: 'a' })
+    expect(semLbtc).toContain('O que foi isto?')
+    expect(semLbtc).not.toContain('Sats que saíram do Liquid')
   })
 
   it('entrada já ligada mostra "· do Liquid" na linha', () => {
@@ -149,6 +176,112 @@ describe('AssetDetail', () => {
     }
     expect(render(ligado, false, { lbtc })).toContain('· do Liquid')
     expect(render(val, false, { lbtc })).not.toContain('· do Liquid')
+  })
+
+  it('painel de classificação: três opções, dica abaixo da lista, sem volta sem correção', () => {
+    const html = render(val, false, { initialOpenPanel: 'a' })
+    expect(html).toContain('O que foi isto?')
+    expect(html).toContain('Compra')
+    expect(html).toContain('Própria carteira')
+    expect(html).toContain('Recebimento')
+    expect(html).toContain('Toque numa entrada para corrigir a classificação.')
+    // Sem correção manual, nenhuma opção marcada e sem botão de volta.
+    expect(html).not.toContain('Voltar ao automático')
+    expect(html).not.toContain('aria-pressed="true"')
+    // Fechado, o painel não entra no HTML — mas a dica fica, como a do recibo.
+    expect(render(val)).not.toContain('O que foi isto?')
+    expect(render(val)).toContain('Toque numa entrada para corrigir a classificação.')
+  })
+
+  it('correção manual lê o rótulo novo com a marca, e o painel oferece a volta', () => {
+    const corrigido: AssetValuation = {
+      ...val,
+      asset: { ...val.asset, txLabels: [{ txid: 'a', label: 'buy' }] },
+    }
+    const html = render(corrigido)
+    expect(html).toContain('>Compra</span>')
+    expect(html).toContain('· editado por você')
+    expect(html).not.toContain('>Entrada<')
+    const painel = render(corrigido, false, { initialOpenPanel: 'a' })
+    expect(painel).toContain('Voltar ao automático')
+    expect(painel).toContain('aria-pressed="true"')
+  })
+
+  it('entrada corrigida para própria perde o ponto e não oferece o Liquid', () => {
+    const propria: AssetValuation = {
+      ...val,
+      asset: { ...val.asset, txLabels: [{ txid: 'a', label: 'own' }] },
+    }
+    const html = render(propria, false, { lbtc })
+    expect(html).toContain('Própria carteira')
+    expect(html).not.toContain('h-2 w-2')
+    const painel = render(propria, false, { lbtc, initialOpenPanel: 'a' })
+    expect(painel).toContain('O que foi isto?')
+    expect(painel).not.toContain('Sats que saíram do Liquid')
+  })
+
+  it('entrada ligada mostra o estado do Liquid, sem as opções', () => {
+    const ligado: AssetValuation = {
+      ...val,
+      asset: {
+        ...val.asset,
+        liquidLinks: [{ txid: 'a', lbtcId: 'l', sats: 12_345, feeSats: 0, date: '2023-11-14' }],
+      },
+    }
+    const painel = render(ligado, false, { lbtc, initialOpenPanel: 'a' })
+    expect(painel).toContain('Do Liquid')
+    expect(painel).not.toContain('O que foi isto?')
+    expect(painel).not.toContain('Voltar ao automático')
+  })
+
+  it('saída, mista, própria da cadeia e pendente não têm toque', () => {
+    const varios: AssetValuation = {
+      ...val,
+      asset: {
+        ...val.asset,
+        txHistory: {
+          source: 'x',
+          counts: [],
+          events: [
+            event('a', { kind: 'receive' }),
+            event('b', { kind: 'send', netSats: -5_000, inSats: 5_000, outSats: 0 }),
+            event('c', { kind: 'self', netSats: 0, inSats: 0, outSats: 0 }),
+            event('d', { kind: 'mixed', netSats: 100, inSats: 100, outSats: 0 }),
+            event('e', { kind: 'receive', confirmed: false, time: undefined }),
+          ],
+        },
+      },
+    }
+    const html = render(varios)
+    // Só a entrada confirmada é botão: ela e o Revelar da origem.
+    expect((html.match(/aria-expanded/g) ?? []).length).toBe(2)
+  })
+
+  it('segundo toque: consequência escrita e Confirmar antes de gravar', () => {
+    const painel = render(val, false, { initialOpenPanel: 'a', initialPending: 'own' })
+    expect(painel).toContain('No gráfico de sats, este dia deixa de subir — só a taxa desce.')
+    expect(painel).toContain('Confirmar')
+    expect(painel).toContain('Cancelar')
+    // Sem pendência, não há confirmação.
+    expect(render(val, false, { initialOpenPanel: 'a' })).not.toContain('Confirmar')
+  })
+
+  it('perna gémea: reclassificar a entrada avisa que a saída muda', () => {
+    const outra: Asset = {
+      id: 'y',
+      kind: 'btc-onchain',
+      label: 'Outra',
+      quantity: 0,
+      avgPriceBrl: 0,
+      txHistory: {
+        source: 'x',
+        counts: [],
+        events: [event('a', { kind: 'send', netSats: -10_012, inSats: 0, outSats: 10_012 })],
+      },
+    }
+    const painel = render(val, false, { assets: [val.asset, outra], initialOpenPanel: 'a', initialPending: 'buy' })
+    expect(painel).toContain('No gráfico de sats, este dia passa a subir.')
+    expect(painel).toContain('A outra perna passa a ler Saída.')
   })
 
   it('aviso de cobertura só quando o histórico está incompleto', () => {
@@ -170,6 +303,7 @@ describe('AssetDetail', () => {
     expect(html).toContain('Frio')
     expect(html).not.toMatch(/1\.000|sats|%|Movimentos|>Entrada<|text-gain/)
     expect(html).not.toContain('h-2 w-2')
+    expect(html).not.toContain('Toque numa entrada')
   })
 
   it('manual sem L/P nem histórico: só valor e quantidade', () => {

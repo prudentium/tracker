@@ -3,7 +3,7 @@
  */
 import { MIN_PASSWORD_LENGTH, PBKDF2_ITERATIONS, createSession, decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
 import { MAX_LIQUID_LINKS, MAX_PURCHASES } from './liquid'
-import { emptyVault, type Asset, type BtcHistoryCache, type BtcScanCache, type LbtcPurchase, type LiquidLink, type PriceHistory, type Prices, type Snapshot, type VaultData } from './types'
+import { emptyVault, type Asset, type BtcHistoryCache, type BtcScanCache, type LbtcPurchase, type LiquidLink, type PriceHistory, type Prices, type Snapshot, type TxLabel, type VaultData } from './types'
 
 const STORAGE_KEY = 'carteira.vault.v1'
 
@@ -255,6 +255,24 @@ function validPurchases(x: unknown): Asset['purchases'] {
 }
 
 /**
+ * Rótulos manuais são dado do usuário: entrada torta é descartada uma a
+ * uma, nunca tranca o cofre nem apaga os rótulos bons. Sem duplicata de
+ * txid — a primeira ocorrência vence, como nas correções de preço.
+ */
+function validTxLabels(x: unknown): Asset['txLabels'] {
+  if (!Array.isArray(x)) return undefined
+  const out: { txid: string; label: TxLabel }[] = []
+  const seen = new Set<string>()
+  for (const c of x.slice(0, 20_000)) {
+    if (!isRecord(c) || typeof c.txid !== 'string' || !/^[0-9a-f]{64}$/.test(c.txid)) continue
+    if (!['buy', 'own', 'received'].includes(c.label as string) || seen.has(c.txid)) continue
+    seen.add(c.txid)
+    out.push({ txid: c.txid, label: c.label as TxLabel })
+  }
+  return out.length ? out : undefined
+}
+
+/**
  * Transferências ligadas são registro do usuário: entrada torta é
  * descartada uma a uma, nunca tranca o cofre nem apaga as boas. A taxa
  * é a diferença entre o que saiu e o que chegou, então é menor que o
@@ -313,6 +331,8 @@ function validAsset(x: unknown): Asset {
     scanCache: x.kind === 'btc-onchain' ? validScanCache(x.scanCache) : undefined,
     txHistory: x.kind === 'btc-onchain' ? validTxHistory(x.txHistory) : undefined,
     txPrices: x.kind === 'btc-onchain' ? validTxPrices(x.txPrices) : undefined,
+    // Aditivo: cofre antigo não tem; só on-chain corrige classificação.
+    txLabels: x.kind === 'btc-onchain' ? validTxLabels(x.txLabels) : undefined,
     // Aditivo: cofre antigo não tem; só L-BTC registra compra.
     purchases: x.kind === 'lbtc' ? validPurchases(x.purchases) : undefined,
     // Aditivo: cofre antigo não tem; só on-chain marca vinda do Liquid.

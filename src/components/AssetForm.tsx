@@ -229,6 +229,9 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
         txHistory: info.auto && unchanged ? initial?.txHistory : undefined,
         // Correção de preço não é cache: sobrevive até à troca de origem.
         txPrices: initial?.txPrices,
+        // Rótulo manual também não é cache: largá-lo aqui apagaria as
+        // correções na primeira edição de um on-chain.
+        txLabels: initial?.txLabels,
         // Caminho de salvar carrega os campos guardados: o formulário
         // não os mostra nem os muda, mas largá-los aqui apagaria em
         // silêncio no primeiro salvar — foi assim que editar um on-chain
