@@ -360,9 +360,10 @@ function validAsset(x: unknown): Asset {
 
 function validSnapshot(x: unknown): Snapshot {
   if (!isRecord(x) || !isDay(x.date)) return invalid()
-  if (!num(x.brl, 1e15) || !num(x.usd, 1e15) || !num(x.sats, 1e18)) return invalid()
+  if (!num(x.usd, 1e15) || !num(x.sats, 1e18)) return invalid()
+  if (x.brl !== undefined && !num(x.brl, 1e15)) return invalid()
   if (x.btcSats !== undefined && !num(x.btcSats, 1e18)) return invalid()
-  return { date: x.date, brl: x.brl, usd: x.usd, sats: x.sats, btcSats: x.btcSats as number | undefined }
+  return { date: x.date, ...(x.brl !== undefined && { brl: x.brl }), usd: x.usd, sats: x.sats, btcSats: x.btcSats as number | undefined }
 }
 
 /**

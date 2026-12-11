@@ -28,7 +28,6 @@ export function unitPrice(kind: AssetKind, p: Prices): PricePair {
 
 export interface AssetValuation {
   asset: Asset
-  valueBrl: number
   valueUsd: number
   sats: number
   /** Cobertura conferida do histórico on-chain, quando há cache. */
@@ -45,12 +44,10 @@ export interface AssetValuation {
  */
 export function valueAsset(asset: Asset, prices?: Prices): AssetValuation {
   const price = prices ? unitPrice(asset.kind, prices) : { brl: 0, usd: 0 }
-  const valueBrl = asset.quantity * price.brl
   const valueUsd = asset.quantity * price.usd
   const sats = prices && prices.btc.usd > 0 ? (valueUsd / prices.btc.usd) * 1e8 : 0
   return {
     asset,
-    valueBrl,
     valueUsd,
     sats,
     coverage: asset.kind === 'btc-onchain' ? historyCoverage(asset.txHistory) : undefined,
@@ -61,11 +58,10 @@ export function valueAsset(asset: Asset, prices?: Prices): AssetValuation {
 export function totals(vals: AssetValuation[]) {
   return vals.reduce(
     (acc, v) => ({
-      brl: acc.brl + v.valueBrl,
       usd: acc.usd + v.valueUsd,
       sats: acc.sats + v.sats,
     }),
-    { brl: 0, usd: 0, sats: 0 },
+    { usd: 0, sats: 0 },
   )
 }
 
@@ -131,7 +127,7 @@ export function btcAverage(assets: Asset[], history?: PriceHistory): BtcAverage 
   return { priceUsd: cost / (known / 1e8), unknownSats: unknown, knownSats: known }
 }
 
-/** Separa o que é bitcoin de verdade do que é dólar/real. */
+/** Separa o que é bitcoin de verdade do que é dólar. */
 export function breakdown(vals: AssetValuation[]) {
   const btc = vals.filter((v) => KIND_INFO[v.asset.kind].btcBased)
   const fiat = vals.filter((v) => !KIND_INFO[v.asset.kind].btcBased)
@@ -139,10 +135,9 @@ export function breakdown(vals: AssetValuation[]) {
   return {
     btc: {
       sats: sum(btc, (v) => v.asset.quantity * 1e8),
-      brl: sum(btc, (v) => v.valueBrl),
       usd: sum(btc, (v) => v.valueUsd),
     },
-    fiat: { brl: sum(fiat, (v) => v.valueBrl), usd: sum(fiat, (v) => v.valueUsd) },
+    fiat: { usd: sum(fiat, (v) => v.valueUsd) },
   }
 }
 
@@ -177,13 +172,12 @@ function snapshotFor(assets: Asset[], prices: Prices, date: string): Snapshot | 
   const t = totals(vals)
   const snap = {
     date,
-    brl: t.brl,
     usd: t.usd,
     sats: Math.round(t.sats),
     btcSats: Math.round(breakdown(vals).btc.sats),
   }
   const within = (n: number, max: number) => Number.isFinite(n) && n >= 0 && n <= max
-  return within(snap.brl, 1e15) && within(snap.usd, 1e15) && within(snap.sats, 1e18) && within(snap.btcSats, 1e18)
+  return within(snap.usd, 1e15) && within(snap.sats, 1e18) && within(snap.btcSats, 1e18)
     ? snap
     : undefined
 }

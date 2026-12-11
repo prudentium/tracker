@@ -193,7 +193,12 @@ export interface Prices {
 export interface Snapshot {
   /** YYYY-MM-DD (horário local) */
   date: string
-  brl: number
+  /**
+   * Legado: registros antigos guardam o patrimônio em BRL. Desde o PR E
+   * (régua única em USD, PR #26) os novos não registram BRL — o campo só
+   * existe para os antigos continuarem abrindo.
+   */
+  brl?: number
   usd: number
   sats: number
   /** Sats de bitcoin de verdade (BTC, Lightning, L-BTC) no dia. */

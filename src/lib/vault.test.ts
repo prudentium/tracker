@@ -248,6 +248,14 @@ describe('normalize', () => {
     expect(() => normalize({ version: 2, assets: [] })).toThrow('não reconhecido')
     expect(() => normalize(null)).toThrow('não reconhecido')
   })
+
+  it('registro novo sem BRL abre; antigo com BRL continua abrindo', () => {
+    const d = normalize(vault({ snapshots: [{ date: '2026-12-08', usd: 90, sats: 100_000, btcSats: 100_000 }] }))
+    expect(d.snapshots).toEqual([{ date: '2026-12-08', usd: 90, sats: 100_000, btcSats: 100_000 }])
+    expect('brl' in d.snapshots[0]).toBe(false)
+    const old = normalize(vault())
+    expect(old.snapshots[0].brl).toBe(500)
+  })
 })
 
 describe('purge dos campos mortos (PR 1)', () => {

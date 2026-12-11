@@ -64,6 +64,11 @@ describe('AssetForm', () => {
     expect(html).not.toContain('Preço médio pago')
   })
 
+  it('manual: o hint do tipo aparece — DePix diz 1 DePix = R$ 1', () => {
+    const html = form(asset({ kind: 'depix', quantity: 510 }))
+    expect(html).toContain('Quantidade manual (1 DePix = R$ 1)')
+  })
+
   it('automático: nome e origem inteiros, sem quantidade, dia ou preço', () => {
     const html = form(asset({ kind: 'btc-onchain', source: 'bc1qexemplo' }))
     expect(html).not.toContain('grid-cols-[1.15fr_1fr]')

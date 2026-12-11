@@ -22,7 +22,7 @@ interface Props {
   /** Rodapé fora da rolagem (Salvar sempre à mão), quando houver. */
   footer?: ReactNode
   onClose: () => void
-  children: ReactNode
+  children?: ReactNode
 }
 
 /**

@@ -27,12 +27,17 @@ describe('gesto da folha', () => {
 describe('folha travada', () => {
   const render = (locked: boolean) =>
     renderToStaticMarkup(
-      createElement(Modal, {
-        title: 'Teste',
-        locked,
-        onClose: () => {},
-        children: createElement('p', null, 'conteúdo'),
-      }),
+      // Filhos como argumento, não como prop: o lint (noChildrenProp) barra
+      // `children:` no objeto de props.
+      createElement(
+        Modal,
+        {
+          title: 'Teste',
+          locked,
+          onClose: () => {},
+        },
+        createElement('p', null, 'conteúdo'),
+      ),
     )
 
   it('travada, o botão X sai desabilitado; destravada, não', () => {

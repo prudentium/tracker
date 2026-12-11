@@ -6,14 +6,12 @@ import Breakdown from './Breakdown'
 // Valores inventados: o teste é da alocação sem preço, não de saldo de ninguém.
 const btc: AssetValuation = {
   asset: { id: 'b', kind: 'btc-onchain', label: 'BTC on-chain', quantity: 0.01, updatedAt: new Date().toISOString() },
-  valueBrl: 1000,
   valueUsd: 200,
   sats: 1_000_000,
   pendingSats: 0,
 }
 const fiat: AssetValuation = {
   asset: { id: 'f', kind: 'usdc-base', label: 'USDC (Base)', quantity: 50, updatedAt: new Date().toISOString() },
-  valueBrl: 250,
   valueUsd: 50,
   sats: 0,
   pendingSats: 0,
@@ -35,8 +33,8 @@ describe('Breakdown', () => {
     // os sats vêm da quantidade e continuam valendo.
     const html = render(
       [
-        { ...btc, valueBrl: 0, valueUsd: 0 },
-        { ...fiat, valueBrl: 0, valueUsd: 0 },
+        { ...btc, valueUsd: 0 },
+        { ...fiat, valueUsd: 0 },
       ],
       false,
     )

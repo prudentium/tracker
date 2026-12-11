@@ -6,7 +6,6 @@ import AssetList from './AssetList'
 // Ativo inventado: o teste é do layout da linha, não de saldo de ninguém.
 const val: AssetValuation = {
   asset: { id: 'x', kind: 'btc-onchain', label: 'BTC on-chain', quantity: 0.01, updatedAt: new Date().toISOString() },
-  valueBrl: 1000,
   valueUsd: 200,
   sats: 1_000_000,
   pendingSats: 0,
