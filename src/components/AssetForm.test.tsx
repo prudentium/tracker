@@ -6,8 +6,12 @@ import AssetForm, { formatEntryNotice } from './AssetForm'
 // Ativos inventados: o teste é do formulário, não de saldo de ninguém.
 const form = (a: Asset) =>
   renderToStaticMarkup(<AssetForm initial={a} assets={[a]} onSave={() => {}} onDelete={() => {}} onClose={() => {}} />)
+const formHidden = (a: Asset) =>
+  renderToStaticMarkup(<AssetForm initial={a} assets={[a]} hidden onSave={() => {}} onDelete={() => {}} onClose={() => {}} />)
 const createForm = () =>
   renderToStaticMarkup(<AssetForm assets={[]} onSave={() => {}} onDelete={() => {}} onClose={() => {}} />)
+const createFormHidden = () =>
+  renderToStaticMarkup(<AssetForm assets={[]} hidden onSave={() => {}} onDelete={() => {}} onClose={() => {}} />)
 const asset = (extra: Partial<Asset>): Asset => ({ id: 'x', kind: 'lbtc', label: 'Teste', quantity: 1, ...extra })
 
 describe('AssetForm', () => {
@@ -67,6 +71,32 @@ describe('AssetForm', () => {
     // O histórico automático já sabe os dias; um dia só seria pior.
     expect(html).not.toContain('type="date"')
     expect(html).not.toContain('Preço médio pago')
+  })
+
+  it('oculto, editando automático: origem mascarada e travada, sem saldo atual nem prévia', () => {
+    const html = formHidden(asset({ kind: 'btc-onchain', source: 'zpubInventadoParaTesteSemValorReal123456', quantity: 0.01, addressCount: 9 }))
+    expect(html).toContain('••••••')
+    expect(html).not.toContain('zpubInventadoParaTesteSemValorReal123456')
+    expect(html).toContain('disabled')
+    expect(html).not.toContain('Saldo atual')
+    expect(html).not.toContain('Primeiro endereço')
+    // O nome continua editável: não é valor.
+    expect(html).toContain('value="Teste"')
+  })
+
+  it('oculto, editando manual: quantidade mascarada e travada, sem eco em BTC', () => {
+    const html = formHidden(asset({ kind: 'lightning', quantity: 0.012 }))
+    expect(html).toContain('value="••••••"')
+    expect(html).not.toContain('value="1200000"')
+    expect(html).not.toContain('≈ 0,012 BTC')
+    expect(html).toContain('value="Teste"')
+  })
+
+  it('oculto, criando: nada guardado para esconder, os campos funcionam', () => {
+    const html = createFormHidden()
+    expect(html).not.toContain('••••••')
+    expect(html).not.toContain('Quantidade oculta')
+    expect(html).not.toContain('Origem oculta')
   })
 })
 

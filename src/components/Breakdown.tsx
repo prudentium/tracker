@@ -1,4 +1,4 @@
-import { HIDDEN, fmtSats, fmtUsd } from '../lib/format'
+import { fmtSats, fmtUsd, hideValue } from '../lib/format'
 import { breakdown, type AssetValuation } from '../lib/portfolio'
 
 interface Props {
@@ -27,7 +27,7 @@ function Stat({ title, value, sub, dot }: { title: string; value: string; sub: s
 export default function Breakdown({ vals, hidden }: Props) {
   if (vals.length === 0) return null
   const b = breakdown(vals)
-  const h = (s: string) => (hidden ? HIDDEN : s)
+  const h = (s: string) => hideValue(hidden, s)
   const total = b.btc.usd + b.fiat.usd
   const btcShare = total > 0 ? (b.btc.usd / total) * 100 : 0
 

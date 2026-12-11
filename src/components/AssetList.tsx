@@ -1,5 +1,5 @@
 import { AlertCircle } from 'lucide-react'
-import { HIDDEN, fmtQty, fmtSats, fmtUsd, relativeTime } from '../lib/format'
+import { HIDDEN, fmtQty, fmtSats, fmtUsd, hideValue, relativeTime } from '../lib/format'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { Asset } from '../lib/types'
 import AssetIcon from './AssetIcon'
@@ -29,7 +29,7 @@ export default function AssetList({ vals, hasPrices, hidden, onSelect }: Props) 
     )
   }
 
-  const h = (s: string) => (hidden ? HIDDEN : s)
+  const h = (s: string) => hideValue(hidden, s)
 
   return (
     <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl bg-surface">

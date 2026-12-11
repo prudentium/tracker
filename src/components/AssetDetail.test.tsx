@@ -50,6 +50,7 @@ const render = (
     assets?: Asset[]
     initialOpenPanel?: string | null
     initialPending?: TxLabel | 'clear' | null
+    initialRevealed?: boolean
     onRelabel?: (txid: string, label: TxLabel) => void
     onClearLabel?: (txid: string) => void
   } = {},
@@ -69,6 +70,7 @@ const render = (
       onClearLabel={extra.onClearLabel}
       initialOpenPanel={extra.initialOpenPanel}
       initialPending={extra.initialPending}
+      initialRevealed={extra.initialRevealed}
     />,
   )
 
@@ -292,6 +294,25 @@ describe('AssetDetail', () => {
     }
     expect(render(completo)).not.toContain('Ainda faltam movimentos antigos')
     expect(render(val)).not.toContain('Ainda faltam movimentos antigos')
+  })
+
+  it('origem: Copiar só com a origem revelada; oculto some Revelar e Copiar', () => {
+    const source = val.asset.source as string
+    // Fechada, a origem fica mascarada e não há o que copiar.
+    const fechada = render(val)
+    expect(fechada).toContain('Revelar')
+    expect(fechada).not.toContain('Copiar')
+    expect(fechada).not.toContain(source)
+    // Revelada, a origem aparece e o Copiar aparece junto.
+    const revelada = render(val, false, { initialRevealed: true })
+    expect(revelada).toContain(source)
+    expect(revelada).toContain('Copiar')
+    expect(revelada).toContain('Esconder')
+    // Oculto, mesmo revelada antes: máscara, sem Revelar e sem Copiar.
+    const oculta = render(val, true, { initialRevealed: true })
+    expect(oculta).not.toContain(source)
+    expect(oculta).not.toContain('Revelar')
+    expect(oculta).not.toContain('Copiar')
   })
 
   it('modo oculto tira valores, percentual e a história inteira', () => {

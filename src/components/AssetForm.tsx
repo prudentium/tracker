@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Calendar, Check } from 'lucide-react'
 import { isEvmAddress } from '../lib/base'
 import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
-import { fmtAxisDay, fmtQty, fmtQty2, fmtSats, parseNumber, toLocalDate } from '../lib/format'
+import { fmtAxisDay, fmtQty, fmtQty2, fmtSats, HIDDEN, parseNumber, toLocalDate } from '../lib/format'
 import { MAX_PURCHASES, planLbtcEntry, type LbtcEntryReason } from '../lib/liquid'
 import { KIND_INFO, findDuplicateSource } from '../lib/portfolio'
 import type { Asset, AssetKind, LbtcPurchase, ScriptType } from '../lib/types'
@@ -12,6 +12,8 @@ import Modal from './Modal'
 interface Props {
   initial?: Asset
   assets: Asset[]
+  /** Com saldos ocultos, editar esconde quantidade e origem — a regra é uma só. */
+  hidden?: boolean
   /** `depixSpent` é o DePix pago na compra, para baixar junto, no mesmo salvar. `notice` é a confirmação para mostrar na hora. */
   onSave: (a: Asset, extra?: { depixSpent?: number; notice?: string }) => void
   onDelete: (id: string) => void
@@ -96,7 +98,12 @@ export function DayField({
   )
 }
 
-export default function AssetForm({ initial, assets, onSave, onDelete, onClose }: Props) {
+export default function AssetForm({ initial, assets, hidden = false, onSave, onDelete, onClose }: Props) {
+  // Esconder só vale para editar: criar não tem valor guardado para vazar,
+  // e o digitado é dado novo do próprio usuário. Editando oculto, os campos
+  // de valor mostram a máscara e travam — o estado guarda o valor real, então
+  // salvar sem tocar neles não perde nada.
+  const hideEditing = hidden && !!initial
   const [kind, setKind] = useState<AssetKind>(initial?.kind ?? 'btc-onchain')
   const [label, setLabel] = useState(initial?.label ?? '')
   const [source, setSource] = useState(initial?.source ?? '')
@@ -327,12 +334,14 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
               <input
                 autoComplete="off"
                 inputMode={isBtcQty ? 'numeric' : 'decimal'}
-                value={quantity}
+                value={hideEditing ? HIDDEN : quantity}
+                disabled={hideEditing}
+                aria-label={hideEditing ? 'Quantidade oculta' : undefined}
                 onChange={(e) => setQuantity(e.target.value)}
                 placeholder="0"
                 className="field w-full min-w-0 bg-background"
               />
-              {isBtcQty && Number.isInteger(parsedSats) && parsedSats > 0 && (
+              {isBtcQty && !hideEditing && Number.isInteger(parsedSats) && parsedSats > 0 && (
                 <span className="text-xs text-muted">≈ {fmtQty(parsedSats / 1e8, 8)} BTC</span>
               )}
             </label>
@@ -344,7 +353,9 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
           <label className="flex flex-col gap-1.5">
             <span className="text-sm text-muted">{info.hint}</span>
             <textarea
-              value={source}
+              value={hideEditing ? HIDDEN : source}
+              disabled={hideEditing}
+              aria-label={hideEditing ? 'Origem oculta' : undefined}
               onChange={(e) => setSource(e.target.value)}
               rows={3}
               spellCheck={false}
@@ -472,13 +483,13 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
           </label>
         )}
 
-        {preview && (
+        {preview && !hideEditing && (
           <p className="break-all rounded-lg bg-surface-2 p-3 font-mono text-xs leading-relaxed text-muted">
             Primeiro endereço: {preview}
           </p>
         )}
 
-        {info.auto && initial && (
+        {info.auto && initial && !hideEditing && (
           <p className="text-xs text-muted">
             Saldo atual: {fmtQty(initial.quantity)} {info.unit}
             {initial.addressCount ? ` (${initial.addressCount} endereços consultados)` : ''}

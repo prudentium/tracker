@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronLeft, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
-import { HIDDEN, fmtDay, fmtQty, fmtQty2, fmtSats, fmtUsd, parseNumber, relativeTime } from '../lib/format'
+import { fmtDay, fmtQty, fmtQty2, fmtSats, fmtUsd, hideValue, parseNumber, relativeTime } from '../lib/format'
 import { looksLikeLiquidTransfer, type LinkedTransfer, type PurchasePatch } from '../lib/liquid'
 import { isInflow } from '../lib/pl'
 import { buildTxLabelIndex, detectOwnTransfers, resolveOwnTxids, resolveTxClass, txClassChangesChart, type TxClass } from '../lib/timeline'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { Asset, BtcTxEvent, TxLabel } from '../lib/types'
 import AssetIcon from './AssetIcon'
+import HiddenValue from './HiddenValue'
 import PurchaseEditor from './PurchaseEditor'
 
 interface Props {
@@ -39,6 +40,8 @@ interface Props {
   initialOpenPanel?: string | null
   /** Confirmação pendente ao nascer; só os testes a mostram sem tocar. */
   initialPending?: TxLabel | 'clear' | null
+  /** Origem revelada ao nascer; só os testes revelam sem tocar. */
+  initialRevealed?: boolean
 }
 
 /** Começo e fim bastam para reconhecer; o meio só sob demanda. */
@@ -94,10 +97,17 @@ function MoveDot({ cls, pending }: { cls: TxClass; pending: boolean }) {
  * busca rede: saldo e movimentos vêm do que a atualização já guardou
  * no cofre. No modo oculto some a história inteira, não só os algarismos.
  */
-export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink, depixBalance, onEditPurchase, onDeletePurchase, purchaseLinks, assets, onRelabel, onClearLabel, initialOpenPanel = null, initialPending = null }: Props) {
+export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink, depixBalance, onEditPurchase, onDeletePurchase, purchaseLinks, assets, onRelabel, onClearLabel, initialOpenPanel = null, initialPending = null, initialRevealed = false }: Props) {
   const { asset } = val
   const info = KIND_INFO[asset.kind]
-  const [revealed, setRevealed] = useState(false)
+  const [revealed, setRevealed] = useState(initialRevealed)
+  // Ocultar reseta a revelação: a origem não fica revelada por baixo do
+  // olho, nem volta revelada quando mostrar de novo. O `shown` abaixo é
+  // a rede de segurança — mesmo sem o efeito correr, oculto nunca mostra.
+  useEffect(() => {
+    if (hidden) setRevealed(false)
+  }, [hidden])
+  const sourceShown = revealed && !hidden
   const [copied, setCopied] = useState('')
   // Painel dentro da linha, em Movimentos: uma entrada aberta por vez,
   // com a classificação primeiro e o Liquid abaixo, quando há os dois.
@@ -124,7 +134,7 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
   // Compra do recibo aberta no editor; o índice é a identidade dela no
   // cofre e não muda com a ordem da lista.
   const [editingPurchase, setEditingPurchase] = useState<number | null>(null)
-  const h = (s: string) => (hidden ? HIDDEN : s)
+  const h = (s: string) => hideValue(hidden, s)
   const events = asset.txHistory?.events ?? []
   const shown = recentEvents(events)
   const purchases = asset.kind === 'lbtc' ? asset.purchases ?? [] : []
@@ -208,8 +218,9 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
     ? `${fmtSats(asset.quantity * 1e8)} · ${fmtQty(asset.quantity)} BTC`
     : `${fmtQty(asset.quantity, asset.kind === 'depix' ? 2 : 6)} ${info.unit}`
 
+  /** Copiar só copia com a origem revelada: sem ela, o botão nem aparece. */
   async function copySource() {
-    if (!asset.source) return
+    if (!sourceShown || !asset.source) return
     try {
       await navigator.clipboard.writeText(asset.source)
       setCopied('Copiado')
@@ -245,7 +256,7 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
         </div>
         <div className="flex flex-col gap-1">
           <p className="tabular text-[34px] leading-tight font-semibold tracking-tight">
-            {hidden ? HIDDEN : hasPrices ? fmtUsd(val.valueUsd) : 'Sem preço ainda'}
+            {hidden ? <HiddenValue /> : hasPrices ? fmtUsd(val.valueUsd) : 'Sem preço ainda'}
           </p>
           <p className="tabular text-[15px] text-muted">
             {h(quantity)}
@@ -528,7 +539,7 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
           </h3>
           <div className="flex flex-col gap-3 rounded-2xl bg-surface p-4">
             <p className="font-mono text-[13px] leading-relaxed break-all">
-              {revealed ? asset.source : maskSource(asset.source)}
+              {sourceShown ? asset.source : maskSource(asset.source)}
             </p>
             {(asset.addressCount || asset.scanCache?.fullScanAt) && (
               <p className="text-xs text-muted">
@@ -538,25 +549,31 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
                   `varredura completa ${relativeTime(asset.scanCache.fullScanAt)}`}
               </p>
             )}
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setRevealed(!revealed)}
-                aria-expanded={revealed}
-                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border text-sm font-medium"
-              >
-                {revealed ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-                {revealed ? 'Esconder' : 'Revelar'}
-              </button>
-              <button
-                type="button"
-                onClick={copySource}
-                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border text-sm font-medium"
-              >
-                <Copy className="size-4" aria-hidden />
-                Copiar
-              </button>
-            </div>
+            {/* Oculto, nem Revelar nem Copiar: revelar por baixo do olho
+                desfaria o ocultar, e copiar sem revelar copiaria às cegas. */}
+            {!hidden && (
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setRevealed(!revealed)}
+                  aria-expanded={revealed}
+                  className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border text-sm font-medium"
+                >
+                  {revealed ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+                  {revealed ? 'Esconder' : 'Revelar'}
+                </button>
+                {sourceShown && (
+                  <button
+                    type="button"
+                    onClick={copySource}
+                    className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border text-sm font-medium"
+                  >
+                    <Copy className="size-4" aria-hidden />
+                    Copiar
+                  </button>
+                )}
+              </div>
+            )}
             {copied && (
               <p role="status" className="text-xs text-muted">
                 {copied}
