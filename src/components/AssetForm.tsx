@@ -348,6 +348,7 @@ export default function AssetForm({ initial, assets, hidden = false, onSave, onD
           </div>
         )}
         {decreased && <span className="-mt-2 text-xs text-muted">Diminuir só muda a quantidade.</span>}
+        {!info.auto && <span className="text-xs text-muted">{info.hint}</span>}
 
         {info.auto ? (
           <label className="flex flex-col gap-1.5">

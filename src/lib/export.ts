@@ -1,5 +1,5 @@
 import { toLocalStamp } from './format'
-import { KIND_INFO, totals, valueAsset } from './portfolio'
+import { KIND_INFO, totals, valueAsset, type AssetValuation } from './portfolio'
 import type { VaultData } from './types'
 
 /** Número com vírgula decimal, sem separador de milhar (compatível com Excel pt-BR). */
@@ -20,7 +20,15 @@ export function buildCsv(data: VaultData): string {
   // Sem custo nem L/P: o CSV é patrimônio e movimentos, não ganho — a
   // quebra de formato é intencional. Sats é a quantidade em sats para o
   // que é BTC; para o resto, a célula fica vazia, nunca 0.
-  const header = ['Ativo', 'Tipo', 'Quantidade', 'Unidade', 'Valor (USD)', 'Sats']
+  // Cobertura: um CSV de carteira com histórico parcial tem de dizer isso.
+  // On-chain com histórico conferido lê "completa" ou "parcial"; sem
+  // nenhuma conferência, "sem dados"; o resto não tem histórico on-chain.
+  const coverageCell = (v: AssetValuation): string => {
+    if (v.asset.kind !== 'btc-onchain') return ''
+    if (!v.coverage) return 'sem dados'
+    return v.coverage.partial ? 'parcial' : 'completa'
+  }
+  const header = ['Ativo', 'Tipo', 'Quantidade', 'Unidade', 'Valor (USD)', 'Sats', 'Cobertura']
   // Sem preços, valor e sats não são zero: são vazios, nunca 0,00.
   const hasPrices = !!data.prices
   const rows = vals.map((v) => [
@@ -30,13 +38,20 @@ export function buildCsv(data: VaultData): string {
     KIND_INFO[v.asset.kind].unit,
     hasPrices ? num(v.valueUsd) : '',
     KIND_INFO[v.asset.kind].btcBased && hasPrices ? Math.round(v.sats) : '',
+    coverageCell(v),
   ])
   const t = totals(vals)
-  rows.push(['TOTAL', '', '', '', hasPrices ? num(t.usd) : '', hasPrices ? Math.round(t.sats) : ''])
+  const onchain = vals.filter((v) => v.asset.kind === 'btc-onchain')
+  const withoutFull = onchain.filter((v) => !v.coverage || v.coverage.partial).length
+  const totalCoverage =
+    onchain.length === 0 ? '' : withoutFull === 0 ? 'cobertura completa' : `Sem cobertura total de ${withoutFull}`
+  rows.push(['TOTAL', '', '', '', hasPrices ? num(t.usd) : '', hasPrices ? Math.round(t.sats) : '', totalCoverage])
 
   const lines = [header, ...rows].map((r) => r.map(cell).join(';'))
-  lines.push('', 'Data;Patrimônio (BRL);Patrimônio (USD);Sats')
-  for (const s of data.snapshots) lines.push([s.date, num(s.brl), num(s.usd), s.sats].join(';'))
+  // Sem BRL: USD é a régua única desde o PR #26. Registros antigos guardam
+  // BRL no cofre, mas o CSV não o exporta mais.
+  lines.push('', 'Data;Patrimônio (USD);Sats')
+  for (const s of data.snapshots) lines.push([s.date, num(s.usd), s.sats].join(';'))
 
   return `\uFEFF${lines.join('\r\n')}`
 }

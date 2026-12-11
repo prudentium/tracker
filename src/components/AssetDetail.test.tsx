@@ -29,7 +29,6 @@ const val: AssetValuation = {
     addressCount: 9,
     txHistory: { source: 'zpubInventadoParaTesteSemValorReal123456', counts: [], events: [event('a')] },
   },
-  valueBrl: 1000,
   valueUsd: 200,
   sats: 1_000_000,
   pendingSats: 0,
@@ -85,6 +84,15 @@ describe('AssetDetail', () => {
     expect(html).not.toContain('médio')
     expect(html).not.toContain('fora do L/P')
     expect(html).not.toContain(val.asset.source as string)
+  })
+
+  it('sem atualização: "Nunca atualizado", nunca "Atualizado nunca"', () => {
+    const named = render({ ...val, asset: { ...val.asset, label: 'BTC on-chain', updatedAt: undefined } })
+    expect(named).toContain('Nunca atualizado')
+    expect(named).not.toContain('Atualizado nunca')
+    const custom = render({ ...val, asset: { ...val.asset, updatedAt: undefined } })
+    expect(custom).toContain('nunca atualizado')
+    expect(custom).not.toContain('Atualizado nunca')
   })
 
   it('Movimentos: ponto cheio na entrada, anel na saída, nenhum em própria/mista', () => {

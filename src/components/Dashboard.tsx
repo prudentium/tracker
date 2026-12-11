@@ -317,7 +317,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
         <div className="mx-auto flex h-12 w-full max-w-xl items-center justify-between px-4">
           <h1 className="text-[17px] font-semibold">{TABS.find((t) => t.id === tab)?.label}</h1>
           <nav className="flex items-center" aria-label="Ações">
-            <IconButton label={hidden ? 'Mostrar saldos' : 'Ocultar saldos'} onClick={toggleHidden}>
+            <IconButton label={hidden ? 'Mostrar valores' : 'Ocultar valores'} onClick={toggleHidden}>
               {hidden ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
             </IconButton>
             <IconButton label="Atualizar saldos" onClick={() => refresh()} disabled={refreshing}>

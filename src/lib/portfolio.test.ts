@@ -30,16 +30,16 @@ const asset = (partial: Partial<Asset>): Asset => ({
 describe('portfolio: valuation', () => {
   it('valoriza BTC: quantidade vezes preço de hoje, sem custo', () => {
     const v = valueAsset(asset({ quantity: 0.5, avgPriceUsd: 80_000 }), prices)
-    expect(v.valueBrl).toBe(250_000)
     expect(v.valueUsd).toBe(50_000)
     expect(v.sats).toBe(50_000_000)
+    expect('valueBrl' in v).toBe(false)
     expect('costUsd' in v).toBe(false)
     expect('pnlUsd' in v).toBe(false)
   })
 
   it('sem preços não inventa valor nem sats', () => {
     const v = valueAsset(asset({ quantity: 1, avgPriceUsd: 80_000 }))
-    expect(v.valueBrl).toBe(0)
+    expect(v.valueUsd).toBe(0)
     expect(v.sats).toBe(0)
   })
 
@@ -57,9 +57,10 @@ describe('portfolio: valuation', () => {
     ]
     const t = totals(vals)
     // Patrimônio inteiro, caixa incluído; custo e L/P não existem mais.
-    expect(t.brl).toBe(260_000)
+    // Sem BRL: USD é a régua única desde o PR #26.
     expect(t.usd).toBe(52_000)
     expect(t.sats).toBe(52_000_000)
+    expect('brl' in t).toBe(false)
     expect('cost' in t).toBe(false)
     expect('pnl' in t).toBe(false)
   })
@@ -80,10 +81,10 @@ describe('portfolio: valuation', () => {
 
   it('sem cotação, total é zero, não perda de 100%', () => {
     const t = totals([valueAsset(asset({ quantity: 1, avgPriceUsd: 80_000 }))])
-    expect(t).toEqual({ brl: 0, usd: 0, sats: 0 })
+    expect(t).toEqual({ usd: 0, sats: 0 })
   })
 
-  it('breakdown separa bitcoin de dólar/real; lente sats é o patrimônio inteiro', () => {
+  it('breakdown separa bitcoin de dólar; lente sats é o patrimônio inteiro', () => {
     const vals = [
       valueAsset(asset({ id: '1', quantity: 0.5 }), prices),
       valueAsset(asset({ id: '2', kind: 'lightning', quantity: 0.1 }), prices),
@@ -92,7 +93,7 @@ describe('portfolio: valuation', () => {
     ]
     const b = breakdown(vals)
     expect(b.btc.sats).toBe(60_000_000)
-    expect(b.fiat.brl).toBe(10_000)
+    expect('brl' in b.fiat).toBe(false)
     // 60M de BTC + 1M do USDC + 1M do DePix: tudo convertido, sem seleção.
     expect(totals(vals).sats).toBe(62_000_000)
   })

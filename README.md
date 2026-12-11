@@ -27,11 +27,11 @@ No ar em [prudentium.github.io/vigia](https://prudentium.github.io/vigia/).
 | USDC na Base | Automático, por endereço |
 | L-BTC, Lightning e DePix | Quantidade informada à mão |
 
-- Patrimônio em dólar ou sats, alocação e equivalente em sats.
-- Lucro/prejuízo híbrido: o histórico on-chain vem sozinho, os preços das
-  entradas são o mercado na entrada, de uma série completa, e podem ser
-  corrigidos à mão.
-  Entrada sem preço fica marcada como tal — nenhum número é inventado.
+- Patrimônio em dólar ou sats e alocação.
+- O gráfico marca as entradas on-chain no preço do dia, e a linha do médio aprox. é um só
+  número para todos os BTC com custo conhecido, ponderado pelos sats — referência
+  aproximada, não preço pago. Entrada sem preço fica marcada como tal — nenhum número é
+  inventado.
 - Um gráfico só: o preço do Bitcoin com as entradas on-chain marcadas nele
   (saída ganha marca própria), da série e do histórico que já estavam no
   aparelho — nenhuma consulta nova, nenhum dia inventado. Os registros
@@ -39,9 +39,11 @@ No ar em [prudentium.github.io/vigia](https://prudentium.github.io/vigia/).
 - Meta de acúmulo, modo oculto, backup cifrado e CSV sem endereços nem
   origens.
 - Atualização rápida, com progresso e cancelamento — ou só ao tocar em
-  atualizar, se você preferir.
+  atualizar, se você preferir. Bloquear aborta a atualização em curso;
+  restaurar um backup passa pela mesma fila das gravações, para um dado
+  nunca reescrever o outro.
 
-Alertas ainda não existem. É um projeto pessoal, evoluindo em PRs pequenos.
+É um projeto pessoal, evoluindo em PRs pequenos.
 
 ## Privacidade, sem maquiagem
 
@@ -49,10 +51,11 @@ O cofre usa PBKDF2-SHA256 (600.000 iterações) e AES-256-GCM, com a chave só
 na memória da sessão. Isso protege os dados parados no aparelho. Não torna
 as consultas invisíveis:
 
-- **mempool.space** (ou **blockstream.info**, de reserva) vê o seu IP e os
-  endereços BTC consultados, e pode ligá-los entre si. O xpub em si nunca
-  sai do aparelho: os endereços são derivados aqui.
-- Um **RPC público da Base** vê o IP e o endereço do USDC.
+- **mempool.space** e **blockstream.info**, alternando entre os dois dentro
+  de uma mesma atualização (se um falhar ou demorar, o outro tenta), veem o
+  seu IP e os endereços BTC consultados, e podem ligá-los entre si. O xpub em
+  si nunca sai do aparelho: os endereços são derivados aqui.
+- O **RPC público da Base em mainnet.base.org** vê o IP e o endereço do USDC.
 - O histórico de preço do BTC vem do **mempool.space** numa série genérica
   completa; a **CoinGecko** recebe o preço de agora e o câmbio em séries
   amplas. Nunca uma consulta por data de compra: o casamento com as suas
@@ -102,10 +105,9 @@ difíceis de reverter:
 
 ## Aviso
 
-Projeto pessoal, sem garantia de nenhum tipo. Saldos, preços e
-lucro/prejuízo podem estar errados ou atrasados; confira sempre na sua
-carteira de verdade. Nada aqui é aconselhamento financeiro, fiscal ou de
-segurança.
+Projeto pessoal, sem garantia de nenhum tipo. Saldos e preços podem estar
+errados ou atrasados; confira sempre na sua carteira de verdade. Nada aqui
+é aconselhamento financeiro, fiscal ou de segurança.
 
 ## Licença
 

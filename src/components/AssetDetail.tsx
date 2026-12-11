@@ -249,9 +249,11 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
           <p className="text-sm text-muted">
             {asset.label === info.name
               ? info.auto
-                ? `Atualizado ${relativeTime(asset.updatedAt)}`
+                ? asset.updatedAt
+                  ? `Atualizado ${relativeTime(asset.updatedAt)}`
+                  : 'Nunca atualizado'
                 : 'Manual'
-              : `${info.name} · ${info.auto ? `atualizado ${relativeTime(asset.updatedAt)}` : 'manual'}`}
+              : `${info.name} · ${info.auto ? (asset.updatedAt ? `atualizado ${relativeTime(asset.updatedAt)}` : 'nunca atualizado') : 'manual'}`}
           </p>
         </div>
         <div className="flex flex-col gap-1">
