@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { PBKDF2_ITERATIONS, createSession } from './crypto'
+import { PBKDF2_ITERATIONS, createSession, encryptJson } from './crypto'
+import { btcAverage } from './portfolio'
+import { btcSatsSeries } from './timeline'
 import { emptyVault, type VaultData } from './types'
 import { changeVaultPassword, normalize, readStoredBlob, saveVault, unlockBlob, upgradeVault } from './vault'
 
@@ -13,7 +15,7 @@ beforeEach(() => {
   })
 })
 
-const asset = { id: 'a1', kind: 'lightning', label: 'Teste', quantity: 0.001, avgPriceBrl: 500_000 }
+const asset = { id: 'a1', kind: 'lightning', label: 'Teste', quantity: 0.001 }
 const vault = (extra: Record<string, unknown> = {}) => ({
   version: 1,
   assets: [asset],
@@ -25,7 +27,7 @@ const vault = (extra: Record<string, unknown> = {}) => ({
 describe('normalize', () => {
   it('aceita cofre atual e cofre antigo sem campos novos', () => {
     expect(normalize(vault()).settings.lockDelayMin).toBe(5)
-    // Primeira versão: sem meta, sem atraso, sem btcSats, sem inEquivalent.
+    // Primeira versão: sem meta, sem atraso, sem btcSats.
     const old = normalize({
       version: 1,
       assets: [asset],
@@ -42,7 +44,7 @@ describe('normalize', () => {
       vault({
         futuro: { qualquer: 'coisa' },
         prices: { btc: { brl: 500_000 }, usdc: { brl: 5 }, updatedAt: '2026-12-09T00:00:00.000Z' },
-        history: { fetchedAt: 'ontem', btcBrl: [], usdcBrl: [] },
+        history: { fetchedAt: 'ontem', usdcBrl: [] },
       }),
     )
     expect(d).not.toHaveProperty('futuro')
@@ -51,7 +53,7 @@ describe('normalize', () => {
     expect(d.assets).toHaveLength(1)
   })
 
-  it('cofre de antes da moeda única abre: legado preservado, btcUsd vazio', () => {
+  it('cofre de antes da moeda única abre: série em real descartada, btcUsd vazio', () => {
     const d = normalize(
       vault({
         history: {
@@ -61,55 +63,64 @@ describe('normalize', () => {
         },
       }),
     )
-    expect(d.assets[0].avgPriceBrl).toBe(500_000)
     expect(d.assets[0].avgPriceUsd).toBeUndefined()
     expect(d.history?.btcUsd).toEqual([])
-    expect(d.history?.btcBrl).toHaveLength(1)
+    expect(d.history && 'btcBrl' in d.history).toBe(false)
     expect(d.snapshots[0].usd).toBe(90)
   })
 
-  it('data de custo do DePix é aditiva: antigo abre, torta é descartada', () => {
-    const depix = { id: 'd1', kind: 'depix', label: 'DePix', quantity: 100, avgPriceBrl: 0, avgPriceUsd: 0.2 }
-    expect(normalize(vault({ assets: [{ ...depix, costDate: '2026-01-10' }] })).assets[0].costDate).toBe('2026-01-10')
-    expect(normalize(vault({ assets: [depix] })).assets[0].costDate).toBeUndefined()
-    expect(normalize(vault({ assets: [{ ...depix, costDate: 'ontem' }] })).assets[0].costDate).toBeUndefined()
+  it('campo morto do cofre antigo é descartado no abrir, sem trancar', () => {
+    // Antes do purge, avgPriceBrl torto trancava o cofre; hoje é campo
+    // desconhecido e some em silêncio, com o resto intacto.
+    const d = normalize(
+      vault({
+        assets: [{ ...asset, costDate: '2026-01-10', inEquivalent: true }],
+        history: { fetchedAt: '2026-12-09T12:00:00.000Z', btcBrl: 'texto', usdcBrl: [['2026-12-09', 5]] },
+      }),
+    )
+    expect(d.assets[0]).not.toHaveProperty('avgPriceBrl')
+    expect(d.assets[0]).not.toHaveProperty('costDate')
+    expect(d.assets[0]).not.toHaveProperty('inEquivalent')
+    expect(d.history?.btcUsd).toEqual([])
+    expect(d.history && 'btcBrl' in d.history).toBe(false)
+    expect(d.assets).toHaveLength(1)
   })
 
   it('compras de L-BTC são aditivas: antigo abre, torta cai uma a uma', () => {
-    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0, avgPriceUsd: 90_000 }
-    const compra = { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true }
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceUsd: 90_000 }
+    const compra = { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000 }
     expect(normalize(vault({ assets: [lbtc] })).assets[0].purchases).toBeUndefined()
     expect(normalize(vault({ assets: [{ ...lbtc, purchases: [compra] }] })).assets[0].purchases).toEqual([compra])
     // Compra sem data conhecida fica sem data, não ganha hoje inventado.
-    const semData = { sats: 50_000, usdPerBtc: 90_000, real: false }
+    const semData = { sats: 50_000, usdPerBtc: 90_000 }
     expect(normalize(vault({ assets: [{ ...lbtc, purchases: [semData] }] })).assets[0].purchases).toEqual([semData])
-    // Sem DePix é mercado na entrada; real sem DePix é incoerente e cai.
-    const mercado = { date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000, real: false }
-    const d = normalize(vault({ assets: [{ ...lbtc, purchases: [compra, mercado, { ...mercado, real: true }, { date: '32-13-99', sats: 1, usdPerBtc: 1, real: false }, { date: '2026-12-08', sats: 0, usdPerBtc: 1, real: false }] }] }))
-    expect(d.assets[0].purchases).toEqual([compra, mercado])
+    // O campo `real` antigo é ignorado: a compra fica, sem ele.
+    const mercado = { date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000 }
+    const d = normalize(vault({ assets: [{ ...lbtc, purchases: [compra, mercado, { ...mercado, sats: 60_000, real: true }, { date: '32-13-99', sats: 1, usdPerBtc: 1 }, { date: '2026-12-08', sats: 0, usdPerBtc: 1 }] }] }))
+    expect(d.assets[0].purchases).toEqual([compra, mercado, { ...mercado, sats: 60_000 }])
     // Compra em ativo que não é L-BTC não entra.
     expect(normalize(vault({ assets: [{ ...asset, purchases: [compra] }] })).assets[0].purchases).toBeUndefined()
   })
 
-  it('compra nova sem preço sobrevive ao abrir; preço torto sem real coerente cai', () => {
-    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0, avgPriceUsd: 90_000 }
+  it('compra nova sem preço sobrevive ao abrir; preço sem real fica, preço torto cai', () => {
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceUsd: 90_000 }
     // Desde a remoção do L/P, a compra não guarda preço: sem usdPerBtc
-    // nem real, o registro fica — e não ganha preço inventado.
+    // o registro fica — e não ganha preço inventado.
     const semPreco = { date: '2026-12-10', sats: 100_000, depix: 550 }
     expect(normalize(vault({ assets: [{ ...lbtc, purchases: [semPreco] }] })).assets[0].purchases).toEqual([semPreco])
     const semDataSemPreco = { sats: 50_000 }
     expect(normalize(vault({ assets: [{ ...lbtc, purchases: [semDataSemPreco] }] })).assets[0].purchases).toEqual([semDataSemPreco])
-    // Preço sem real é incoerente e cai; real sem preço é campo torto —
-    // cai o campo, fica a compra, como o restante do lote.
+    // Preço antigo sem `real` fica com o preço; `real` sozinho é campo
+    // morto — cai o campo, fica a compra; preço zerado derruba a compra.
     const d = normalize(
-      vault({ assets: [{ ...lbtc, purchases: [semPreco, { sats: 50_000, usdPerBtc: 90_000 }, { sats: 50_000, real: true }, { sats: 50_000, usdPerBtc: 0, real: false }] }] }),
+      vault({ assets: [{ ...lbtc, purchases: [semPreco, { sats: 50_000, usdPerBtc: 90_000 }, { sats: 50_000, real: true }, { sats: 50_000, usdPerBtc: 0 }] }] }),
     )
-    expect(d.assets[0].purchases).toEqual([semPreco, { sats: 50_000 }])
+    expect(d.assets[0].purchases).toEqual([semPreco, { sats: 50_000, usdPerBtc: 90_000 }, { sats: 50_000 }])
   })
 
   it('o que restou do lote é aditivo: válido fica, torto cai e a compra fica', () => {
-    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0, avgPriceUsd: 90_000 }
-    const compra = { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true }
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceUsd: 90_000 }
+    const compra = { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000 }
     expect(normalize(vault({ assets: [{ ...lbtc, purchases: [{ ...compra, remainingSats: 40_000 }] }] })).assets[0].purchases).toEqual([
       { ...compra, remainingSats: 40_000 },
     ])
@@ -147,7 +158,7 @@ describe('normalize', () => {
     )
     expect(d.assets[0].liquidLinks).toEqual([link])
     // Link em ativo que não é on-chain não entra.
-    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0 }
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01 }
     expect(normalize(vault({ assets: [{ ...lbtc, liquidLinks: [link] }] })).assets[0].liquidLinks).toBeUndefined()
   })
 
@@ -176,7 +187,7 @@ describe('normalize', () => {
     )
     expect(d.assets[0].txLabels).toEqual([label, { txid: 'c'.repeat(64), label: 'received' }])
     // Rótulo em ativo que não é on-chain não entra.
-    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceBrl: 0 }
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01 }
     expect(normalize(vault({ assets: [{ ...lbtc, txLabels: [label] }] })).assets[0].txLabels).toBeUndefined()
   })
 
@@ -186,7 +197,6 @@ describe('normalize', () => {
       { ...asset, quantity: -1 },
       { ...asset, quantity: Number.NaN },
       { ...asset, quantity: Number.POSITIVE_INFINITY },
-      { ...asset, avgPriceBrl: '500' },
       { ...asset, scriptType: 'multisig' },
       { ...asset, id: '' },
       { ...asset, addressCount: 1.5 },
@@ -237,6 +247,125 @@ describe('normalize', () => {
     expect(() => normalize(vault({ snapshots: 'muitos' }))).toThrow()
     expect(() => normalize({ version: 2, assets: [] })).toThrow('não reconhecido')
     expect(() => normalize(null)).toThrow('não reconhecido')
+  })
+})
+
+describe('purge dos campos mortos (PR 1)', () => {
+  // Cofre antigo completo, só valores inventados: 2 entradas on-chain
+  // (uma pelo mercado na entrada, outra por correção em real), 2 compras
+  // de L-BTC (uma com preço e lote parcial, outra sem preço), DePix com
+  // os campos mortos e a série em real.
+  const txidA = 'a'.repeat(64)
+  const txidB = 'b'.repeat(64)
+  const noon = (day: string) => Math.floor(new Date(`${day}T12:00:00`).getTime() / 1000)
+  const ev = (txid: string, netSats: number, blockHeight: number) => ({
+    txid,
+    kind: 'receive' as const,
+    netSats,
+    inSats: netSats,
+    outSats: 0,
+    feeSats: 0,
+    confirmed: true,
+    blockHeight,
+    time: noon('2026-01-10'),
+    refs: ['0/0'],
+    marketUsd: 300_000,
+    marketTime: noon('2026-01-10'),
+  })
+  const oldVault = () => ({
+    version: 1,
+    assets: [
+      {
+        id: 'w', kind: 'btc-onchain', label: 'BTC', source: 'x', quantity: 0.2, avgPriceUsd: 250_000,
+        txHistory: { source: 'x', counts: [], events: [ev(txidA, 10_000_000, 900_000), ev(txidB, 10_000_000, 900_001)] },
+        txPrices: [{ txid: txidB, brl: 1_400_000 }],
+        liquidLinks: [{ txid: txidB, lbtcId: 'l', sats: 101_000, feeSats: 1_000, usdPerBtc: 90_000, date: '2026-01-10' }],
+      },
+      {
+        id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.0009, avgPriceUsd: 90_000,
+        purchases: [
+          { date: '2026-01-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, real: true, remainingSats: 40_000 },
+          { sats: 50_000, remainingSats: 50_000 },
+        ],
+      },
+      { id: 'd', kind: 'depix', label: 'DePix', quantity: 100, avgPriceUsd: 0.2, costDate: '2026-01-10', inEquivalent: false },
+    ],
+    snapshots: [],
+    history: {
+      fetchedAt: '2026-12-09T12:00:00.000Z',
+      btcFetchedAt: '2026-12-09T12:00:00.000Z',
+      btcBrl: [['2026-01-09', 500_000]],
+      btcUsd: [['2026-01-10', 300_000]],
+      usdcBrl: [['2026-01-10', 5]],
+    },
+    settings: { hideBalances: false },
+  })
+  const stripDead = (v: ReturnType<typeof oldVault>) => {
+    const c = JSON.parse(JSON.stringify(v)) as ReturnType<typeof oldVault>
+    for (const a of c.assets as Record<string, unknown>[]) {
+      delete a.avgPriceBrl
+      delete a.costDate
+      delete a.inEquivalent
+      for (const p of (a.purchases as Record<string, unknown>[] | undefined) ?? []) delete p.real
+    }
+    delete (c.history as Record<string, unknown>).btcBrl
+    return c
+  }
+
+  it('cofre antigo completo abre: mortos somem, linha, recibo e degraus intactos', () => {
+    const d = normalize(oldVault())
+    const clean = normalize(stripDead(oldVault()))
+    // Nada de morto sobrevive ao abrir.
+    for (const a of d.assets) {
+      expect(a).not.toHaveProperty('avgPriceBrl')
+      expect(a).not.toHaveProperty('costDate')
+      expect(a).not.toHaveProperty('inEquivalent')
+    }
+    for (const p of d.assets[1].purchases ?? []) expect(p).not.toHaveProperty('real')
+    expect(d.history && 'btcBrl' in d.history).toBe(false)
+    // O cofre antigo e o já limpo dão exatamente o mesmo cofre.
+    expect(d).toEqual(clean)
+    // A linha é a mesma, com o número conferido à mão: 0,1 BTC a 300 mil
+    // (mercado na entrada) + 0,1 BTC a 280 mil (1.400.000 ÷ 5) = 290 mil.
+    const history = d.history as NonNullable<typeof d.history>
+    const onchain = d.assets[0]
+    expect(btcAverage([onchain], history)).toEqual({ priceUsd: 290_000, knownSats: 20_000_000, unknownSats: 0 })
+    expect(btcAverage(d.assets, history)).toEqual(btcAverage(clean.assets, clean.history))
+    // O recibo lista as mesmas 2 compras; o link guardado fica.
+    expect(d.assets[1].purchases).toHaveLength(2)
+    expect(d.assets[1].purchases?.[0]).toEqual({ date: '2026-01-10', sats: 100_000, depix: 550, usdPerBtc: 100_000, remainingSats: 40_000 })
+    expect(d.assets[0].liquidLinks).toHaveLength(1)
+    expect(d.assets[0].txPrices).toEqual([{ txid: txidB, brl: 1_400_000 }])
+    // Os degraus do gráfico de sats são os mesmos.
+    const now = new Date('2026-12-11T12:00:00.000Z')
+    expect(btcSatsSeries(d.assets, 'all', now)).toEqual(btcSatsSeries(clean.assets, 'all', now))
+  })
+
+  it('backup antigo abre pelo restauro: mortos somem, salvar seguinte não trava', async () => {
+    const session = await createSession('senha de teste longa')
+    // O blob antigo carrega os campos mortos cifrados, como o app velho gravava.
+    const blob = await encryptJson(session, oldVault())
+    const { data } = await unlockBlob('senha de teste longa', blob)
+    expect(data.assets[0]).not.toHaveProperty('avgPriceBrl')
+    expect(data.history && 'btcBrl' in data.history).toBe(false)
+    expect(data.assets[1].purchases).toHaveLength(2)
+    const saved = await saveVault(session, data)
+    expect((await unlockBlob('senha de teste longa', saved)).data).toEqual(data)
+  }, 60_000)
+
+  it('cofre já limpo: abrir, salvar e reabrir dá o mesmo cofre', async () => {
+    const session = await createSession('senha de teste longa')
+    const data = normalize(vault())
+    expect(normalize(data)).toEqual(data)
+    const blob = await saveVault(session, data)
+    expect((await unlockBlob('senha de teste longa', blob)).data).toEqual(data)
+  }, 60_000)
+
+  it('preço torto na compra cai sozinho; a compra boa fica', () => {
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceUsd: 90_000 }
+    const boa = { date: '2026-12-10', sats: 100_000, depix: 550, usdPerBtc: 100_000 }
+    expect(normalize(vault({ assets: [{ ...lbtc, purchases: [{ sats: 50_000, usdPerBtc: -5 }] }] })).assets[0].purchases).toBeUndefined()
+    expect(normalize(vault({ assets: [{ ...lbtc, purchases: [boa, { sats: 50_000, usdPerBtc: 0 }] }] })).assets[0].purchases).toEqual([boa])
   })
 })
 

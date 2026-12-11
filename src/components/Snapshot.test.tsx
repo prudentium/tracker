@@ -28,14 +28,13 @@ const wallet = (id: string, qtyBtc: number, events: BtcTxEvent[], extra: Partial
     },
   ]
   return {
-    id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc, avgPriceBrl: 0,
+    id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc,
     txHistory: { source: 'x', counts, events },
     ...extra,
   }
 }
 const history: PriceHistory = {
   fetchedAt: '2026-12-09T12:00:00.000Z',
-  btcBrl: [],
   btcUsd: [
     ['2026-12-01', 100_000],
     ['2026-12-03', 110_000],
@@ -99,7 +98,7 @@ describe('snapshot de patrimônio numa data na tela', () => {
 
   it('antes do primeiro dia coberto: o aviso, sem número inventado', () => {
     const partial: Asset = {
-      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00008, avgPriceBrl: 0,
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00008,
       txHistory: {
         source: 'x',
         counts: [{ ref: '0/0', chain: 5, mempool: 0, chainSats: 8_000, complete: false }],
@@ -138,7 +137,7 @@ describe('snapshot de patrimônio numa data na tela', () => {
   })
 
   it('Liquid por marcar: o aviso de dupla contagem, sem mudar o número on-chain', () => {
-    const lbtc: Asset = { id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00015, avgPriceBrl: 0 }
+    const lbtc: Asset = { id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00015 }
     const html = renderToStaticMarkup(
       <Snapshot
         assets={[wallet('w', 0.00015, [ev('t', noon(2026, 12, 4), 15_000)]), lbtc]}

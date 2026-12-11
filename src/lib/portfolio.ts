@@ -3,7 +3,7 @@ import { addressInSource, fetchBtcBalance, historyCoverage, parseBtcSource, type
 import { lbtcLots } from './liquid'
 import { isAbortError } from './net'
 import { toLocalDate } from './format'
-import { btcCostBasis, matchMarketPrices, migrateTxPrices } from './pl'
+import { btcCostBasis, matchMarketPrices } from './pl'
 import { btcHistoryDue, fetchHistory, fetchPrices, withCurrentBtcPrice } from './prices'
 import type { Asset, AssetKind, PriceHistory, PricePair, Prices, Snapshot, VaultData } from './types'
 
@@ -352,8 +352,6 @@ export async function refreshAll(data: VaultData, options: RefreshOptions = {}):
   if (options.signal?.aborted) {
     return { data: { ...data, assets, prices: pricesRes, history }, errors: [], cancelled: true }
   }
-  // Correção antiga em real ganha o dólar do dia do bloco, sem apagar o real.
-  if (history) for (let i = 0; i < assets.length; i++) assets[i] = migrateTxPrices(assets[i], history.usdcBrl)
 
   let snapshots = data.snapshots
   if (pricesRes && canRecordSnapshot(assets, pricesRes, errors)) {

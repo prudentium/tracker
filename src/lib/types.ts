@@ -91,8 +91,8 @@ export interface BtcHistoryCache {
 /**
  * Uma compra de L-BTC registrada à mão: sats que entraram e DePix que
  * saiu. Desde a remoção do L/P, o registro não guarda mais preço: `usdPerBtc`
- * e `real` só existem em compras antigas, congelados no cofre, e nunca são
- * escritos de novo. A data fica guardada para os degraus do gráfico de
+ * só existe em compras antigas, congelado no cofre, e nunca é
+ * escrito de novo. A data fica guardada para os degraus do gráfico de
  * sats — e é ausente quando a data não é conhecida, nunca inventada como
  * hoje em silêncio.
  */
@@ -104,12 +104,10 @@ export interface LbtcPurchase {
   /** DePix que saiu; ausente quando a compra foi sem DePix. */
   depix?: number
   /**
-   * Custo por BTC em USD, só em compras antigas: real (DePix pago) ou
+   * Custo por BTC em USD, só em compras antigas: DePix pago ou
    * mercado na entrada. Ausente nas compras novas, que não guardam preço.
    */
   usdPerBtc?: number
-  /** Veio do DePix pago; ausente sem preço guardado. */
-  real?: boolean
   /**
    * Sats deste lote que ainda estão no saldo. Saídas consomem os lotes
    * mais antigos primeiro (FIFO); ausente é o lote inteiro. O registro
@@ -153,21 +151,8 @@ export interface Asset {
   scriptType?: ScriptType
   /** Quantidade na unidade do ativo (BTC, USDC ou DePix). */
   quantity: number
-  /** Preço médio antigo em BRL, sem data: preservado, nunca convertido em silêncio. */
-  avgPriceBrl: number
   /** Preço médio pago por unidade, em USD (a régua do app). */
   avgPriceUsd?: number
-  /**
-   * Legado: dia da compra do DePix (YYYY-MM-DD), de quando caixa tinha custo.
-   * Preservado para backup antigo abrir inteiro; nada lê isto para L/P.
-   */
-  costDate?: string
-  /**
-   * Legado: entrava no "equivalente em sats" selecionável. A lente sats hoje
-   * é o patrimônio inteiro, sem seleção; preservado para backup antigo
-   * abrir inteiro, nada lê isto.
-   */
-  inEquivalent?: boolean
   updatedAt?: string
   error?: string
   /** Quantidade de endereços consultados (xpub). */
@@ -216,15 +201,14 @@ export interface Snapshot {
 }
 
 /**
- * Séries diárias: BTC/USD completo da mempool reduzido a um ponto por dia,
- * câmbio USDC/BRL da CoinGecko e a BTC/BRL legada, sem uso. `fetchedAt` é o
+ * Séries diárias: BTC/USD completo da mempool reduzido a um ponto por dia
+ * e câmbio USDC/BRL da CoinGecko. `fetchedAt` é o
  * carimbo do câmbio; o BTC tem o seu, porque a cadência dos dois é outra.
  */
 export interface PriceHistory {
   fetchedAt: string
   /** Última busca da série completa da mempool; ausente em cofre antigo. */
   btcFetchedAt?: string
-  btcBrl: [string, number][]
   btcUsd: [string, number][]
   usdcBrl: [string, number][]
 }

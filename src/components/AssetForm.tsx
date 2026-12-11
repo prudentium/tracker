@@ -225,11 +225,7 @@ export default function AssetForm({ initial, assets, onSave, onDelete, onClose }
         source: info.auto ? src : undefined,
         scriptType: script,
         quantity: qty,
-        // Legado em real preservado; nunca convertido.
-        avgPriceBrl: initial?.avgPriceBrl ?? 0,
         avgPriceUsd: initial?.avgPriceUsd,
-        costDate: info.btcBased ? undefined : initial?.costDate,
-        inEquivalent: initial?.inEquivalent,
         updatedAt: info.auto && unchanged ? initial?.updatedAt : undefined,
         addressCount: info.auto && unchanged ? initial?.addressCount : undefined,
         scanCache: info.auto && unchanged ? initial?.scanCache : undefined,

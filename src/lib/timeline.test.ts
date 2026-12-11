@@ -16,7 +16,7 @@ const ev = (
   feeSats: 0, confirmed, time: confirmed ? time : undefined, refs: ['0/0'],
 })
 const asset = (events: BtcTxEvent[], kind: Asset['kind'] = 'btc-onchain'): Asset => ({
-  id: Math.random().toString(), kind, label: 'BTC', quantity: 0, avgPriceBrl: 0,
+  id: Math.random().toString(), kind, label: 'BTC', quantity: 0,
   txHistory: { source: 'x', counts: [], events },
 })
 const series: [string, number][] = [
@@ -63,11 +63,11 @@ describe('preço do BTC com movimentos marcados', () => {
 
   it('compra manual com data marca o dia com o mesmo ponto; sem data não marca', () => {
     const lbtc: Asset = {
-      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.02, avgPriceBrl: 0,
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.02,
       purchases: [
-        { date: '2026-12-03', sats: 12_000, usdPerBtc: 100_000, real: false },
-        { date: '2026-12-03', sats: 3_000, depix: 300, usdPerBtc: 90_000, real: true },
-        { sats: 50_000, usdPerBtc: 90_000, real: false },
+        { date: '2026-12-03', sats: 12_000, usdPerBtc: 100_000 },
+        { date: '2026-12-03', sats: 3_000, depix: 300, usdPerBtc: 90_000 },
+        { sats: 50_000, usdPerBtc: 90_000 },
       ],
     }
     const points = btcPriceWindow(series, [lbtc], 30, undefined, now)
@@ -133,13 +133,13 @@ describe('série de sats por evento', () => {
       },
     ]
     return {
-      id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc, avgPriceBrl: 0,
+      id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc,
       txHistory: { source: 'x', counts, events },
       ...extra,
     }
   }
   const lbtc = (qtyBtc: number, purchases: Asset['purchases']): Asset => ({
-    id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: qtyBtc, avgPriceBrl: 0, purchases,
+    id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: qtyBtc, purchases,
   })
   const total = (s: ReturnType<typeof btcSatsSeries>, date: string) => s.points.find((p) => p.date === date)?.total
 
@@ -207,7 +207,7 @@ describe('série de sats por evento', () => {
   it('compra sem data fora da série; Lightning fora do total', () => {
     const s = btcSatsSeries([
       lbtc(0.0005, [{ date: '2026-12-03', sats: 12_000 }, { sats: 30_000 }]),
-      { id: 'ln', kind: 'lightning', label: 'Lightning', quantity: 0.001, avgPriceBrl: 0 },
+      { id: 'ln', kind: 'lightning', label: 'Lightning', quantity: 0.001 },
     ], 'all', now)
     expect(s.totalNow).toBe(50_000)
     expect(total(s, '2026-12-02')).toBe(38_000)
@@ -281,7 +281,7 @@ describe('reclassificação manual de evento', () => {
       },
     ]
     return {
-      id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc, avgPriceBrl: 0,
+      id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc,
       txHistory: { source: 'x', counts, events },
       ...extra,
     }
@@ -353,7 +353,7 @@ describe('reclassificação manual de evento', () => {
 
   it('própria manual não é Liquid por marcar; compra continua candidata', () => {
     const lbtcAsset: Asset = {
-      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.0001, avgPriceBrl: 0,
+      id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.0001,
       purchases: [{ date: '2026-12-03', sats: 10_000 }],
     }
     const own = btcSatsSeries([
@@ -382,7 +382,7 @@ describe('snapshot de patrimônio numa data', () => {
       },
     ]
     return {
-      id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc, avgPriceBrl: 0,
+      id, kind: 'btc-onchain', label: 'BTC', quantity: qtyBtc,
       txHistory: { source: 'x', counts, events },
       ...extra,
     }
@@ -421,7 +421,7 @@ describe('snapshot de patrimônio numa data', () => {
 
   it('antes do primeiro dia coberto, com cobertura parcial: sem número, com o aviso', () => {
     const partial: Asset = {
-      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00008, avgPriceBrl: 0,
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00008,
       txHistory: {
         source: 'x',
         // O servidor diz 5 confirmados, só 2 conhecidos: parcial.
@@ -447,7 +447,7 @@ describe('snapshot de patrimônio numa data', () => {
 
   it('âncora no saldo confirmado, nunca na quantidade: o pendente de hoje fica fora', () => {
     const pending: Asset = {
-      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00013, avgPriceBrl: 0,
+      id: 'w', kind: 'btc-onchain', label: 'BTC', quantity: 0.00013,
       txHistory: {
         source: 'x',
         counts: [{ ref: '0/0', chain: 2, mempool: 1, chainSats: 8_000, mempoolSats: 5_000, complete: true }],
@@ -496,7 +496,7 @@ describe('snapshot de patrimônio numa data', () => {
 
   it('Liquid ligada: só o lado on-chain; por marcar, o aviso de dupla contagem', () => {
     const txid = 't'.repeat(64)
-    const lbtc: Asset = { id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00015, avgPriceBrl: 0 }
+    const lbtc: Asset = { id: 'l', kind: 'lbtc', label: 'L-BTC', quantity: 0.00015 }
     const linked = [
       wallet('w', 0.00015, [ev('t', noon(2026, 12, 4), 15_000)], {
         liquidLinks: [{ txid, lbtcId: 'l', sats: 15_000, feeSats: 0, date: '2026-12-04' }],

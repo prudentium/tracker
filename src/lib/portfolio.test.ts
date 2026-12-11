@@ -24,7 +24,6 @@ const asset = (partial: Partial<Asset>): Asset => ({
   kind: 'btc-onchain',
   label: 'teste',
   quantity: 0,
-  avgPriceBrl: 0,
   ...partial,
 })
 
@@ -67,7 +66,7 @@ describe('portfolio: valuation', () => {
 
   it('custo guardado é ignorado no valor e continua no ativo', () => {
     const depix = valueAsset(
-      asset({ id: '1', kind: 'depix', quantity: 5000, avgPriceUsd: 0.25, costDate: '2026-01-10' }),
+      asset({ id: '1', kind: 'depix', quantity: 5000, avgPriceUsd: 0.25 }),
       prices,
     )
     const usdc = valueAsset(asset({ id: '2', kind: 'usdc-base', quantity: 1000, avgPriceUsd: 0.9 }), prices)
@@ -77,7 +76,6 @@ describe('portfolio: valuation', () => {
     }
     // O dado continua no ativo; só o cálculo ignora.
     expect(depix.asset.avgPriceUsd).toBe(0.25)
-    expect(depix.asset.costDate).toBe('2026-01-10')
   })
 
   it('sem cotação, total é zero, não perda de 100%', () => {
@@ -90,8 +88,7 @@ describe('portfolio: valuation', () => {
       valueAsset(asset({ id: '1', quantity: 0.5 }), prices),
       valueAsset(asset({ id: '2', kind: 'lightning', quantity: 0.1 }), prices),
       valueAsset(asset({ id: '3', kind: 'usdc-base', quantity: 1000 }), prices),
-      // inEquivalent é legado preservado no cofre; não exclui mais nada.
-      valueAsset(asset({ id: '4', kind: 'depix', quantity: 5000, inEquivalent: false }), prices),
+      valueAsset(asset({ id: '4', kind: 'depix', quantity: 5000 }), prices),
     ]
     const b = breakdown(vals)
     expect(b.btc.sats).toBe(60_000_000)
@@ -119,7 +116,6 @@ describe('portfolio: médio aprox. de todos os BTC', () => {
   })
   const history = {
     fetchedAt: '2026-12-09T12:00:00.000Z',
-    btcBrl: [] as [string, number][],
     btcUsd: [
       ['2026-12-01', 90_000],
       ['2026-12-05', 95_000],
@@ -154,7 +150,7 @@ describe('portfolio: médio aprox. de todos os BTC', () => {
       quantity: 0.003,
       avgPriceUsd: 90_000,
       purchases: [
-        { date: '2026-12-01', sats: 100_000, depix: 440, usdPerBtc: 80_000, real: true },
+        { date: '2026-12-01', sats: 100_000, depix: 440, usdPerBtc: 80_000 },
         { date: '2026-12-05', sats: 100_000, depix: 550 },
         { date: '2026-12-08', sats: 100_000 },
       ],
@@ -164,6 +160,32 @@ describe('portfolio: médio aprox. de todos os BTC', () => {
       unknownSats: 0,
       knownSats: 300_000,
     })
+  })
+
+  it('lote parcialmente gasto não volta a pesar na linha', () => {
+    // Compra de 100.000 sats com 40.000 restantes a 100 mil + 50.000 sem
+    // preço: só os 40.000 pesam; os 60.000 gastos não voltam.
+    const lbtc = asset({
+      id: 'l',
+      kind: 'lbtc',
+      quantity: 0.0009,
+      purchases: [
+        { date: '2026-12-01', sats: 100_000, depix: 550, usdPerBtc: 100_000, remainingSats: 40_000 },
+        { sats: 50_000, remainingSats: 50_000 },
+      ],
+    })
+    expect(btcAverage([lbtc], history)).toEqual({ priceUsd: 100_000, unknownSats: 50_000, knownSats: 40_000 })
+    // Lote zerado não pesa nada: sem custo conhecido, a linha some.
+    const spent = asset({
+      id: 'l',
+      kind: 'lbtc',
+      quantity: 0.0005,
+      purchases: [
+        { date: '2026-12-01', sats: 100_000, depix: 550, usdPerBtc: 100_000, remainingSats: 0 },
+        { sats: 50_000, remainingSats: 50_000 },
+      ],
+    })
+    expect(btcAverage([spent], history)).toBeUndefined()
   })
 
   it('Lightning usa o médio guardado; sem ele, fica fora e é dito', () => {
@@ -334,7 +356,7 @@ describe('portfolio: histórico parcial', () => {
     const vals = [valueAsset(partialAsset(), prices)]
     expect(vals[0].coverage).toMatchObject({ partial: true, reason: 'incompleto' })
     // A correção de US$ 80 mil precifica o evento conhecido: linha a 80 mil.
-    const history = { fetchedAt: prices.updatedAt, btcBrl: [], btcUsd: [], usdcBrl: [] }
+    const history = { fetchedAt: prices.updatedAt, btcUsd: [], usdcBrl: [] }
     expect(btcAverage([partialAsset()], history)).toEqual({
       priceUsd: 80_000,
       unknownSats: 0,
