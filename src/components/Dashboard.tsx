@@ -15,6 +15,7 @@ import {
 } from '../lib/liquid'
 import { btcAverage, breakdown, KIND_INFO, recordTodaySnapshot, refreshAll, totals, valueAsset, type RefreshProgress } from '../lib/portfolio'
 import type { Asset, TxLabel, VaultData } from '../lib/types'
+import { focusReturnTarget } from '../lib/focus'
 import Summary from './Summary'
 import Breakdown from './Breakdown'
 import Goals from './Goals'
@@ -54,6 +55,19 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const [privacy, setPrivacy] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [snapshot, setSnapshot] = useState(false)
+  // Foco de volta a quem abriu a tela que fechou: a linha do ativo ao
+  // voltar do detalhe, o botão Privacidade ao voltar da Privacidade.
+  // Sem rolar (o helper usa preventScroll): a rolagem já é guardada.
+  const prevDetailId = useRef<string | null>(null)
+  useEffect(() => {
+    if (prevDetailId.current && !detailId) focusReturnTarget(`asset-${prevDetailId.current}`)
+    prevDetailId.current = detailId
+  }, [detailId])
+  const prevPrivacy = useRef(false)
+  useEffect(() => {
+    if (prevPrivacy.current && !privacy) focusReturnTarget('privacy')
+    prevPrivacy.current = privacy
+  }, [privacy])
   const [leaving, setLeaving] = useState(false)
   const leaveTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(leaveTimer.current), [])
@@ -499,6 +513,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                 <div className="flex flex-col divide-y divide-border overflow-hidden rounded-xl bg-surface">
                   <button
                     type="button"
+                    data-focus-return="privacy"
                     onClick={() => setPrivacy(true)}
                     className="flex h-12 items-center gap-3 px-4 text-left text-sm active:bg-surface-2"
                   >

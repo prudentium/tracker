@@ -64,6 +64,12 @@ describe('Goals', () => {
     expect(html).not.toContain('50,0%')
   })
 
+  it('meta com 2 casas: 50% lê "50,00%", nunca "50,0%"', () => {
+    const html = render()
+    expect(html).toContain('50,00%')
+    expect(html).not.toContain('50,0%')
+  })
+
   it('mês corrente diz até que dia vai; o % diz de quando é o saldo', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 9, 18, 0, 0))

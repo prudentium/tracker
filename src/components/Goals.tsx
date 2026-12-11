@@ -180,7 +180,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
           <>
             <div className="tabular flex items-baseline justify-between gap-3">
               <p className="text-[28px] leading-none font-semibold tracking-tight">
-                {hidden ? <HiddenValue /> : `${(pct * 100).toFixed(1).replace('.', ',')}%`}
+                {hidden ? <HiddenValue /> : `${(pct * 100).toFixed(2).replace('.', ',')}%`}
               </p>
               <p className="text-right text-[13px] text-muted">
                 {h(fmtSats(btcSats))} de {h(fmtSats(goal))}

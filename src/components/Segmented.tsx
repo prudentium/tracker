@@ -98,7 +98,7 @@ export default function Segmented<T extends string>({ value, options, onChange, 
             type="button"
             aria-pressed={value === v}
             onClick={() => onChange(v)}
-            className={`relative min-h-9 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap ${value === v ? 'text-foreground' : 'text-muted'}`}
+            className={`relative min-h-11 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap ${value === v ? 'text-foreground' : 'text-muted'}`}
           >
             {text}
           </button>

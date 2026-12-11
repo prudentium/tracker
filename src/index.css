@@ -7,7 +7,14 @@
   --color-surface-2: #2c2c2e;
   --color-border: #38383a;
   --color-foreground: #ffffff;
-  --color-muted: #8e8e93;
+  /*
+   * Apagado legível: #8e8e93 media 4,27:1 sobre surface-2, abaixo dos
+   * 4,5:1; #a1a1aa mede 5,44:1 sobre surface-2 (o pior fundo onde o
+   * texto apagado aparece), 6,64:1 sobre surface e 8,19:1 sobre preto.
+   * Um cinza mais escuro pioraria — #525252 mede 1,78:1 sobre
+   * surface-2 — porque neste app o fundo é escuro, não claro.
+   */
+  --color-muted: #a1a1aa;
   --color-primary: #f7931a;
   --color-primary-foreground: #000000;
   --color-gain: #30d158;
