@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { ChevronLeft, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
-import { HIDDEN, fmtDay, fmtQty, fmtSats, fmtUsd, parseNumber, relativeTime } from '../lib/format'
-import { looksLikeLiquidTransfer } from '../lib/liquid'
+import { HIDDEN, fmtDay, fmtQty, fmtQty2, fmtSats, fmtUsd, parseNumber, relativeTime } from '../lib/format'
+import { looksLikeLiquidTransfer, type LinkedTransfer, type PurchasePatch } from '../lib/liquid'
 import { isInflow } from '../lib/pl'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { Asset, BtcTxEvent } from '../lib/types'
 import AssetIcon from './AssetIcon'
+import PurchaseEditor from './PurchaseEditor'
 
 interface Props {
   val: AssetValuation
@@ -20,6 +21,13 @@ interface Props {
   /** Marca a entrada como vinda do Liquid; devolve o erro, se recusar. */
   onLink?: (txid: string, sentSats: number) => string | undefined
   onUnlink?: (txid: string) => void
+  /** Saldo DePix guardado, para o editor da compra; ausente sem ativo DePix. */
+  depixBalance?: number
+  /** Edita uma compra do recibo; devolve o erro, se recusar. */
+  onEditPurchase?: (index: number, patch: PurchasePatch) => string | undefined
+  onDeletePurchase?: (index: number) => void
+  /** Transferências ligadas por compra, pelos lotes FIFO. */
+  purchaseLinks?: { index: number; links: LinkedTransfer[] }[]
 }
 
 /** Começo e fim bastam para reconhecer; o meio só sob demanda. */
@@ -65,7 +73,7 @@ function MoveDot({ kind, pending }: { kind: BtcTxEvent['kind']; pending: boolean
  * busca rede: saldo e movimentos vêm do que a atualização já guardou
  * no cofre. No modo oculto some a história inteira, não só os algarismos.
  */
-export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink }: Props) {
+export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink, depixBalance, onEditPurchase, onDeletePurchase, purchaseLinks }: Props) {
   const { asset } = val
   const info = KIND_INFO[asset.kind]
   const [revealed, setRevealed] = useState(false)
@@ -74,10 +82,19 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
   const [openLink, setOpenLink] = useState<string | null>(null)
   const [sent, setSent] = useState('')
   const [linkError, setLinkError] = useState('')
+  // Compra do recibo aberta no editor; o índice é a identidade dela no
+  // cofre e não muda com a ordem da lista.
+  const [editingPurchase, setEditingPurchase] = useState<number | null>(null)
   const h = (s: string) => (hidden ? HIDDEN : s)
   const events = asset.txHistory?.events ?? []
   const shown = recentEvents(events)
-  const lastPurchase = asset.kind === 'lbtc' ? asset.purchases?.at(-1) : undefined
+  const purchases = asset.kind === 'lbtc' ? asset.purchases ?? [] : []
+  // Recibo: mais recentes primeiro, sem data por último.
+  const sortedPurchases = purchases
+    .map((purchase, index) => ({ purchase, index }))
+    .sort((a, b) => (b.purchase.date ?? '').localeCompare(a.purchase.date ?? '') || b.index - a.index)
+  const lastPurchase = sortedPurchases[0]?.purchase
+  const linksOf = (index: number) => purchaseLinks?.find((x) => x.index === index)?.links ?? []
   const linkOf = (txid: string) => (asset.liquidLinks ?? []).find((l) => l.txid === txid)
   const lbtcSats = lbtc ? Math.round(lbtc.quantity * 1e8) : 0
 
@@ -160,19 +177,55 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
       <section aria-label="Registros" className="flex flex-col gap-2">
         <div className="flex flex-col gap-2 rounded-2xl bg-surface p-4">
           <p className="tabular text-sm text-muted">
-            {(asset.purchases?.length ?? 0) === 1 ? '1 compra registrada' : `${asset.purchases?.length} compras registradas`}
+            {`${purchases.length} ${purchases.length === 1 ? 'compra' : 'compras'}`}
             {' · '}última {lastPurchase.date ? `em ${fmtDay(lastPurchase.date)}` : 'sem data'}: {fmtSats(lastPurchase.sats)}
-            {/* Compra nova não guarda preço: sem ele, não há origem de
-                custo para afirmar — nem "real", nem "mercado". */}
-            {lastPurchase.usdPerBtc !== undefined && (
+            {lastPurchase.depix !== undefined && (
               <>
                 {' · '}
-                {lastPurchase.real ? 'custo real' : 'mercado na entrada'}
+                {fmtQty2(lastPurchase.depix)} DePix
               </>
             )}
           </p>
         </div>
+        <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl bg-surface">
+          {sortedPurchases.map(({ purchase, index }) => (
+            <li key={index}>
+              <button
+                type="button"
+                onClick={() => setEditingPurchase(index)}
+                className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2.5 text-left"
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  {/* Uma compra é uma entrada: o mesmo ponto cheio branco
+                      dos Movimentos e do gráfico. */}
+                  <MoveDot kind="receive" pending={false} />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-[15px] font-medium">
+                      {purchase.date ? fmtDay(purchase.date) : 'sem data'}
+                    </span>
+                    <span className="text-xs text-muted">
+                      {purchase.depix !== undefined ? `${fmtQty2(purchase.depix)} DePix` : 'sem DePix'}
+                    </span>
+                  </span>
+                </span>
+                <span className="tabular shrink-0 text-[15px] whitespace-nowrap">{fmtSats(purchase.sats)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="px-1 text-xs text-muted">Toque numa compra para editar ou apagar.</p>
       </section>
+      )}
+
+      {editingPurchase !== null && purchases[editingPurchase] && onEditPurchase && onDeletePurchase && (
+        <PurchaseEditor
+          purchase={purchases[editingPurchase]}
+          linked={linksOf(editingPurchase)}
+          depixBalance={depixBalance}
+          onSave={(patch) => onEditPurchase(editingPurchase, patch)}
+          onDelete={() => onDeletePurchase(editingPurchase)}
+          onClose={() => setEditingPurchase(null)}
+        />
       )}
 
       {asset.kind === 'btc-onchain' && !hidden && (

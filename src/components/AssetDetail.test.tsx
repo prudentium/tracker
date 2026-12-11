@@ -157,7 +157,7 @@ describe('AssetDetail', () => {
     expect(html).not.toContain('Origem pública')
   })
 
-  it('L-BTC mostra as compras registradas, com custo real ou mercado; oculto esconde', () => {
+  it('L-BTC mostra o recibo completo, mais recente primeiro, sem custo; oculto esconde', () => {
     const lbtc: AssetValuation = {
       ...val,
       asset: {
@@ -174,19 +174,30 @@ describe('AssetDetail', () => {
       },
     }
     const html = render(lbtc)
-    expect(html).toContain('2 compras registradas')
-    expect(html).toContain('custo real')
+    // Resumo no formato do PR C, com o DePix da última; o fragmento de
+    // custo some mesmo com preço guardado e congelado no cofre.
+    expect(html).toContain('2 compras · última em 10/12/2026: 100.000 sats · 550,00 DePix')
+    expect(html).not.toContain('custo real')
+    expect(html).not.toContain('mercado na entrada')
+    // Lista completa, mais recente primeiro, com data, sats e DePix.
+    expect(html).toContain('09/12/2026')
+    expect(html).toContain('10/12/2026')
+    expect(html.indexOf('10/12/2026')).toBeLessThan(html.indexOf('09/12/2026'))
+    expect(html).toContain('50.000 sats')
     expect(html).toContain('100.000 sats')
-    expect(render(lbtc, true)).not.toContain('compras registradas')
+    expect(html).toContain('550,00 DePix')
+    expect(html).toContain('sem DePix')
+    expect(html).toContain('Toque numa compra para editar ou apagar.')
+    expect(render(lbtc, true)).not.toContain('compras')
     const uma: AssetValuation = {
       ...lbtc,
       asset: { ...lbtc.asset, purchases: [{ date: '2026-12-09', sats: 50_000, usdPerBtc: 90_000, real: false }] },
     }
-    expect(render(uma)).toContain('1 compra registrada')
-    expect(render(uma)).toContain('mercado na entrada')
+    expect(render(uma)).toContain('1 compra · última em 09/12/2026: 50.000 sats')
+    expect(render(uma)).not.toContain('mercado na entrada')
   })
 
-  it('L-BTC: compra sem data mostra "sem data", não inventa dia', () => {
+  it('L-BTC: compra sem data mostra "sem data", não inventa dia, e fica por último', () => {
     const semData: AssetValuation = {
       ...val,
       asset: {
@@ -200,9 +211,20 @@ describe('AssetDetail', () => {
       },
     }
     const html = render(semData)
-    expect(html).toContain('1 compra registrada')
-    expect(html).toContain('última sem data')
+    expect(html).toContain('1 compra · última sem data: 50.000 sats')
     expect(html).not.toContain('última em')
+    const duas: AssetValuation = {
+      ...semData,
+      asset: {
+        ...semData.asset,
+        purchases: [
+          { sats: 10_000 },
+          { date: '2026-12-09', sats: 20_000 },
+        ],
+      },
+    }
+    const htmlDuas = render(duas)
+    expect(htmlDuas.indexOf('09/12/2026')).toBeLessThan(htmlDuas.indexOf('sem data'))
   })
 
   it('L-BTC: compra sem preço guardado não afirma origem de custo', () => {
@@ -219,8 +241,7 @@ describe('AssetDetail', () => {
       },
     }
     const html = render(semPreco)
-    expect(html).toContain('1 compra registrada')
-    expect(html).toContain('50.000 sats')
+    expect(html).toContain('1 compra · última em 10/12/2026: 50.000 sats · 350,00 DePix')
     expect(html).not.toContain('custo real')
     expect(html).not.toContain('mercado na entrada')
   })

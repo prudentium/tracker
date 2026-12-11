@@ -1,19 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import type { Asset, BtcTxEvent, LbtcPurchase } from './types'
 import {
+  allLinkedTransfers,
   applyLbtcOutflow,
   applyLbtcSave,
+  creditDepix,
   debitDepix,
+  deleteLbtcPurchase,
+  editLbtcPurchase,
   lbtcLots,
   lbtcOpeningAvg,
   lbtcOutflowCost,
   lbtcPurchase,
   linkLiquidTransfer,
+  linkedPurchases,
   looksLikeLiquidTransfer,
   planLbtcEntry,
   purchaseUsdPerBtc,
   realCostUsdPerBtc,
   unlinkLiquidTransfer,
+  type LinkedTransfer,
 } from './liquid'
 
 // Txid inventado, 64 hex; nenhum movimento de ninguém.
@@ -510,5 +516,243 @@ describe('unlinkLiquidTransfer', () => {
     expect(back.find((a) => a.id === 'l')?.purchases).toEqual([{ ...compras[0], remainingSats: 99_000 }])
     // Desfazer o que não foi marcado não muda nada.
     expect(unlinkLiquidTransfer(back, 'o', txid(1))).toBe(back)
+  })
+})
+
+describe('creditDepix', () => {
+  it('devolve ao primeiro DePix; sem DePix, nada muda', () => {
+    const depix: Asset = { id: 'd', kind: 'depix', label: 'DePix', quantity: 1000, avgPriceBrl: 0 }
+    expect(creditDepix([depix], 350)[0].quantity).toBe(1350)
+    expect(creditDepix([lbtc()], 350)).toEqual([lbtc()])
+    expect(creditDepix([depix], 0)).toEqual([depix])
+  })
+})
+
+describe('linkedPurchases', () => {
+  const link = (n: number, sats: number, date: string): LinkedTransfer => ({
+    txid: txid(n),
+    lbtcId: 'l',
+    sats,
+    date,
+    label: 'On-chain',
+  })
+
+  it('ligação de uma compra só marca só ela', () => {
+    // O saldo já baixou pela ligação, como no app: 100.000 entraram, 60.000 saíram.
+    const a = lbtc({ quantity: 0.0004, purchases: [lbtcPurchase('2026-12-01', 100_000, 550)] })
+    expect(linkedPurchases(a, [link(1, 60_000, '2026-12-02')])).toEqual([{ index: 0, links: [link(1, 60_000, '2026-12-02')] }])
+  })
+
+  it('ligação que atravessa duas compras marca as duas', () => {
+    const a = lbtc({
+      quantity: 0.0003,
+      purchases: [lbtcPurchase('2026-12-01', 100_000), lbtcPurchase('2026-12-02', 50_000)],
+    })
+    const l = link(1, 120_000, '2026-12-03')
+    expect(linkedPurchases(a, [l])).toEqual([
+      { index: 0, links: [l] },
+      { index: 1, links: [l] },
+    ])
+  })
+
+  it('ligação que saiu só da abertura não marca compra nenhuma', () => {
+    // Abertura de 200.000, compra de 100.000, ligação de 150.000: o saldo
+    // ficou em 150.000 e a compra segue inteira.
+    const a = lbtc({ quantity: 0.0015, purchases: [lbtcPurchase('2026-12-01', 100_000)] })
+    expect(linkedPurchases(a, [link(1, 150_000, '2026-12-02')])).toEqual([])
+  })
+
+  it('compra com data depois da entrada não existia quando os sats saíram', () => {
+    const a = lbtc({
+      quantity: 0.0005,
+      purchases: [lbtcPurchase('2026-12-01', 100_000), lbtcPurchase('2026-12-10', 50_000)],
+    })
+    expect(linkedPurchases(a, [link(1, 100_000, '2026-12-05')]).map((x) => x.index)).toEqual([0])
+  })
+
+  it('compra já gasta continua marcada: o registro é da entrada, não do resto', () => {
+    const a = lbtc({
+      quantity: 0.0005,
+      purchases: [{ ...lbtcPurchase('2026-12-01', 100_000, 550), remainingSats: 0 }, lbtcPurchase('2026-12-02', 50_000)],
+    })
+    expect(linkedPurchases(a, [link(1, 100_000, '2026-12-03')]).map((x) => x.index)).toEqual([0])
+  })
+
+  it('sem ligação ou sem compra, nada marcado', () => {
+    const a = lbtc({ quantity: 0.001, purchases: [lbtcPurchase('2026-12-01', 100_000)] })
+    expect(linkedPurchases(a, [])).toEqual([])
+    expect(linkedPurchases(lbtc({ quantity: 0.001 }), [link(1, 50_000, '2026-12-02')])).toEqual([])
+  })
+
+  it('allLinkedTransfers junta as marcações com o rótulo do on-chain', () => {
+    const linked = linkLiquidTransfer([onchain(), lbtc({ quantity: 0.001, purchases: [lbtcPurchase('2026-12-01', 100_000)] })], 'o', txid(1), 100_000)
+    expect('error' in linked).toBe(false)
+    if ('error' in linked) return
+    expect(allLinkedTransfers(linked.assets)).toEqual([
+      { txid: txid(1), lbtcId: 'l', sats: 100_000, date: '2026-12-10', label: 'On-chain' },
+    ])
+  })
+})
+
+describe('editLbtcPurchase', () => {
+  const depix: Asset = { id: 'd', kind: 'depix', label: 'DePix', quantity: 1000, avgPriceBrl: 0 }
+  const base = () =>
+    lbtc({ quantity: 0.001, purchases: [lbtcPurchase('2026-12-01', 100_000, 350)] })
+
+  it('editar sats ajusta o saldo pela diferença; sem resto, o lote some do registro', () => {
+    const up = editLbtcPurchase([base(), depix], 'l', 0, { sats: 120_000, depix: 350, date: '2026-12-01' })
+    expect('error' in up).toBe(false)
+    if ('error' in up) return
+    expect(up.assets.find((a) => a.id === 'l')?.quantity).toBeCloseTo(0.0012, 8)
+    expect(up.assets.find((a) => a.id === 'l')?.purchases?.[0]).toEqual({ date: '2026-12-01', sats: 120_000, depix: 350 })
+    const down = editLbtcPurchase([base(), depix], 'l', 0, { sats: 60_000, depix: 350, date: '2026-12-01' })
+    expect('error' in down).toBe(false)
+    if ('error' in down) return
+    expect(down.assets.find((a) => a.id === 'l')?.quantity).toBeCloseTo(0.0006, 8)
+  })
+
+  it('editar DePix cobra a diferença, ou devolve; sem saldo, recusa', () => {
+    const up = editLbtcPurchase([base(), depix], 'l', 0, { sats: 100_000, depix: 500, date: '2026-12-01' })
+    expect('error' in up).toBe(false)
+    if ('error' in up) return
+    expect(up.assets.find((a) => a.id === 'd')?.quantity).toBe(850)
+    const down = editLbtcPurchase([base(), depix], 'l', 0, { sats: 100_000, depix: 100, date: '2026-12-01' })
+    expect('error' in down).toBe(false)
+    if ('error' in down) return
+    expect(down.assets.find((a) => a.id === 'd')?.quantity).toBe(1250)
+    const semSaldo = editLbtcPurchase([base(), depix], 'l', 0, { sats: 100_000, depix: 2000, date: '2026-12-01' })
+    expect(semSaldo).toEqual({ error: 'DePix pago maior que o saldo DePix (1.000).' })
+  })
+
+  it('editar data troca o dia; tirar a data deixa sem data', () => {
+    const troca = editLbtcPurchase([base()], 'l', 0, { sats: 100_000, depix: 350, date: '2026-12-05' })
+    expect('error' in troca).toBe(false)
+    if ('error' in troca) return
+    expect(troca.assets.find((a) => a.id === 'l')?.purchases?.[0].date).toBe('2026-12-05')
+    const semData = editLbtcPurchase([base()], 'l', 0, { sats: 100_000, depix: 350 })
+    expect('error' in semData).toBe(false)
+    if ('error' in semData) return
+    expect('date' in (semData.assets.find((a) => a.id === 'l')?.purchases?.[0] ?? {})).toBe(false)
+  })
+
+  it('editar compra já gasta: o teto é o que resta, o que saiu não volta', () => {
+    const gasto = lbtc({
+      quantity: 0.0004,
+      purchases: [{ ...lbtcPurchase('2026-12-01', 100_000, 350), remainingSats: 40_000 }],
+    })
+    const r = editLbtcPurchase([gasto, depix], 'l', 0, { sats: 80_000, depix: 350, date: '2026-12-01' })
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    // 60.000 já saíram: de 80.000 novos, restam 20.000; o saldo cai 20.000.
+    expect(r.assets.find((a) => a.id === 'l')?.quantity).toBeCloseTo(0.0002, 8)
+    expect(r.assets.find((a) => a.id === 'l')?.purchases?.[0].remainingSats).toBe(20_000)
+    const abaixo = editLbtcPurchase([gasto, depix], 'l', 0, { sats: 50_000, depix: 350, date: '2026-12-01' })
+    expect('error' in abaixo).toBe(false)
+    if ('error' in abaixo) return
+    expect(abaixo.assets.find((a) => a.id === 'l')?.quantity).toBe(0)
+    expect(abaixo.assets.find((a) => a.id === 'l')?.purchases?.[0].remainingSats).toBe(0)
+  })
+
+  it('preço guardado da compra antiga fica congelado; compra inexistente ou zero recusa', () => {
+    const antiga = lbtc({
+      quantity: 0.001,
+      purchases: [{ date: '2026-12-01', sats: 100_000, depix: 350, usdPerBtc: 90_000, real: true }],
+    })
+    const r = editLbtcPurchase([antiga], 'l', 0, { sats: 110_000, depix: 350, date: '2026-12-01' })
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    expect(r.assets.find((a) => a.id === 'l')?.purchases?.[0]).toEqual({
+      date: '2026-12-01',
+      sats: 110_000,
+      depix: 350,
+      usdPerBtc: 90_000,
+      real: true,
+    })
+    expect(editLbtcPurchase([base()], 'l', 3, { sats: 1 })).toEqual({ error: 'Compra não encontrada' })
+    expect(editLbtcPurchase([base()], 'l', 0, { sats: 0 })).toEqual({ error: 'Quantidade inválida' })
+  })
+})
+
+describe('deleteLbtcPurchase', () => {
+  const depix: Asset = { id: 'd', kind: 'depix', label: 'DePix', quantity: 1000, avgPriceBrl: 0 }
+
+  it('apagar devolve o DePix e tira o saldo; última compra some do registro', () => {
+    const r = deleteLbtcPurchase(
+      [lbtc({ quantity: 0.001, purchases: [lbtcPurchase('2026-12-01', 100_000, 350)] }), depix],
+      'l',
+      0,
+    )
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    expect(r.assets.find((a) => a.id === 'l')?.quantity).toBe(0)
+    expect(r.assets.find((a) => a.id === 'l')?.purchases).toBeUndefined()
+    expect(r.assets.find((a) => a.id === 'd')?.quantity).toBe(1350)
+  })
+
+  it('apagar compra já gasta tira só o que resta; o que saiu fica onde está', () => {
+    const gasto = lbtc({
+      quantity: 0.0004,
+      purchases: [{ ...lbtcPurchase('2026-12-01', 100_000, 350), remainingSats: 40_000 }],
+    })
+    const r = deleteLbtcPurchase([gasto, depix], 'l', 0)
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    expect(r.assets.find((a) => a.id === 'l')?.quantity).toBe(0)
+    // O DePix volta inteiro: foi pago pela compra, não pelo que restou.
+    expect(r.assets.find((a) => a.id === 'd')?.quantity).toBe(1350)
+  })
+
+  it('apagar compra ligada desmarca a transferência; a entrada on-chain fica', () => {
+    const comCompra = lbtc({ quantity: 0.001, purchases: [lbtcPurchase('2026-12-01', 100_000, 550)] })
+    const linked = linkLiquidTransfer([onchain(), comCompra], 'o', txid(1), 100_000)
+    expect('error' in linked).toBe(false)
+    if ('error' in linked) return
+    const r = deleteLbtcPurchase([...linked.assets, depix], 'l', 0)
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    const on = r.assets.find((a) => a.id === 'o')
+    expect(on?.liquidLinks).toBeUndefined()
+    // A entrada continua no histórico, como entrada comum.
+    expect(on?.txHistory?.events).toHaveLength(1)
+    expect(on?.txHistory?.events[0].kind).toBe('receive')
+    expect(r.assets.find((a) => a.id === 'l')?.purchases).toBeUndefined()
+    expect(r.assets.find((a) => a.id === 'd')?.quantity).toBe(1550)
+  })
+
+  it('apagar compra sem ligação não toca nas ligações das outras', () => {
+    const on50: Asset = onchain({
+      txHistory: {
+        source: 'x',
+        counts: [],
+        events: [
+          {
+            txid: txid(2),
+            kind: 'receive',
+            netSats: 50_000,
+            inSats: 50_000,
+            outSats: 0,
+            feeSats: 0,
+            confirmed: true,
+            time: Math.floor(new Date('2026-12-03T12:00:00').getTime() / 1000),
+            refs: ['0/0'],
+          } satisfies BtcTxEvent,
+        ],
+      },
+    })
+    const comCompras = lbtc({
+      quantity: 0.0015,
+      purchases: [lbtcPurchase('2026-12-01', 100_000), lbtcPurchase('2026-12-02', 50_000)],
+    })
+    const linked = linkLiquidTransfer([on50, comCompras], 'o', txid(2), 50_000)
+    expect('error' in linked).toBe(false)
+    if ('error' in linked) return
+    // A ligação consumiu a compra mais velha; apagar a mais nova não a toca.
+    const r = deleteLbtcPurchase(linked.assets, 'l', 1)
+    expect('error' in r).toBe(false)
+    if ('error' in r) return
+    expect(r.assets.find((a) => a.id === 'o')?.liquidLinks).toHaveLength(1)
+    // Saldo era 100.000 depois da ligação; apagar B (50.000) deixa 50.000.
+    expect(r.assets.find((a) => a.id === 'l')?.quantity).toBeCloseTo(0.0005, 8)
+    expect(r.assets.find((a) => a.id === 'l')?.purchases).toHaveLength(1)
   })
 })
