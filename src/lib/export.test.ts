@@ -42,6 +42,32 @@ describe('export: CSV sem custo nem L/P', () => {
     expect(csv).not.toContain('BRL')
   })
 
+  it('Lightning fora do TOTAL, com linha própria Para gastar logo depois', () => {
+    const comLn: VaultData = {
+      ...data,
+      assets: [...data.assets, { id: '5', kind: 'lightning', label: 'Lightning', quantity: 0.0015 }],
+    }
+    const csv = buildCsv(comLn)
+    const lines = csv.replace(/^\uFEFF/, '').split('\r\n')
+    // A linha do ativo continua lá, com o valor dele.
+    expect(lines[5]).toContain('Lightning;Lightning;0,00150000;BTC;150,00;150000;')
+    // O TOTAL não muda: 61100,00 / 61100000, sem os 150 do Lightning.
+    expect(lines[6]).toContain('TOTAL;;;;61100,00;61100000;Sem cobertura total de 1')
+    // Logo depois, a linha que fecha a conta: TOTAL + Para gastar = soma das linhas.
+    expect(lines[7]).toBe('Para gastar (Lightning);Lightning;0,00150000;BTC;150,00;150000;')
+  })
+
+  it('sem preços, a linha Para gastar tem valor e sats vazios, nunca 0,00', () => {
+    const { prices: _p, ...semPrecos } = data
+    const comLn: VaultData = {
+      ...semPrecos,
+      assets: [...data.assets, { id: '5', kind: 'lightning', label: 'Lightning', quantity: 0.0015 }],
+    }
+    const csv = buildCsv(comLn)
+    const lines = csv.replace(/^\uFEFF/, '').split('\r\n')
+    expect(lines[7]).toBe('Para gastar (Lightning);Lightning;0,00150000;BTC;;;')
+  })
+
   it('sem preços, valor e sats vazios, nunca 0,00', () => {
     const { prices: _p, ...semPrecos } = data
     const csv = buildCsv(semPrecos)

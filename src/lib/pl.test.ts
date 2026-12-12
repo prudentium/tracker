@@ -176,11 +176,13 @@ describe('pl: na carteira', () => {
     expect('costUsd' in v).toBe(false)
   })
 
-  it('preço médio informado no Lightning entra na linha; on-chain usa o histórico', () => {
-    // Lightning só tem o médio guardado: 0,1 BTC a 250 mil.
+  it('médio informado no Lightning não entra na linha; on-chain usa o histórico', () => {
+    // Lightning é para gastar: nem o médio guardado pesa na linha — não há
+    // linha só de Lightning, e com on-chain junto ele não conta nem como
+    // "sem custo".
     const ln = btcAverage([{ ...a, kind: 'lightning', quantity: 0.1, avgPriceUsd: 250_000 }], history)
-    expect(ln?.priceUsd).toBe(250_000)
-    expect(ln?.knownSats).toBe(10_000_000)
+    expect(ln).toBeUndefined()
+    expect(btcAverage([{ ...a, kind: 'lightning', quantity: 0.1, avgPriceUsd: 250_000 }, a], history)?.priceUsd).toBe(300_000)
     // On-chain com médio informado continua usando as entradas, não o médio.
     expect(btcAverage([{ ...a, avgPriceUsd: 250_000 }], history)?.priceUsd).toBe(300_000)
   })

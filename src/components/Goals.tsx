@@ -13,6 +13,8 @@ interface Props {
   goal?: number
   snapshots: Snapshot[]
   hidden: boolean
+  /** Há Lightning com saldo: o Acúmulo diz que ele fica fora. */
+  hasLightning?: boolean
   onGoal: (n?: number) => void
   onSnapshot: () => void
   /** Editor aberto ao nascer; só os testes abrem sem tocar. */
@@ -39,9 +41,10 @@ const PLOT = 112
  * gráfico da Carteira: os primeiros pontos podem ser de carteira incompleta.
  * O mês corrente diz até que dia a variação vai, e o % da meta diz de
  * quando é o saldo (último registro). Mês sem composição diz "sem detalhe
- * por carteira" em vez de inventar acúmulo.
+ * por carteira" em vez de inventar acúmulo. Lightning é para gastar: não
+ * conta para a meta nem para o Acúmulo.
  */
-export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnapshot, initialEditing = false, initialConfirmDelete = false }: Props) {
+export default function Goals({ btcSats, goal, snapshots, hidden, hasLightning, onGoal, onSnapshot, initialEditing = false, initialConfirmDelete = false }: Props) {
   const [editing, setEditing] = useState(initialEditing)
   const [text, setText] = useState(initialEditing ? goalEditText(goal, hidden) : '')
   const [error, setError] = useState('')
@@ -120,6 +123,9 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
           {goal ? 'Editar' : 'Definir'}
         </button>
       </div>
+      {hasLightning && (
+        <p className="px-1 text-xs text-muted">Acúmulo só conta o guardado. Lightning é para gastar.</p>
+      )}
 
       <div className="flex flex-col gap-3 rounded-xl bg-surface p-4">
         {editing && (
@@ -203,7 +209,7 @@ export default function Goals({ btcSats, goal, snapshots, hidden, onGoal, onSnap
             )}
           </>
         ) : (
-          !editing && <p className="text-sm text-muted">Só bitcoin de verdade: BTC, Lightning e L-BTC.</p>
+          !editing && <p className="text-sm text-muted">Só o guardado: BTC on-chain e L-BTC.</p>
         )}
       </div>
 

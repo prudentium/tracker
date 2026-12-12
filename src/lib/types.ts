@@ -206,13 +206,12 @@ export interface Snapshot {
   brl?: number
   usd: number
   sats: number
-  /** Sats de bitcoin de verdade (BTC, Lightning, L-BTC) no dia. */
+  /** Sats de bitcoin guardado (BTC on-chain e L-BTC) no dia. Lightning fica fora: é para gastar. */
   btcSats?: number
   /**
    * Composição do btcSats por ativo no dia: id do ativo + sats de bitcoin
-   * dele (on-chain confirmado, L-BTC e Lightning). Opcional: registros
-   * antigos não têm — e sem ela o mês não inventa acúmulo (ver
-   * accumulation.ts). Não inclui USDC/DePix, que não entram no btcSats.
+   * dele (on-chain confirmado e L-BTC). Opcional: registros antigos não têm — e sem ela o mês não inventa acúmulo (ver
+   * accumulation.ts). Não inclui USDC/DePix, que não entram no btcSats, nem Lightning, que é para gastar.
    */
   byAsset?: { id: string; btcSats: number }[]
 }

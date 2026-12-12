@@ -10,13 +10,15 @@ const render = (over: {
   initialEditing?: boolean
   initialConfirmDelete?: boolean
   snapshots?: Snapshot[]
+  hasLightning?: boolean
 } = {}) =>
   renderToStaticMarkup(
     <Goals
       btcSats={500_000}
-      goal={over.goal ?? 1_000_000}
+      goal={'goal' in over ? over.goal : 1_000_000}
       snapshots={over.snapshots ?? []}
       hidden={over.hidden ?? false}
+      hasLightning={over.hasLightning}
       onGoal={() => {}}
       onSnapshot={() => {}}
       initialEditing={over.initialEditing}
@@ -103,5 +105,16 @@ describe('Goals', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('com Lightning, o Acúmulo diz que só conta o guardado', () => {
+    expect(render({ hasLightning: true })).toContain('Acúmulo só conta o guardado. Lightning é para gastar.')
+    expect(render()).not.toContain('Acúmulo só conta o guardado')
+  })
+
+  it('sem meta, o texto diz só o guardado: on-chain e L-BTC', () => {
+    const html = render({ goal: undefined })
+    expect(html).toContain('Só o guardado: BTC on-chain e L-BTC.')
+    expect(html).not.toContain('Só bitcoin de verdade')
   })
 })

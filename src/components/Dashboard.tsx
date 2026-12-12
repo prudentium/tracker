@@ -308,7 +308,14 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   const backupAge = data.settings.lastBackupAt ? (Date.now() - new Date(data.settings.lastBackupAt).getTime()) / 864e5 : Infinity
   const needsBackup = data.assets.length > 0 && backupAge > 7
   const b = breakdown(vals)
+  // A meta é sobre o guardado: breakdown().btc.sats já exclui o Lightning.
   const btcSats = b.btc.sats
+  // Lightning é para gastar, fora do total: o cartão mostra o saldo dele à
+  // parte, em sats (não precisa de preço) e em dólar quando há preço.
+  const lightningVal = vals.find((v) => v.asset.kind === 'lightning' && v.asset.quantity > 0)
+  const spending = lightningVal
+    ? { sats: Math.round(lightningVal.asset.quantity * 1e8), usd: data.prices ? lightningVal.valueUsd : undefined }
+    : undefined
 
   const toggleHidden = () => onChange({ ...data, settings: { ...data.settings, hideBalances: !hidden } })
 
@@ -428,8 +435,11 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
               <Summary
                 total={total}
                 pricesAt={data.prices?.updatedAt}
-                unpriced={!data.prices && data.assets.some((a) => a.quantity > 0)}
+                // Sem preço, o total só é "Sem preço ainda" quando há saldo
+                // que entra nele sem preço — Lightning não entra no total.
+                unpriced={!data.prices && data.assets.some((a) => a.kind !== 'lightning' && a.quantity > 0)}
                 hidden={hidden}
+                spending={spending}
               />
 
               {errors.length > 0 && (
@@ -488,6 +498,7 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
                 goal={data.settings.goalSats}
                 snapshots={data.snapshots}
                 hidden={hidden}
+                hasLightning={!!lightningVal}
                 onGoal={setGoal}
                 onSnapshot={() => setSnapshot(true)}
               />

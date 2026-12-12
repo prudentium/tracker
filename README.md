@@ -29,7 +29,7 @@ No ar em [prudentium.github.io/vigia](https://prudentium.github.io/vigia/).
 
 - Patrimônio em dólar ou sats e alocação.
 - O gráfico marca as entradas on-chain no preço do dia, e a linha do médio aprox. é um só
-  número para todos os BTC com custo conhecido, ponderado pelos sats — referência
+  número para todos os BTC guardados com custo conhecido, ponderado pelos sats — referência
   aproximada, não preço pago. Entrada sem preço fica marcada como tal — nenhum número é
   inventado.
 - Um gráfico só: o preço do Bitcoin com as entradas on-chain marcadas nele

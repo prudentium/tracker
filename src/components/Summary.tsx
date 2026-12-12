@@ -11,11 +11,15 @@ interface Props {
   /** Algum ativo com saldo sem preço: o total pode parecer completo sem ser. */
   unpriced: boolean
   hidden: boolean
+  /** Lightning, fora do total: saldo para gastar, em sats e em dólar quando há preço. */
+  spending?: { sats: number; usd?: number }
 }
 
 /**
  * O número da home, e só ele: lente dólar/sats, sem L/P. A única ressalva
- * que resta é "sem preço", sobre o valor de hoje, não sobre ganho.
+ * que resta é "sem preço", sobre o valor de hoje, não sobre ganho. Abaixo
+ * dele, o cartão "Para gastar" mostra o Lightning à parte — fora do total,
+ * porque dinheiro de gasto não é patrimônio guardado.
  */
 /**
  * O número conta até o valor novo quando a atualização chega — só mudança
@@ -47,7 +51,7 @@ function useCounted(value: number, enabled: boolean): number {
   return shown
 }
 
-export default function Summary({ total, pricesAt, unpriced, hidden }: Props) {
+export default function Summary({ total, pricesAt, unpriced, hidden, spending }: Props) {
   const [lens, setLens] = useState<'usd' | 'sats'>('usd')
   const h = (s: string) => hideValue(hidden, s)
   // Cada régua conta na sua: trocar de lente não conta de uma para a outra.
@@ -93,6 +97,20 @@ export default function Summary({ total, pricesAt, unpriced, hidden }: Props) {
       {lens === 'sats' && !unpriced && (
         <div className="tabular flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
           <span className="text-muted">{h(fmtUsd(usd))}</span>
+        </div>
+      )}
+      {spending && (
+        <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-surface px-4 py-3">
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-sm font-medium">Para gastar</span>
+            <span className="text-xs text-muted">Lightning</span>
+          </span>
+          <span className="tabular flex min-w-0 flex-col items-end gap-0.5">
+            <span className="truncate text-[17px] font-semibold">{h(fmtSats(spending.sats))}</span>
+            <span className="truncate text-xs text-muted">
+              {spending.usd !== undefined ? h(fmtUsd(spending.usd)) : 'sem preço'}
+            </span>
+          </span>
         </div>
       )}
     </section>

@@ -56,8 +56,21 @@ export function valueAsset(asset: Asset, prices?: Prices): AssetValuation {
   }
 }
 
+/**
+ * A definição única do que é patrimônio: BTC on-chain e L-BTC, o guardado.
+ * Lightning é dinheiro para gastar e fica fora do total, da alocação, do
+ * registro do dia, do Acúmulo, das metas e do médio aprox. — e o gráfico
+ * de sats nunca o somou. Uma só definição, usada em todo lugar onde o app
+ * soma: total, alocação, registro do dia e meta. O saldo do Lightning
+ * continua existindo como ativo, e o cartão "Para gastar" mostra o valor
+ * dele à parte.
+ */
+export const isGuardedKind = (kind: AssetKind) => kind === 'btc-onchain' || kind === 'lbtc'
+
 export function totals(vals: AssetValuation[]) {
-  return vals.reduce(
+  // Só o guardado: Lightning é para gastar e não entra no total.
+  const guarded = vals.filter((v) => v.asset.kind !== 'lightning')
+  return guarded.reduce(
     (acc, v) => ({
       usd: acc.usd + v.valueUsd,
       sats: acc.sats + v.sats,
@@ -83,15 +96,16 @@ const sameCostMap = (a: Map<string, number>, b: Map<string, number>) => {
 }
 
 /**
- * Linha do médio aprox. do gráfico: um só número para todos os tipos de
- * BTC com custo conhecido, ponderado pelos sats de cada um. On-chain usa
- * o mercado na entrada (ou a correção manual, ou o custo de um link
+ * Linha do médio aprox. do gráfico: um só número para todos os BTC
+ * guardados com custo conhecido, ponderado pelos sats de cada um. On-chain
+ * usa o mercado na entrada (ou a correção manual, ou o custo de um link
  * antigo); L-BTC usa o custo efetivo das compras — guardado, DePix pago
  * com o câmbio do dia, ou mercado no dia — e a abertura derivada do médio
- * guardado; Lightning usa o médio guardado, quando existe. Transferência
- * própria entre carteiras cadastradas carrega o custo da origem: a
- * transferência não muda o custo de quem já era teu, só move os sats de
- * carteira — a linha não mexe com ela, só a taxa desce. Sats sem
+ * guardado. Lightning fica fora por desenho: é para gastar, não tem preço
+ * de entrada — nem um médio antigo guardado no cofre pesa na linha.
+ * Transferência própria entre carteiras cadastradas carrega o custo da
+ * origem: a transferência não muda o custo de quem já era teu, só move os
+ * sats de carteira — a linha não mexe com ela, só a taxa desce. Sats sem
  * custo conhecido ficam fora da conta e são ditos no rótulo, nunca
  * inventados. Sem custo nenhum, nada: linha inventada é pior que linha
  * nenhuma. A linha é só referência: não há L/P aqui, nem veredito.
@@ -147,22 +161,18 @@ export function btcAverage(assets: Asset[], history?: PriceHistory): BtcAverage 
         }
       }
       unknown += Math.max(0, qtySats - lotSats)
-    } else if (asset.kind === 'lightning') {
-      if ((asset.avgPriceUsd ?? 0) > 0) {
-        cost += asset.quantity * (asset.avgPriceUsd ?? 0)
-        known += qtySats
-      } else {
-        unknown += qtySats
-      }
     }
+    // Lightning fora por desenho (ver o doc da função): nem pesa, nem
+    // conta como "sem custo" — dinheiro para gastar não tem preço de
+    // entrada, e "sem custo" soaria como falta de dado.
   }
   if (cost <= 0 || known <= 0) return undefined
   return { priceUsd: cost / (known / 1e8), unknownSats: unknown, knownSats: known }
 }
 
-/** Separa o que é bitcoin de verdade do que é dólar. */
+/** Separa o guardado (on-chain e L-BTC) do dólar. Lightning é para gastar e fica fora dos dois lados — o cartão "Para gastar" mostra o saldo dele à parte. */
 export function breakdown(vals: AssetValuation[]) {
-  const btc = vals.filter((v) => KIND_INFO[v.asset.kind].btcBased)
+  const btc = vals.filter((v) => isGuardedKind(v.asset.kind))
   const fiat = vals.filter((v) => !KIND_INFO[v.asset.kind].btcBased)
   const sum = (list: AssetValuation[], f: (v: AssetValuation) => number) => list.reduce((s, v) => s + f(v), 0)
   return {
@@ -196,15 +206,16 @@ function upsertSnapshot(list: Snapshot[], snap: Snapshot): Snapshot[] {
 }
 
 /**
- * Sats de bitcoin de cada ativo no dia, para a composição do snapshot:
- * on-chain é saldo confirmado, nunca quantidade com mempool. Só entra
- * quem tem saldo — ativo zerado não é composição, é ausência; na leitura
- * do acúmulo, a primeira aparição de um ativo é abertura, não acúmulo.
+ * Sats de bitcoin guardado de cada ativo no dia, para a composição do snapshot:
+ * on-chain é saldo confirmado, nunca quantidade com mempool. Lightning fica
+ * fora: é para gastar, não entra no registro do dia. Só entra quem tem saldo
+ * — ativo zerado não é composição, é ausência; na leitura do acúmulo, a
+ * primeira aparição de um ativo é abertura, não acúmulo.
  */
 function snapshotComposition(assets: Asset[]): { id: string; btcSats: number }[] {
   const out: { id: string; btcSats: number }[] = []
   for (const a of assets) {
-    if (!KIND_INFO[a.kind].btcBased) continue
+    if (!isGuardedKind(a.kind)) continue
     const sats = a.kind === 'btc-onchain' ? confirmedSats(a) : Math.round(a.quantity * 1e8)
     if (sats > 0) out.push({ id: a.id, btcSats: sats })
   }

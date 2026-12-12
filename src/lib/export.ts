@@ -46,6 +46,21 @@ export function buildCsv(data: VaultData): string {
   const totalCoverage =
     onchain.length === 0 ? '' : withoutFull === 0 ? 'cobertura completa' : `Sem cobertura total de ${withoutFull}`
   rows.push(['TOTAL', '', '', '', hasPrices ? num(t.usd) : '', hasPrices ? Math.round(t.sats) : '', totalCoverage])
+  // O TOTAL é o guardado, então a soma das linhas não fecha sem dizer onde
+  // foi o resto: a linha "Para gastar" mostra o Lightning à parte, e
+  // TOTAL + Para gastar = soma das linhas.
+  const lightningVal = vals.find((v) => v.asset.kind === 'lightning' && v.asset.quantity > 0)
+  if (lightningVal) {
+    rows.push([
+      'Para gastar (Lightning)',
+      'Lightning',
+      num(lightningVal.asset.quantity, 8),
+      'BTC',
+      hasPrices ? num(lightningVal.valueUsd) : '',
+      hasPrices ? Math.round(lightningVal.sats) : '',
+      '',
+    ])
+  }
 
   const lines = [header, ...rows].map((r) => r.map(cell).join(';'))
   // Sem BRL: USD é a régua única desde o PR #26. Registros antigos guardam

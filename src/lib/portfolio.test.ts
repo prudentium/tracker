@@ -84,7 +84,7 @@ describe('portfolio: valuation', () => {
     expect(t).toEqual({ usd: 0, sats: 0 })
   })
 
-  it('breakdown separa bitcoin de dólar; lente sats é o patrimônio inteiro', () => {
+  it('breakdown separa o guardado de dólar; Lightning fica fora do total', () => {
     const vals = [
       valueAsset(asset({ id: '1', quantity: 0.5 }), prices),
       valueAsset(asset({ id: '2', kind: 'lightning', quantity: 0.1 }), prices),
@@ -92,10 +92,12 @@ describe('portfolio: valuation', () => {
       valueAsset(asset({ id: '4', kind: 'depix', quantity: 5000 }), prices),
     ]
     const b = breakdown(vals)
-    expect(b.btc.sats).toBe(60_000_000)
+    // Só on-chain no lado Bitcoin: os 10M do Lightning são para gastar.
+    expect(b.btc.sats).toBe(50_000_000)
     expect('brl' in b.fiat).toBe(false)
-    // 60M de BTC + 1M do USDC + 1M do DePix: tudo convertido, sem seleção.
-    expect(totals(vals).sats).toBe(62_000_000)
+    // 50M guardados + 1M do USDC + 1M do DePix: o total também exclui o Lightning.
+    expect(totals(vals).sats).toBe(52_000_000)
+    expect(totals(vals).usd).toBe(52_000)
   })
 })
 
@@ -189,16 +191,19 @@ describe('portfolio: médio aprox. de todos os BTC', () => {
     expect(btcAverage([spent], history)).toBeUndefined()
   })
 
-  it('Lightning usa o médio guardado; sem ele, fica fora e é dito', () => {
+  it('Lightning fica fora do médio por desenho, mesmo com médio antigo guardado', () => {
+    // Médio antigo no cofre: não pesa, porque dinheiro para gastar não tem
+    // preço de entrada. Sem ele, também não pesa — e nem conta como "sem custo".
     const ln = asset({ id: '4', kind: 'lightning', quantity: 0.1, avgPriceUsd: 50_000 })
-    expect(btcAverage([ln], history)).toEqual({ priceUsd: 50_000, unknownSats: 0, knownSats: 10_000_000 })
+    expect(btcAverage([ln], history)).toBeUndefined()
     const semMedio = asset({ id: '5', kind: 'lightning', quantity: 0.1 })
     expect(btcAverage([semMedio], history)).toBeUndefined()
-    expect(btcAverage([ln, semMedio], history)).toEqual({
-      priceUsd: 50_000,
-      unknownSats: 10_000_000,
-      knownSats: 10_000_000,
+    const onchain = asset({
+      id: '1',
+      quantity: 0.5,
+      txHistory: { source: 'x', counts: [], events: [ev(1, 50_000_000, 80_000)] },
     })
+    expect(btcAverage([onchain, ln], history)).toEqual({ priceUsd: 80_000, unknownSats: 0, knownSats: 50_000_000 })
   })
 
   it('sats sem preço não entram na conta; sem custo nenhum, nada', () => {
@@ -318,6 +323,25 @@ describe('portfolio: registro do dia', () => {
       { id: '1', btcSats: 50_000_000 },
       { id: '2', btcSats: 10_000_000 },
     ])
+  })
+
+  it('registro do dia exclui Lightning do total e da composição', () => {
+    const now = new Date(2026, 11, 9, 18, 0, 0)
+    const today = new Date(2026, 11, 9, 9, 0, 0).toISOString()
+    const base = vault({
+      assets: [
+        asset({ id: '1', source: 'bc1qexemplo', quantity: 0.5, updatedAt: today }),
+        asset({ id: '2', kind: 'lightning', quantity: 0.1 }),
+      ],
+      prices: { ...prices, updatedAt: today },
+      snapshots: [],
+    })
+    const fresh = recordTodaySnapshot(base, now)
+    expect(fresh.snapshots).toHaveLength(1)
+    expect(fresh.snapshots[0].usd).toBe(50_000)
+    expect(fresh.snapshots[0].sats).toBe(50_000_000)
+    expect(fresh.snapshots[0].btcSats).toBe(50_000_000)
+    expect(fresh.snapshots[0].byAsset).toEqual([{ id: '1', btcSats: 50_000_000 }])
   })
 })
 
