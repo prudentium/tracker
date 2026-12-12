@@ -129,7 +129,8 @@ export default function Snapshot({ assets, history, usdcUsd, hidden, onBack, onT
 
           <div className="flex flex-col gap-0.5 px-1 text-xs text-muted">
             <p>Só BTC on-chain · aprox.</p>
-            <p>Manual só no total de hoje.</p>
+            <p>L-BTC e DePix só no total de hoje.</p>
+            <p>Lightning fica fora: é para gastar.</p>
             <p>Preço de mercado do dia, não o que você pagou.</p>
             <p>Os números refletem o que o app sabe hoje — corrigir um evento muda o passado aqui também.</p>
             <p>Não é documento fiscal. Não use para imposto.</p>

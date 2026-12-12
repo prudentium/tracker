@@ -39,6 +39,65 @@ describe('normalize', () => {
     expect(normalize({ assets: [] })).toEqual(emptyVault())
   })
 
+  it('recomputa registros antigos: Lightning sai da composição e do btcSats', () => {
+    const onchain = { id: 'a1', kind: 'btc-onchain', label: 'BTC', quantity: 0.5 }
+    const ln = { id: 'a2', kind: 'lightning', label: 'Lightning', quantity: 0.1 }
+    const d = normalize(
+      vault({
+        assets: [onchain, ln],
+        snapshots: [
+          {
+            date: '2026-12-08',
+            usd: 60_000,
+            sats: 60_000_000,
+            btcSats: 60_000,
+            byAsset: [
+              { id: 'a1', btcSats: 50_000 },
+              { id: 'a2', btcSats: 10_000 },
+            ],
+          },
+        ],
+      }),
+    )
+    expect(d.snapshots[0].btcSats).toBe(50_000)
+    expect(d.snapshots[0].byAsset).toEqual([{ id: 'a1', btcSats: 50_000 }])
+    // Idempotente: abrir de novo não muda nada.
+    expect(normalize(d)).toEqual(d)
+  })
+
+  it('registro sem composição fica como está — não há como separar o Lightning dele', () => {
+    const ln = { id: 'a2', kind: 'lightning', label: 'Lightning', quantity: 0.1 }
+    const d = normalize(
+      vault({
+        assets: [ln],
+        snapshots: [{ date: '2026-12-08', usd: 60_000, sats: 60_000_000, btcSats: 60_000 }],
+      }),
+    )
+    expect(d.snapshots[0].btcSats).toBe(60_000)
+    expect(d.snapshots[0].byAsset).toBeUndefined()
+  })
+
+  it('registro só de Lightning perde a composição e fica com btcSats zero', () => {
+    const ln = { id: 'a2', kind: 'lightning', label: 'Lightning', quantity: 0.1 }
+    const d = normalize(
+      vault({
+        assets: [ln],
+        snapshots: [
+          {
+            date: '2026-12-08',
+            usd: 10_000,
+            sats: 10_000_000,
+            btcSats: 10_000,
+            byAsset: [{ id: 'a2', btcSats: 10_000 }],
+          },
+        ],
+      }),
+    )
+    expect(d.snapshots[0].btcSats).toBe(0)
+    expect('byAsset' in d.snapshots[0]).toBe(false)
+    expect(normalize(d)).toEqual(d)
+  })
+
   it('descarta campos desconhecidos e cache de preços torto, sem trancar o cofre', () => {
     const d = normalize(
       vault({

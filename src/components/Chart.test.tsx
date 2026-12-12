@@ -442,6 +442,18 @@ describe('gráfico e acúmulo na tela', () => {
     expect(naoLigado).toContain('Ainda faltam movimentos antigos')
   })
 
+  it('vista de sats: com Lightning, a frase diz que ele fica fora — é para gastar', () => {
+    const ln: Asset = { id: 'ln', kind: 'lightning', label: 'Lightning', quantity: 0.0015 }
+    const comLn = renderToStaticMarkup(
+      <Chart history={history} assets={[wallet, ln]} initialView="sats" hidden={false} />,
+    )
+    expect(comLn).toContain('Só on-chain e L-BTC. Lightning fica fora: é para gastar.')
+    const semLn = renderToStaticMarkup(
+      <Chart history={history} assets={[wallet]} initialView="sats" hidden={false} />,
+    )
+    expect(semLn).not.toContain('Lightning fica fora')
+  })
+
   it('vista de sats vazia: sem eventos com data, nada inventado', () => {
     const html = renderToStaticMarkup(<Chart history={history} assets={[]} initialView="sats" hidden={false} />)
     expect(html).toContain('Sem eventos com data')

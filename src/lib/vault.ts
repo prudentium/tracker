@@ -454,6 +454,25 @@ export function normalize(v: unknown): VaultData {
   if (v.snapshots !== undefined && (!Array.isArray(v.snapshots) || v.snapshots.length > 10_000)) return invalid()
   const snapshots = (v.snapshots ?? []).map(validSnapshot)
 
+  // Costura dos registros antigos: o btcSats já gravado inclui Lightning.
+  // Com a definição nova (só o guardado), o Lightning sai da composição e
+  // o btcSats é recomputado onde há byAsset — só os registros pós-PR F têm
+  // composição. Sem byAsset não há como separar: o registro fica como está
+  // e o mês diz "sem detalhe por carteira". Idempotente: na segunda vez não
+  // há mais Lightning na composição e nada muda.
+  const lightningIds = new Set(assets.filter((a) => a.kind === 'lightning').map((a) => a.id))
+  const stitched = snapshots.map((s) => {
+    if (!s.byAsset) return s
+    const kept = s.byAsset.filter((e) => !lightningIds.has(e.id))
+    if (kept.length === s.byAsset.length) return s
+    const { byAsset: _dropped, ...rest } = s
+    return {
+      ...rest,
+      ...(kept.length ? { byAsset: kept } : {}),
+      ...(s.btcSats !== undefined ? { btcSats: kept.reduce((n, e) => n + e.btcSats, 0) } : {}),
+    }
+  })
+
   if (v.settings !== undefined && !isRecord(v.settings)) return invalid()
   const s = (v.settings ?? {}) as Record<string, unknown>
   if (s.hideBalances !== undefined && typeof s.hideBalances !== 'boolean') return invalid()
@@ -466,7 +485,7 @@ export function normalize(v: unknown): VaultData {
   return {
     version: 1,
     assets,
-    snapshots,
+    snapshots: stitched,
     prices: validPrices(v.prices),
     history: validHistory(v.history),
     settings: {

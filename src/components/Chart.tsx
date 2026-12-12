@@ -113,8 +113,8 @@ function satsDayText(p: SatsPoint): string {
  * mais compras L-BTC com data, abertura como nível inicial sem degrau.
  * Degraus, sem marcadores: a linha já é os eventos, e um ponto em cima
  * de cada degrau seria sublinhar a própria linha. Transferência quase
- * plana, só a taxa desce; Lightning fora, porque não tem histórico
- * datado. Sem intradiário e sem livro de ofertas nas duas vistas:
+ * plana, só a taxa desce; Lightning fora: é para gastar, não patrimônio
+ * guardado (e não tem histórico datado). Sem intradiário e sem livro de ofertas nas duas vistas:
  * deslizar o dedo lê o dia; dia sem preço lê isso mesmo, dia sem
  * registro confiável lê isso mesmo. A leitura em cima tem três linhas
  * fixas (total, meio, data) para nada pular ao deslizar: o delta do dia
@@ -140,6 +140,9 @@ export default function Chart({ history, prices, assets, average, hidden, initia
     [history, assets, priceRange, prices],
   )
   const sats = useMemo(() => btcSatsSeries(assets, SATS_RANGES[satsRange]), [assets, satsRange])
+  // A frase da vista de sats só aparece com Lightning: sem ele, não há
+  // diferença para explicar.
+  const hasLightning = assets.some((a) => a.kind === 'lightning' && a.quantity > 0)
   // Eixo do "Tudo": mês+ano num intervalo de três semanas repetia
   // "nov 26" três vezes seguidas. Intervalo curto mostra dias ("26 nov");
   // com quatro meses ou mais, mês+ano não repete (ticks a 1/3 do intervalo).
@@ -317,6 +320,9 @@ export default function Chart({ history, prices, assets, average, hidden, initia
                     : 'Nenhum dia escolhido'
             }
           />
+          {view === 'sats' && hasLightning && (
+            <p className="px-1 text-xs text-muted">Só on-chain e L-BTC. Lightning fica fora: é para gastar.</p>
+          )}
           {view === 'sats' && sats.unlinkedLiquid && (
             <p className="px-1 text-xs text-muted">
               Transferência do Liquid por marcar — o total pode contar os sats duas vezes.
