@@ -437,12 +437,41 @@ describe('senha e upgrade', () => {
 
   it('upgrade recifra sessão antiga e grava blob que abre', async () => {
     const session = await createSession('senha de teste longa')
-    const upgraded = await upgradeVault('senha de teste longa', { ...session, iterations: 100_000 }, data())
+    const { session: upgraded, status } = await upgradeVault('senha de teste longa', { ...session, iterations: 100_000 }, data())
+    expect(status).toBe('upgraded')
     expect(upgraded.iterations).toBe(PBKDF2_ITERATIONS)
     const stored = readStoredBlob()
     if (!stored) throw new Error('sem cofre')
     expect(stored.iterations).toBe(PBKDF2_ITERATIONS)
     expect((await unlockBlob('senha de teste longa', stored)).data.assets).toHaveLength(1)
+  }, 60_000)
+
+  it('upgrade já atual devolve current sem tocar no disco', async () => {
+    const session = await createSession('senha de teste longa')
+    await saveVault(session, data())
+    const before = readStoredBlob()
+    const { session: same, status } = await upgradeVault('senha de teste longa', session, data())
+    expect(status).toBe('current')
+    expect(same).toBe(session)
+    expect(readStoredBlob()).toEqual(before)
+  }, 60_000)
+
+  it('upgrade que falha devolve failed e mantém a sessão antiga', async () => {
+    const session = await createSession('senha de teste longa')
+    const old = { ...session, iterations: 100_000 }
+    // Dado que o normalize recusa: a cifra falha antes de gravar.
+    const bad = { ...data(), assets: [{ id: 'x' }] } as unknown as VaultData
+    const { session: same, status } = await upgradeVault('senha de teste longa', old, bad)
+    expect(status).toBe('failed')
+    expect(same).toBe(old)
+    expect(readStoredBlob()).toBeNull()
+  }, 60_000)
+
+  it('senha nova comum é recusada e nada muda', async () => {
+    const session = await createSession('senha antiga longa')
+    const before = await saveVault(session, data())
+    await expect(changeVaultPassword('senha antiga longa', 'brasil123456', data())).rejects.toThrow('muito comum')
+    expect(readStoredBlob()).toEqual(before)
   }, 60_000)
 })
 

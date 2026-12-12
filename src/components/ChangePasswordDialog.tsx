@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { MIN_PASSWORD_LENGTH } from '../lib/crypto'
+import { isCommonPassword } from '../lib/passwords'
 import Modal from './Modal'
 
 interface Props {
@@ -19,6 +20,7 @@ export default function ChangePasswordDialog({ onClose, onChangePassword }: Prop
     e.preventDefault()
     setError('')
     if (next.length < MIN_PASSWORD_LENGTH) return setError(`Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`)
+    if (isCommonPassword(next)) return setError('Senha muito comum. Escolha outra senha.')
     if (next !== confirm) return setError('As senhas novas não coincidem.')
     setBusy(true)
     try {
@@ -59,6 +61,9 @@ export default function ChangePasswordDialog({ onClose, onChangePassword }: Prop
             className="field bg-background"
           />
         </label>
+        <p className="text-xs leading-relaxed text-muted">
+          Use pelo menos 12 caracteres. Senhas muito comuns não são aceitas.
+        </p>
         <label className="flex flex-col gap-1.5">
           <span className="text-sm text-muted">Confirmar senha nova</span>
           <input

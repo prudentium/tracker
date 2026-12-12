@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { isEncryptedBlob, type CryptoSession, type EncryptedBlob } from '../lib/crypto'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { PBKDF2_ITERATIONS, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from '../lib/crypto'
 import { downloadFile, stamp } from '../lib/export'
 import { fmtDayLong } from '../lib/format'
 import type { VaultData } from '../lib/types'
@@ -21,6 +21,17 @@ export function restoreConfirmText(day: string | undefined, hasCopy: boolean): s
   return hasCopy
     ? `Substituir os dados atuais pelo backup de ${day}? ${consequence}`
     : `Você não baixou uma cópia do atual. ${consequence} Substituir os dados atuais pelo backup de ${day}?`
+}
+
+/**
+ * Nota de iterações do backup, só quando decifrar pode demorar: acima
+ * do padrão atual (600 mil). O PBKDF2 não dá progresso nem cancela de
+ * verdade — o Cancelar descarta o resultado quando ele chegar, e os
+ * segundos na tela são tempo decorrido, não barra de progresso.
+ */
+export function restoreIterationsNote(iterations: number): string | undefined {
+  if (!Number.isFinite(iterations) || iterations <= PBKDF2_ITERATIONS) return undefined
+  return `Este backup usa ${iterations.toLocaleString('pt-BR')} iterações de senha — decifrar pode demorar alguns segundos.`
 }
 
 interface Props {
@@ -51,10 +62,22 @@ export default function RestoreDialog({ onClose, onDrainSave, saveFailed, onRest
   const [decrypted, setDecrypted] = useState<{ session: CryptoSession; data: VaultData } | null>(null)
   const [copied, setCopied] = useState(false)
   const [copying, setCopying] = useState(false)
+  // Decifrar é o passo caro (até 5M de iterações): segundos decorridos
+  // e Cancelar. O PBKDF2 não aborta — o resultado é descartado quando
+  // chegar, e a folha volta a fechar (o Modal trava enquanto `busy`).
+  const [elapsed, setElapsed] = useState(0)
+  const genRef = useRef(0)
+  useEffect(() => {
+    if (!busy || decrypted) return
+    setElapsed(0)
+    const id = window.setInterval(() => setElapsed((s) => s + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [busy, decrypted])
   // Há um cofre atual neste aparelho: oferecer a cópia antes de substituir.
   const hasCurrent = readRaw() !== null
   const day = decrypted ? latestActivityDay(decrypted.data) : undefined
   const dayLong = day ? fmtDayLong(day) : undefined
+  const iterationsNote = blob ? restoreIterationsNote(blob.iterations) : undefined
 
   /** Trocar de arquivo ou senha invalida o resumo decifrado. */
   function resetDecrypted() {
@@ -101,13 +124,24 @@ export default function RestoreDialog({ onClose, onDrainSave, saveFailed, onRest
     if (!blob || decrypted) return
     setBusy(true)
     setError('')
+    const gen = genRef.current
     try {
-      setDecrypted(await unlockBlob(password, blob))
+      const out = await unlockBlob(password, blob)
+      if (genRef.current !== gen) return // cancelado: descarta o resultado
+      setDecrypted(out)
     } catch (err) {
+      if (genRef.current !== gen) return
       setError(err instanceof Error ? err.message : 'Falha ao restaurar.')
     } finally {
-      setBusy(false)
+      if (genRef.current === gen) setBusy(false)
     }
+  }
+
+  /** Descarta o resultado da decifragem em curso; a folha volta a fechar. */
+  function cancelDecrypt() {
+    genRef.current += 1
+    setBusy(false)
+    setElapsed(0)
   }
 
   /** Passo 2: confirmar com data e consequência, depois substituir. */
@@ -157,6 +191,7 @@ export default function RestoreDialog({ onClose, onDrainSave, saveFailed, onRest
             {error}
           </p>
         )}
+        {iterationsNote && !decrypted && <p className="text-xs leading-relaxed text-muted">{iterationsNote}</p>}
         {!decrypted && (
           <button
             type="submit"
@@ -165,6 +200,14 @@ export default function RestoreDialog({ onClose, onDrainSave, saveFailed, onRest
           >
             {busy ? 'Decifrando…' : 'Ver o backup'}
           </button>
+        )}
+        {busy && !decrypted && (
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-muted">{elapsed > 0 ? `Decifrando há ${elapsed} s…` : 'Decifrando…'}</p>
+            <button type="button" onClick={cancelDecrypt} className="h-11 px-4 text-sm font-medium">
+              Cancelar
+            </button>
+          </div>
         )}
         {decrypted && (
           <>
