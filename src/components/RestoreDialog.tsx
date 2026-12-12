@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { PBKDF2_ITERATIONS, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from '../lib/crypto'
 import { downloadFile, stamp } from '../lib/export'
-import { fmtDayLong } from '../lib/format'
-import type { VaultData } from '../lib/types'
+import { fmtDayLong, fmtQty2, fmtSats, HIDDEN, HIDDEN_LABEL } from '../lib/format'
+import { KIND_INFO } from '../lib/portfolio'
+import type { Asset, VaultData } from '../lib/types'
 import { latestActivityDay, readRaw, unlockBlob } from '../lib/vault'
 import Modal from './Modal'
 
@@ -34,8 +35,50 @@ export function restoreIterationsNote(iterations: number): string | undefined {
   return `Este backup usa ${iterations.toLocaleString('pt-BR')} iterações de senha — decifrar pode demorar alguns segundos.`
 }
 
+export interface ManualBalanceRow {
+  id: string
+  label: string
+  /** Quantidade no backup; ausente = o ativo não existe no backup. */
+  backup?: number
+  /** Quantidade hoje; ausente = sem cofre atual aberto, ou ativo novo no backup. */
+  current?: number
+  /** Unidade da língua da tela: sats para BTC manual, DePix para DePix. */
+  unit: 'sats' | 'DePix'
+  changed: boolean
+}
+
+/**
+ * Saldos manuais do backup contra os de hoje, casados por id. Saldo
+ * manual nenhum refresh corrige: restaurar um backup antigo ressuscita
+ * saldo já gasto, e a lista é o que deixa isso visível antes de
+ * substituir. Automático fica fora — o refresh o reconfere sozinho.
+ */
+export function manualBalanceRows(backup: Asset[], current?: Asset[]): ManualBalanceRow[] {
+  const manual = (a: Asset) => !KIND_INFO[a.kind].auto
+  const row = (a: Asset, b?: number, c?: number): ManualBalanceRow => ({
+    id: a.id,
+    label: a.label,
+    backup: b,
+    current: c,
+    unit: KIND_INFO[a.kind].btcBased ? 'sats' : 'DePix',
+    changed: b !== c,
+  })
+  const rows = backup.filter(manual).map((a) => row(a, a.quantity, current?.find((x) => x.id === a.id)?.quantity))
+  for (const a of (current ?? []).filter(manual)) {
+    if (!backup.some((x) => x.id === a.id)) rows.push(row(a, undefined, a.quantity))
+  }
+  return rows
+}
+
+const fmtManual = (r: ManualBalanceRow, qty: number | undefined) =>
+  qty === undefined ? '—' : r.unit === 'sats' ? fmtSats(qty * 1e8) : `${fmtQty2(qty)} DePix`
+
 interface Props {
   onClose: () => void
+  /** Cofre atual aberto, para comparar os saldos manuais; ausente na tela de login. */
+  current?: VaultData
+  /** Saldos ocultos: a lista mostra os nomes, nunca os valores. */
+  hidden?: boolean
   /** Espera a fila de gravação esvaziar, sem gravar nada. */
   onDrainSave: () => Promise<void>
   /** Uma gravação falhou: a cópia do atual é do último estado salvo. */
@@ -53,7 +96,7 @@ interface Props {
  * Dois passos: decifrar e mostrar o resumo, depois substituir — a decisão
  * é tomada com data, consequência e cópia do atual na tela.
  */
-export default function RestoreDialog({ onClose, onDrainSave, saveFailed, onRestored }: Props) {
+export default function RestoreDialog({ onClose, current, hidden = false, onDrainSave, saveFailed, onRestored }: Props) {
   const [blob, setBlob] = useState<EncryptedBlob | null>(null)
   const [fileName, setFileName] = useState('')
   const [password, setPassword] = useState('')
@@ -159,6 +202,7 @@ export default function RestoreDialog({ onClose, onDrainSave, saveFailed, onRest
   }
 
   const assets = decrypted?.data.assets.length ?? 0
+  const manualRows = decrypted ? manualBalanceRows(decrypted.data.assets, current?.assets) : []
 
   return (
     <Modal title="Restaurar backup" dirty={!!(blob || password)} locked={busy} onClose={onClose}>
@@ -225,6 +269,31 @@ export default function RestoreDialog({ onClose, onDrainSave, saveFailed, onRest
               O restauro substitui tudo o que está no aparelho agora pelo conteúdo do backup{dayLong ? ` de ${dayLong}` : ''}.
             </p>
             <p className="text-sm">Depois do restauro, a senha passa a ser a do backup.</p>
+            {manualRows.length > 0 && (
+              <div className="flex flex-col gap-1.5 rounded-xl bg-surface-2 p-3">
+                <p className="text-sm font-medium">Saldos manuais: backup × hoje</p>
+                <p className="text-xs leading-relaxed text-muted">
+                  Saldo manual nenhum refresh corrige. Confira se algum saldo já gasto está voltando com o backup.
+                </p>
+                <ul className="flex flex-col gap-1">
+                  {manualRows.map((r) => (
+                    <li key={r.id} className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="min-w-0 truncate">{r.label}</span>
+                      {hidden ? (
+                        <span className="shrink-0 text-muted">
+                          <span aria-hidden>{HIDDEN}</span>
+                          <span className="sr-only">{HIDDEN_LABEL}</span>
+                        </span>
+                      ) : (
+                        <span className={`shrink-0 tabular-nums ${r.changed && current ? 'font-medium' : 'text-muted'}`}>
+                          {fmtManual(r, r.backup)} × {current ? fmtManual(r, r.current) : 'hoje não aberto'}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {hasCurrent && (
               <>
                 <p className="text-xs text-muted">

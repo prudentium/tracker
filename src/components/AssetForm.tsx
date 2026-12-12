@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Calendar, Check } from 'lucide-react'
 import { isEvmAddress } from '../lib/base'
-import { looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
+import { looksLikeInvoice, looksLikeSecret, parseBtcSource, previewFirstAddress } from '../lib/btc'
 import { fmtAxisDay, fmtQty, fmtQty2, fmtSats, HIDDEN, parseNumber, toLocalDate } from '../lib/format'
 import { MAX_PURCHASES, planLbtcEntry, type LbtcEntryReason } from '../lib/liquid'
 import { KIND_INFO, findDuplicateSource } from '../lib/portfolio'
@@ -172,6 +172,9 @@ export default function AssetForm({ initial, assets, hidden = false, onSave, onD
     e.preventDefault()
     setError('')
     const src = source.trim()
+    if (looksLikeInvoice(src) || looksLikeInvoice(label)) {
+      return setError('Isso parece uma invoice ou chave. O Vigia só acompanha saldos e nunca guarda segredo — dê só um nome ao ativo.')
+    }
     if (looksLikeSecret(src) || looksLikeSecret(label)) {
       return setError('Nunca insira seed, chave privada ou blinding key. Use apenas dados públicos.')
     }
@@ -351,6 +354,9 @@ export default function AssetForm({ initial, assets, hidden = false, onSave, onD
         )}
         {decreased && <span className="-mt-2 text-xs text-muted">Diminuir só muda a quantidade.</span>}
         {!info.auto && <span className="text-xs text-muted">{info.hint}</span>}
+        {!info.auto && (
+          <span className="-mt-2 text-xs text-muted">O nome é só um nome. Nunca cole invoice, seed ou chave.</span>
+        )}
         {kind === 'lightning' && !initial && (
           <span className="-mt-2 text-xs text-muted">
             Saldo que já tinha: entra sem data e sem registro. Recargas futuras se registram no detalhe do ativo.

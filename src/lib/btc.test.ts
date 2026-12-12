@@ -6,6 +6,7 @@ import {
   historyCoverage,
   needsHistoryFetch,
   fetchBtcBalance,
+  looksLikeInvoice,
   looksLikeSecret,
   needsFullScan,
   parseAddressStats,
@@ -91,6 +92,19 @@ describe('btc: entrada', () => {
     expect(looksLikeSecret(Array(12).fill('palavra').join(' '))).toBe(true)
     expect(looksLikeSecret(ZPUB)).toBe(false)
     expect(() => parseBtcSource(`xprv${'9'.repeat(40)}`)).toThrow('Nunca insira')
+  })
+
+  it('invoice, LNURL e chave de node têm cara própria; nome normal não', () => {
+    // Fragmentos inventados: o rótulo corta em 40 caracteres.
+    expect(looksLikeInvoice('lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqfpg9scrgwpugp34xsejvtdghgqn0h9ynqp4sp5kgerxehn9')).toBe(true)
+    expect(looksLikeInvoice('lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqfp')).toBe(true)
+    expect(looksLikeInvoice('lightning:lnbc1pvjluezpp5qqqsyqcyq5rqwzqfpg9')).toBe(true)
+    expect(looksLikeInvoice('lnurl1dp68gurn8ghj7ampd3kx2ar0veekzar0wd5xjtnrdakj7tnhv4kxctttdehhwm30d3h82unvwqhhx')).toBe(true)
+    expect(looksLikeInvoice(`02${'ab'.repeat(32)}`)).toBe(true)
+    expect(looksLikeSecret('lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqfp')).toBe(true)
+    for (const name of ['Lightning', 'Spark', 'lnbc', 'Carteira do dia a dia', 'L-BTC SideSwap', 'DePix']) {
+      expect(looksLikeInvoice(name)).toBe(false)
+    }
   })
 })
 

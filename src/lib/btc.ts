@@ -50,9 +50,27 @@ interface AddressSpec {
 }
 export type BtcSource = XpubSpec | AddressSpec
 
+/**
+ * Invoice Lightning, LNURL ou chave pública de node colada por engano.
+ * O rótulo tem 40 caracteres: uma invoice inteira não cabe, mas um
+ * fragmento cabe — e iria para o CSV em claro. O padrão aceita o
+ * fragmento (prefixo + começo do bech32) sem pegar nome normal:
+ * "Lightning", "Spark" e "lnbc" sozinho passam.
+ */
+export function looksLikeInvoice(input: string): boolean {
+  const s = input.trim().toLowerCase().replace(/\s+/g, '')
+  if (s.startsWith('lightning:')) return true
+  const bech32 = '[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{10,}'
+  if (new RegExp(`^ln(bc|tb|bcrt|tbs)[0-9]*[munp]?1${bech32}$`).test(s)) return true
+  if (new RegExp(`^lnurl1${bech32}$`).test(s)) return true
+  if (/^(02|03)[0-9a-f]{64}$/.test(s)) return true // chave pública de node
+  return false
+}
+
 /** Bloqueia qualquer coisa que pareça segredo (seed, xprv, WIF). */
 export function looksLikeSecret(input: string): boolean {
   const s = input.trim()
+  if (looksLikeInvoice(s)) return true
   if (/[xyztuvXYZTUV]prv[1-9A-HJ-NP-Za-km-z]{20,}/.test(s)) return true
   if (/^[5KLc9][1-9A-HJ-NP-Za-km-z]{50,51}$/.test(s)) return true // WIF
   const words = s.split(/\s+/).filter(Boolean)

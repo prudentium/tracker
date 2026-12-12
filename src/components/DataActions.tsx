@@ -93,6 +93,8 @@ export default function DataActions({ data, session, onReplace, onChangePassword
       {restoring && (
         <RestoreDialog
           onClose={() => setRestoring(false)}
+          current={data}
+          hidden={data.settings.hideBalances}
           onDrainSave={onDrainSave}
           saveFailed={saveFailed}
           onRestored={async (s, d, blob, password) => {
