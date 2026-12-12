@@ -161,6 +161,35 @@ describe('normalize', () => {
     expect(normalize(vault({ assets: [{ ...asset, purchases: [compra] }] })).assets[0].purchases).toBeUndefined()
   })
 
+  it('recargas de Lightning são aditivas: antigo abre, torta cai uma a uma', () => {
+    const ln = { id: 'ln1', kind: 'lightning', label: 'Lightning', quantity: 0.002 }
+    const recarga = { date: '2026-12-12', sats: 50_000, reason: 'da BlueWallet' }
+    // Cofre antigo sem o campo abre; recarga sem data fica sem data.
+    expect(normalize(vault({ assets: [ln] })).assets[0].topUps).toBeUndefined()
+    expect(normalize(vault({ assets: [{ ...ln, topUps: [recarga, { sats: 10_000 }] }] })).assets[0].topUps).toEqual([
+      recarga,
+      { sats: 10_000 },
+    ])
+    // Torta cai uma a uma: data inválida, sats zero/fracionário, motivo de outro tipo.
+    const d = normalize(
+      vault({
+        assets: [
+          {
+            ...ln,
+            topUps: [recarga, { date: '2026-02-31', sats: 1 }, { sats: 0 }, { sats: 1.5 }, { sats: 5, reason: 42 }],
+          },
+        ],
+      }),
+    )
+    expect(d.assets[0].topUps).toEqual([recarga])
+    // Motivo longo é aparado, não derruba o registro.
+    const longo = normalize(vault({ assets: [{ ...ln, topUps: [{ sats: 5, reason: 'x'.repeat(80) }] }] }))
+    expect(longo.assets[0].topUps?.[0].reason).toHaveLength(40)
+    // Recarga em ativo que não é Lightning não entra.
+    const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01 }
+    expect(normalize(vault({ assets: [{ ...lbtc, topUps: [recarga] }] })).assets[0].topUps).toBeUndefined()
+  })
+
   it('compra nova sem preço sobrevive ao abrir; preço sem real fica, preço torto cai', () => {
     const lbtc = { id: 'l1', kind: 'lbtc', label: 'L-BTC', quantity: 0.01, avgPriceUsd: 90_000 }
     // Desde a remoção do L/P, a compra não guarda preço: sem usdPerBtc

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import { ChevronRight, Eye, EyeOff, Lock, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { CryptoSession, EncryptedBlob } from '../lib/crypto'
 import { removeTxLabel, setTxLabel } from '../lib/labels'
+import { addLightningTopUp, adjustLightningBalance } from '../lib/lightning'
 import {
   allLinkedTransfers,
   applyLbtcSave,
@@ -297,6 +298,38 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
     onChange(recordTodaySnapshot({ ...dataRef.current, assets: r.assets }))
   }
 
+  /**
+   * Recarga de Lightning: soma ao saldo e registra, num só salvar. Não
+   * marca gráfico nenhum e não entra no total de hoje — é dinheiro para
+   * gastar, mostrado à parte. Devolve o erro quando recusa.
+   */
+  function topUpLightning(sats: number, date?: string, reason?: string): string | undefined {
+    if (!detailId) return 'Ativo não encontrado'
+    const asset = dataRef.current.assets.find((a) => a.id === detailId)
+    if (!asset) return 'Ativo não encontrado'
+    const r = addLightningTopUp(asset, sats, date, reason)
+    if ('error' in r) return r.error
+    onChange(recordTodaySnapshot({
+      ...dataRef.current,
+      assets: dataRef.current.assets.map((a) => (a.id === detailId ? r.asset : a)),
+    }))
+    return undefined
+  }
+
+  /** Ajuste de saldo de Lightning: só o número, sem data e sem registro. */
+  function adjustLightning(sats: number): string | undefined {
+    if (!detailId) return 'Ativo não encontrado'
+    const asset = dataRef.current.assets.find((a) => a.id === detailId)
+    if (!asset) return 'Ativo não encontrado'
+    const r = adjustLightningBalance(asset, sats)
+    if ('error' in r) return r.error
+    onChange(recordTodaySnapshot({
+      ...dataRef.current,
+      assets: dataRef.current.assets.map((a) => (a.id === detailId ? r.asset : a)),
+    }))
+    return undefined
+  }
+
   function deleteAsset(id: string) {
     onChange({ ...data, assets: data.assets.filter((a) => a.id !== id) })
     setEditing(null)
@@ -409,6 +442,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
               assets={data.assets}
               onRelabel={relabelTransfer}
               onClearLabel={clearLabel}
+              onTopUp={detail.asset.kind === 'lightning' ? topUpLightning : undefined}
+              onAdjustBalance={detail.asset.kind === 'lightning' ? adjustLightning : undefined}
             />
           )}
 
