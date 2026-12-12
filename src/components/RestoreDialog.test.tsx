@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import RestoreDialog, { restoreConfirmText } from './RestoreDialog'
+import RestoreDialog, { restoreConfirmText, restoreIterationsNote } from './RestoreDialog'
 
 const store = new Map<string, string>()
 beforeEach(() => {
@@ -34,6 +34,16 @@ describe('restoreConfirmText', () => {
   it('sem data: consequência genérica, sem volta quando não há cópia', () => {
     expect(restoreConfirmText(undefined, true)).toContain('O que está no aparelho agora será apagado.')
     expect(restoreConfirmText(undefined, false)).toContain('sem volta')
+  })
+})
+
+describe('restoreIterationsNote', () => {
+  it('nada até 600 mil iterações; acima, nota com o número', () => {
+    expect(restoreIterationsNote(100_000)).toBeUndefined()
+    expect(restoreIterationsNote(600_000)).toBeUndefined()
+    expect(restoreIterationsNote(600_001)).toContain('600.001')
+    expect(restoreIterationsNote(5_000_000)).toContain('5.000.000')
+    expect(restoreIterationsNote(5_000_000)).toContain('pode demorar')
   })
 })
 

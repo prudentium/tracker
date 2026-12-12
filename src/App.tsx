@@ -21,6 +21,9 @@ export default function App() {
   const lockEpoch = useRef(0)
 
   const [saveFailed, setSaveFailed] = useState(false)
+  // Aviso do desbloqueio (ex.: upgrade da cifra falhou): vai para o
+  // Dashboard, que já tem faixa de aviso com dispensa automática.
+  const [unlockNotice, setUnlockNotice] = useState<string | null>(null)
   // Aviso dispensado: esconde o banner até a próxima falha — dispensar
   // não finge que a gravação voltou a funcionar.
   const [saveBannerDismissed, setSaveBannerDismissed] = useState(false)
@@ -36,11 +39,12 @@ export default function App() {
   const dataRef = useRef<VaultData | null>(null)
   dataRef.current = data
 
-  const unlock = useCallback((s: CryptoSession, d: VaultData) => {
+  const unlock = useCallback((s: CryptoSession, d: VaultData, notice?: string) => {
     sessionRef.current = s
     dataRef.current = d
     setSession(s)
     setData(d)
+    setUnlockNotice(notice ?? null)
   }, [])
 
   const update = useCallback(
@@ -163,7 +167,7 @@ export default function App() {
   }
   return (
     <>
-      <Dashboard data={data} session={session} onChange={update} onReplace={restore} onChangePassword={changePassword} onLock={lock} refreshAbort={refreshAbort} saveFailed={saveFailed} onDrainSave={drainSave} />
+      <Dashboard data={data} session={session} onChange={update} onReplace={restore} onChangePassword={changePassword} onLock={lock} refreshAbort={refreshAbort} saveFailed={saveFailed} onDrainSave={drainSave} initialNotice={unlockNotice} />
       {saveFailed && !saveBannerDismissed && (
         <SaveFailedBanner onBackup={backupNow} onDismiss={() => setSaveBannerDismissed(true)} />
       )}

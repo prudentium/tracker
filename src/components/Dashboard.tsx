@@ -43,9 +43,11 @@ interface Props {
   saveFailed: boolean
   /** Espera a fila de gravação esvaziar, sem gravar nada. */
   onDrainSave: () => Promise<void>
+  /** Aviso do desbloqueio, mostrado uma vez na faixa da home. */
+  initialNotice?: string | null
 }
 
-export default function Dashboard({ data, session, onChange, onReplace, onChangePassword, onLock, refreshAbort, saveFailed, onDrainSave }: Props) {
+export default function Dashboard({ data, session, onChange, onReplace, onChangePassword, onLock, refreshAbort, saveFailed, onDrainSave, initialNotice }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [progress, setProgress] = useState<RefreshProgress | null>(null)
   const abort = refreshAbort
@@ -73,7 +75,8 @@ export default function Dashboard({ data, session, onChange, onReplace, onChange
   useEffect(() => () => window.clearTimeout(leaveTimer.current), [])
   // Confirmação transitória ao guardar uma entrada: só sats, dia e
   // DePix, para provar na hora que o digitado está certo. Some sozinha.
-  const [notice, setNotice] = useState<string | null>(null)
+  // O aviso do desbloqueio (ex.: upgrade da cifra falhou) usa a mesma faixa.
+  const [notice, setNotice] = useState<string | null>(initialNotice ?? null)
   const noticeTimer = useRef<number | undefined>(undefined)
   useEffect(() => {
     if (!notice) return

@@ -3,6 +3,7 @@
  */
 import { MIN_PASSWORD_LENGTH, PBKDF2_ITERATIONS, createSession, decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
 import { MAX_LIQUID_LINKS, MAX_PURCHASES } from './liquid'
+import { isCommonPassword } from './passwords'
 import { emptyVault, type Asset, type BtcHistoryCache, type BtcScanCache, type LbtcPurchase, type LiquidLink, type PriceHistory, type Prices, type Snapshot, type TxLabel, type VaultData } from './types'
 
 const STORAGE_KEY = 'carteira.vault.v1'
@@ -55,19 +56,27 @@ export async function unlockBlob(password: string, blob: EncryptedBlob) {
 }
 
 /**
+ * O que aconteceu com a tentativa de upgrade: 'current' = já estava no
+ * padrão atual, nada a fazer; 'upgraded' = recifrou e gravou;
+ * 'failed' = tentou e falhou, o cofre antigo continua valendo.
+ * Falhar em silêncio escondia o elo fraco — quem chama avisa.
+ */
+export type UpgradeStatus = 'current' | 'upgraded' | 'failed'
+
+/**
  * Recifra um cofre antigo com mais iterações. Só grava depois de confirmar que o novo abre;
  * qualquer falha mantém o cofre antigo.
  */
-export async function upgradeVault(password: string, session: CryptoSession, data: VaultData): Promise<CryptoSession> {
-  if (session.iterations >= PBKDF2_ITERATIONS) return session
+export async function upgradeVault(password: string, session: CryptoSession, data: VaultData): Promise<{ session: CryptoSession; status: UpgradeStatus }> {
+  if (session.iterations >= PBKDF2_ITERATIONS) return { session, status: 'current' }
   try {
     const next = await createSession(password)
     const blob = await encryptVault(next, data)
     await decryptJson(password, blob)
     writeBlob(blob)
-    return next
+    return { session: next, status: 'upgraded' }
   } catch {
-    return session
+    return { session, status: 'failed' }
   }
 }
 
@@ -79,6 +88,7 @@ export async function upgradeVault(password: string, session: CryptoSession, dat
  */
 export async function changeVaultPassword(currentPassword: string, newPassword: string, data: VaultData): Promise<CryptoSession> {
   if (newPassword.length < MIN_PASSWORD_LENGTH) throw new Error(`Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`)
+  if (isCommonPassword(newPassword)) throw new Error('Senha muito comum. Escolha outra senha.')
   const stored = readStoredBlob()
   if (!stored) throw new Error('Cofre não encontrado neste aparelho. Nada foi alterado.')
   // Senha atual errada lança aqui, antes de qualquer gravação.
@@ -97,8 +107,8 @@ export async function changeVaultPassword(currentPassword: string, newPassword: 
  * Quem chama decide a sessão em memória — aqui só o disco muda.
  */
 export async function restoreBlob(password: string, session: CryptoSession, data: VaultData, blob: EncryptedBlob): Promise<CryptoSession> {
-  const next = await upgradeVault(password, session, data)
-  if (next === session) writeBlob(blob)
+  const { session: next, status } = await upgradeVault(password, session, data)
+  if (status !== 'upgraded') writeBlob(blob)
   return next
 }
 

@@ -3,11 +3,12 @@ import { LoaderCircle, Lock, Upload } from 'lucide-react'
 import { MIN_PASSWORD_LENGTH, createSession, type CryptoSession } from '../lib/crypto'
 import { emptyVault, type VaultData } from '../lib/types'
 import { downloadFile, stamp } from '../lib/export'
+import { isCommonPassword } from '../lib/passwords'
 import { readRaw, readStoredBlob, restoreBlob, saveVault, unlockBlob, upgradeVault, vaultState, wipeVault } from '../lib/vault'
 import RestoreDialog from './RestoreDialog'
 
 interface Props {
-  onUnlock: (s: CryptoSession, d: VaultData) => void
+  onUnlock: (s: CryptoSession, d: VaultData, notice?: string) => void
 }
 
 export default function Login({ onUnlock }: Props) {
@@ -25,6 +26,7 @@ export default function Login({ onUnlock }: Props) {
     setError('')
     if (!exists) {
       if (password.length < MIN_PASSWORD_LENGTH) return setError(`Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`)
+      if (isCommonPassword(password)) return setError('Senha muito comum. Escolha outra senha.')
       if (password !== confirm) return setError('As senhas não coincidem.')
     }
     setBusy(true)
@@ -33,7 +35,16 @@ export default function Login({ onUnlock }: Props) {
         const blob = readStoredBlob()
         if (!blob) throw new Error('Cofre não encontrado.')
         const { session, data } = await unlockBlob(password, blob)
-        onUnlock(await upgradeVault(password, session, data), data)
+        // Upgrade falhou: o cofre abre do mesmo jeito, mas o usuário
+        // precisa saber que a proteção não foi reforçada.
+        const upgraded = await upgradeVault(password, session, data)
+        onUnlock(
+          upgraded.session,
+          data,
+          upgraded.status === 'failed'
+            ? 'Não foi possível atualizar a proteção do cofre. Ele continua abrindo com a senha atual.'
+            : undefined,
+        )
       } else {
         if (vaultState() !== 'empty') throw new Error('Já existem dados neste aparelho. Recarregue o app.')
         const session = await createSession(password)
@@ -94,16 +105,21 @@ export default function Login({ onUnlock }: Props) {
           />
         </label>
         {!exists && (
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm text-muted">Confirmar senha</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              className="field bg-surface"
-            />
-          </label>
+          <>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-sm text-muted">Confirmar senha</span>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                className="field bg-surface"
+              />
+            </label>
+            <p className="text-xs leading-relaxed text-muted">
+              Use pelo menos 12 caracteres. Senhas muito comuns não são aceitas.
+            </p>
+          </>
         )}
         {error && (
           <p role="alert" className="text-sm text-loss">
