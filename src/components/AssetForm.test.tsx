@@ -75,6 +75,7 @@ describe('AssetForm', () => {
   it('manual: o hint do tipo aparece — DePix diz 1 DePix = R$ 1', () => {
     const html = form(asset({ kind: 'depix', quantity: 510 }))
     expect(html).toContain('Quantidade manual (1 DePix = R$ 1)')
+    expect(html).toContain('O nome é só um nome. Nunca cole invoice, seed ou chave.')
   })
 
   it('automático: nome e origem inteiros, sem quantidade, dia ou preço', () => {
