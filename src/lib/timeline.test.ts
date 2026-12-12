@@ -78,6 +78,19 @@ describe('preço do BTC com movimentos marcados', () => {
     expect(points.find((p) => p.date === '2026-12-03')).toMatchObject({ inSats: 0, outSats: 0 })
   })
 
+  it('recarga de Lightning com data não marca gráfico nenhum', () => {
+    // Correção do John: marcar só o preço ficaria solto, parecendo
+    // compra que não acumula. A recarga é só um registro com data.
+    const ln: Asset = {
+      id: 'ln', kind: 'lightning', label: 'Lightning', quantity: 0.002,
+      topUps: [{ date: '2026-12-03', sats: 50_000, reason: 'da BlueWallet' }],
+    }
+    const points = btcPriceWindow(series, [ln], 30, undefined, now)
+    expect(points.every((p) => p.inSats === 0 && p.outSats === 0 && p.manualInSats === 0)).toBe(true)
+    // E o gráfico de sats continua sem o Lightning, recarga ou não.
+    expect(btcSatsSeries([ln], 'all', now).totalNow).toBe(0)
+  })
+
   it('preço atual entra no dia em que foi buscado, por cima do diário', () => {
     const today = btcPriceWindow(series, [], 30, { usd: 108_000, at: new Date(2026, 11, 9, 9).toISOString() }, now)
     expect(today.at(-1)?.price).toBe(108_000)

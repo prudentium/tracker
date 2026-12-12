@@ -52,6 +52,7 @@ const render = (
     initialRevealed?: boolean
     onRelabel?: (txid: string, label: TxLabel) => void
     onClearLabel?: (txid: string) => void
+    initialLightningPanel?: 'recarga' | 'ajuste' | null
   } = {},
 ) =>
   renderToStaticMarkup(
@@ -67,6 +68,9 @@ const render = (
       assets={extra.assets}
       onRelabel={extra.onRelabel}
       onClearLabel={extra.onClearLabel}
+      onTopUp={() => undefined}
+      onAdjustBalance={() => undefined}
+      initialLightningPanel={extra.initialLightningPanel}
       initialOpenPanel={extra.initialOpenPanel}
       initialPending={extra.initialPending}
       initialRevealed={extra.initialRevealed}
@@ -437,6 +441,80 @@ describe('AssetDetail', () => {
     expect(render(val)).toContain('BTC on-chain · atualizado')
     const manual = render({ ...val, asset: { id: 'm', kind: 'lightning', label: 'Lightning', quantity: 0.001 } })
     expect(manual).toContain('>Manual<')
+  })
+
+  it('Lightning: lista de recargas, botões e a frase do gasto', () => {
+    const ln: AssetValuation = {
+      ...val,
+      asset: {
+        id: 'ln',
+        kind: 'lightning',
+        label: 'Lightning',
+        quantity: 0.002,
+        topUps: [
+          { sats: 10_000 },
+          { date: '2026-12-12', sats: 50_000, reason: 'da BlueWallet' },
+        ],
+      },
+    }
+    const html = render(ln)
+    expect(html).toContain('Saldo para gastar, ajustado à mão.')
+    expect(html).toContain('Recarregar')
+    expect(html).toContain('Ajustar saldo')
+    expect(html).toContain('12/12/2026')
+    expect(html).toContain('da BlueWallet')
+    expect(html).toContain('+50.000 sats')
+    expect(html).toContain('sem data')
+    expect(html).toContain('+10.000 sats')
+    expect(html).toContain('Gasto do dia a dia não aparece aqui. Só a recarga.')
+    // Mais recente primeiro, sem data por último.
+    expect(html.indexOf('+50.000 sats')).toBeLessThan(html.indexOf('+10.000 sats'))
+  })
+
+  it('Lightning sem recarga: lista vazia dita e saldo inicial sem data', () => {
+    const ln: AssetValuation = {
+      ...val,
+      asset: { id: 'ln', kind: 'lightning', label: 'Lightning', quantity: 0.0015 },
+    }
+    const html = render(ln)
+    expect(html).toContain('Saldo inicial, sem data.')
+    expect(html).toContain('Nada registrado ainda. Recarregue para começar.')
+  })
+
+  it('Lightning oculto: recargas, valores e botões somem do DOM', () => {
+    const ln: AssetValuation = {
+      ...val,
+      asset: {
+        id: 'ln',
+        kind: 'lightning',
+        label: 'Lightning',
+        quantity: 0.002,
+        topUps: [{ date: '2026-12-12', sats: 50_000, reason: 'da BlueWallet' }],
+      },
+    }
+    const html = render(ln, true)
+    expect(html).not.toContain('Recarregar')
+    expect(html).not.toContain('Ajustar saldo')
+    expect(html).not.toContain('da BlueWallet')
+    expect(html).not.toContain('50.000')
+    expect(html).not.toContain('Saldo para gastar')
+  })
+
+  it('Lightning: painéis de recarga e de ajuste dizem o que fazem', () => {
+    const ln: AssetValuation = {
+      ...val,
+      asset: { id: 'ln', kind: 'lightning', label: 'Lightning', quantity: 0.002 },
+    }
+    const recarga = render(ln, false, { initialLightningPanel: 'recarga' })
+    expect(recarga).toContain('Quantos sats?')
+    expect(recarga).toContain('Dia da recarga')
+    expect(recarga).toContain('Não marca gráfico nenhum.')
+    expect(recarga).toContain('De onde veio? (opcional)')
+    expect(recarga).toContain('Salvar recarga')
+    const ajuste = render(ln, false, { initialLightningPanel: 'ajuste' })
+    expect(ajuste).toContain('Saldo novo (sats)')
+    expect(ajuste).toContain('Sem data e sem registro: só o número muda.')
+    expect(ajuste).toContain('Salvar ajuste')
   })
 
   it('máscara e ordem: sem confirmação primeiro, depois recente', () => {

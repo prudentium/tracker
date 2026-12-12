@@ -146,6 +146,22 @@ export interface LiquidLink {
 /** Rótulo manual de uma entrada on-chain: compra, própria carteira ou recebimento. */
 export type TxLabel = 'buy' | 'own' | 'received'
 
+/**
+ * Uma recarga de Lightning registrada à mão: sats que entraram para
+ * gastar, o dia (quando conhecido) e um motivo curto opcional. É só um
+ * registro com data — não marca gráfico nenhum, não entra no Acúmulo,
+ * nas metas nem no médio aprox. Gasto do dia a dia nunca se anota: o
+ * saldo cai pelo ajuste sem data, sem registro.
+ */
+export interface LightningTopUp {
+  /** YYYY-MM-DD da recarga; ausente quando a data não é conhecida. */
+  date?: string
+  /** Sats que entraram. */
+  sats: number
+  /** De onde veio, curto e opcional (ex.: "da BlueWallet"). */
+  reason?: string
+}
+
 export interface Asset {
   id: string
   kind: AssetKind
@@ -180,6 +196,8 @@ export interface Asset {
   txLabels?: { txid: string; label: TxLabel }[]
   /** Compras de L-BTC registradas à mão, em ordem. Só L-BTC usa. */
   purchases?: LbtcPurchase[]
+  /** Recargas registradas à mão, em ordem. Só Lightning usa. */
+  topUps?: LightningTopUp[]
   /** Entradas on-chain marcadas como vindas do Liquid. Só on-chain usa. */
   liquidLinks?: LiquidLink[]
 }

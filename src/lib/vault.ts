@@ -3,8 +3,9 @@
  */
 import { MIN_PASSWORD_LENGTH, PBKDF2_ITERATIONS, createSession, decryptJson, encryptJson, isEncryptedBlob, type CryptoSession, type EncryptedBlob } from './crypto'
 import { MAX_LIQUID_LINKS, MAX_PURCHASES } from './liquid'
+import { MAX_TOPUP_REASON, MAX_TOPUPS } from './lightning'
 import { isCommonPassword } from './passwords'
-import { emptyVault, type Asset, type BtcHistoryCache, type BtcScanCache, type LbtcPurchase, type LiquidLink, type PriceHistory, type Prices, type Snapshot, type TxLabel, type VaultData } from './types'
+import { emptyVault, type Asset, type BtcHistoryCache, type BtcScanCache, type LbtcPurchase, type LightningTopUp, type LiquidLink, type PriceHistory, type Prices, type Snapshot, type TxLabel, type VaultData } from './types'
 
 const STORAGE_KEY = 'carteira.vault.v1'
 
@@ -339,6 +340,26 @@ function validLiquidLinks(x: unknown): Asset['liquidLinks'] {
   return out.length ? out : undefined
 }
 
+/**
+ * Recargas de Lightning são registro do usuário: entrada torta é
+ * descartada uma a uma, nunca tranca o cofre nem apaga as boas. A data
+ * é opcional — recarga sem data conhecida fica sem data, e data torta
+ * derruba só o registro. Motivo é texto curto: longo demais é aparado,
+ * tipo errado derruba o registro.
+ */
+function validTopUps(x: unknown): Asset['topUps'] {
+  if (!Array.isArray(x)) return undefined
+  const out: LightningTopUp[] = []
+  for (const t of x.slice(0, MAX_TOPUPS)) {
+    if (!isRecord(t) || (t.date !== undefined && !isDay(t.date))) continue
+    if (!Number.isInteger(t.sats) || !num(t.sats, 2.1e15) || t.sats <= 0) continue
+    if (t.reason !== undefined && typeof t.reason !== 'string') continue
+    const reason = typeof t.reason === 'string' ? t.reason.trim().slice(0, MAX_TOPUP_REASON) : ''
+    out.push({ ...(isDay(t.date) ? { date: t.date as string } : {}), sats: t.sats, ...(reason ? { reason } : {}) })
+  }
+  return out.length ? out : undefined
+}
+
 function validAsset(x: unknown): Asset {
   if (!isRecord(x)) return invalid()
   if (!str(x.id, 200) || !x.id || !KINDS.includes(x.kind as string) || !str(x.label, 500)) return invalid()
@@ -366,6 +387,8 @@ function validAsset(x: unknown): Asset {
     txLabels: x.kind === 'btc-onchain' ? validTxLabels(x.txLabels) : undefined,
     // Aditivo: cofre antigo não tem; só L-BTC registra compra.
     purchases: x.kind === 'lbtc' ? validPurchases(x.purchases) : undefined,
+    // Aditivo: cofre antigo não tem; só Lightning registra recarga.
+    topUps: x.kind === 'lightning' ? validTopUps(x.topUps) : undefined,
     // Aditivo: cofre antigo não tem; só on-chain marca vinda do Liquid.
     liquidLinks: x.kind === 'btc-onchain' ? validLiquidLinks(x.liquidLinks) : undefined,
   }

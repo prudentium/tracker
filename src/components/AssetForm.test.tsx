@@ -55,6 +55,14 @@ describe('AssetForm', () => {
     expect(html).not.toContain('Dia da compra')
   })
 
+  it('Lightning em edição: mudar a quantidade é ajuste sem registro, dito na tela', () => {
+    const html = form(asset({ kind: 'lightning', quantity: 0.002, topUps: [{ date: '2026-12-12', sats: 50_000 }] }))
+    expect(html).toContain('Mudar a quantidade aqui só ajusta o saldo, sem data e sem registro.')
+    expect(html).toContain('Recarga com data é no detalhe do ativo.')
+    // A lista de recargas não vive no formulário.
+    expect(html).not.toContain('50.000')
+  })
+
   it('caixa manual tem a fileira, na unidade dela, sem custo nem data', () => {
     const html = form(asset({ kind: 'depix', quantity: 510 }))
     expect(html).toContain('grid-cols-[1.15fr_1fr]')

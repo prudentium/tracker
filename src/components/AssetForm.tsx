@@ -254,6 +254,8 @@ export default function AssetForm({ initial, assets, hidden = false, onSave, onD
               ? [...(initial?.purchases ?? []), purchase].slice(-MAX_PURCHASES)
               : initial?.purchases
             : undefined,
+        // Recargas registradas: só Lightning; editar o ativo não as apaga.
+        topUps: kind === 'lightning' ? initial?.topUps : undefined,
       },
       { ...(depixSpent ? { depixSpent } : {}), ...(notice ? { notice } : {}) },
     )
@@ -349,6 +351,16 @@ export default function AssetForm({ initial, assets, hidden = false, onSave, onD
         )}
         {decreased && <span className="-mt-2 text-xs text-muted">Diminuir só muda a quantidade.</span>}
         {!info.auto && <span className="text-xs text-muted">{info.hint}</span>}
+        {kind === 'lightning' && !initial && (
+          <span className="-mt-2 text-xs text-muted">
+            Saldo que já tinha: entra sem data e sem registro. Recargas futuras se registram no detalhe do ativo.
+          </span>
+        )}
+        {kind === 'lightning' && initial && (
+          <span className="-mt-2 text-xs text-muted">
+            Mudar a quantidade aqui só ajusta o saldo, sem data e sem registro. Recarga com data é no detalhe do ativo.
+          </span>
+        )}
 
         {info.auto ? (
           <label className="flex flex-col gap-1.5">

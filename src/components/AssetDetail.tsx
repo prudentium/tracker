@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronLeft, Copy, Eye, EyeOff, Pencil } from 'lucide-react'
 import { fmtDay, fmtQty, fmtQty2, fmtSats, fmtUsd, hideValue, parseNumber, relativeTime } from '../lib/format'
 import { looksLikeLiquidTransfer, type LinkedTransfer, type PurchasePatch } from '../lib/liquid'
+import { formatTopUpNotice } from '../lib/lightning'
 import { isInflow } from '../lib/pl'
 import { buildTxLabelIndex, detectOwnTransfers, resolveOwnTxids, resolveTxClass, txClassChangesChart, type TxClass } from '../lib/timeline'
 import { KIND_INFO, type AssetValuation } from '../lib/portfolio'
 import type { Asset, BtcTxEvent, TxLabel } from '../lib/types'
 import AssetIcon from './AssetIcon'
+import { DayField } from './AssetForm'
 import HiddenValue from './HiddenValue'
 import PurchaseEditor from './PurchaseEditor'
 
@@ -36,6 +38,12 @@ interface Props {
   onRelabel?: (txid: string, label: TxLabel) => void
   /** Apaga o rótulo manual: a entrada volta ao automático. */
   onClearLabel?: (txid: string) => void
+  /** Registra uma recarga de Lightning e soma ao saldo; devolve o erro, se recusar. */
+  onTopUp?: (sats: number, date?: string, reason?: string) => string | undefined
+  /** Ajusta o saldo de Lightning sem data e sem registro; devolve o erro, se recusar. */
+  onAdjustBalance?: (sats: number) => string | undefined
+  /** Painel de Lightning aberto ao nascer; só os testes abrem sem tocar. */
+  initialLightningPanel?: 'recarga' | 'ajuste' | null
   /** Painel aberto ao nascer; só os testes abrem sem tocar. */
   initialOpenPanel?: string | null
   /** Confirmação pendente ao nascer; só os testes a mostram sem tocar. */
@@ -97,7 +105,7 @@ function MoveDot({ cls, pending }: { cls: TxClass; pending: boolean }) {
  * busca rede: saldo e movimentos vêm do que a atualização já guardou
  * no cofre. No modo oculto some a história inteira, não só os algarismos.
  */
-export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink, depixBalance, onEditPurchase, onDeletePurchase, purchaseLinks, assets, onRelabel, onClearLabel, initialOpenPanel = null, initialPending = null, initialRevealed = false }: Props) {
+export default function AssetDetail({ val, hasPrices, hidden, leaving = false, onBack, onEdit, lbtc, onLink, onUnlink, depixBalance, onEditPurchase, onDeletePurchase, purchaseLinks, assets, onRelabel, onClearLabel, onTopUp, onAdjustBalance, initialLightningPanel = null, initialOpenPanel = null, initialPending = null, initialRevealed = false }: Props) {
   const { asset } = val
   const info = KIND_INFO[asset.kind]
   const [revealed, setRevealed] = useState(initialRevealed)
@@ -134,6 +142,15 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
   // Compra do recibo aberta no editor; o índice é a identidade dela no
   // cofre e não muda com a ordem da lista.
   const [editingPurchase, setEditingPurchase] = useState<number | null>(null)
+  // Lightning: um painel por vez (recarga ou ajuste), com a confirmação
+  // transitória do último gesto. Gasto não tem painel: não se anota.
+  const [lnPanel, setLnPanel] = useState<'recarga' | 'ajuste' | null>(initialLightningPanel)
+  const [lnSats, setLnSats] = useState('')
+  const [lnDate, setLnDate] = useState('')
+  const [lnReason, setLnReason] = useState('')
+  const [lnAdjust, setLnAdjust] = useState('')
+  const [lnError, setLnError] = useState('')
+  const [lnNotice, setLnNotice] = useState('')
   const h = (s: string) => hideValue(hidden, s)
   const events = asset.txHistory?.events ?? []
   const shown = recentEvents(events)
@@ -146,6 +163,43 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
   const linksOf = (index: number) => purchaseLinks?.find((x) => x.index === index)?.links ?? []
   const linkOf = (txid: string) => (asset.liquidLinks ?? []).find((l) => l.txid === txid)
   const lbtcSats = lbtc ? Math.round(lbtc.quantity * 1e8) : 0
+  // Recargas: mais recentes primeiro, sem data por último, como o recibo.
+  const topUps = asset.kind === 'lightning' ? asset.topUps ?? [] : []
+  const sortedTopUps = topUps
+    .map((topUp, index) => ({ topUp, index }))
+    .sort((a, b) => (b.topUp.date ?? '').localeCompare(a.topUp.date ?? '') || b.index - a.index)
+
+  function openLnPanel(panel: 'recarga' | 'ajuste') {
+    setLnPanel(lnPanel === panel ? null : panel)
+    setLnError('')
+    setLnNotice('')
+    if (panel === 'ajuste') setLnAdjust(String(Math.round(asset.quantity * 1e8)))
+  }
+
+  function saveTopUp() {
+    if (!onTopUp) return
+    const sats = parseNumber(lnSats)
+    if (!Number.isInteger(sats) || sats <= 0) return setLnError('Sats da recarga inválidos')
+    const err = onTopUp(sats, lnDate || undefined, lnReason.trim() || undefined)
+    if (err) return setLnError(err)
+    setLnNotice(formatTopUpNotice(sats, lnDate || undefined))
+    setLnSats('')
+    setLnDate('')
+    setLnReason('')
+    setLnError('')
+    setLnPanel(null)
+  }
+
+  function saveAdjust() {
+    if (!onAdjustBalance) return
+    const sats = parseNumber(lnAdjust)
+    if (!Number.isInteger(sats) || sats < 0) return setLnError('Saldo inválido')
+    const err = onAdjustBalance(sats)
+    if (err) return setLnError(err)
+    setLnNotice('Saldo ajustado à mão, sem data')
+    setLnError('')
+    setLnPanel(null)
+  }
 
   function togglePanel(e: BtcTxEvent) {
     setOpenPanel(openPanel === e.txid ? null : e.txid)
@@ -318,6 +372,141 @@ export default function AssetDetail({ val, hasPrices, hidden, leaving = false, o
           ))}
         </ul>
         <p className="px-1 text-xs text-muted">Toque numa compra para editar ou apagar.</p>
+      </section>
+      )}
+
+      {!hidden && asset.kind === 'lightning' && (
+      <section aria-label="Recargas" className="flex flex-col gap-2">
+        <div className="flex flex-col gap-3 rounded-2xl bg-surface p-4">
+          <p className="text-sm text-muted">
+            Saldo para gastar, ajustado à mão.
+            {topUps.length === 0 && asset.quantity > 0 && ' Saldo inicial, sem data.'}
+          </p>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => openLnPanel('recarga')}
+              aria-expanded={lnPanel === 'recarga'}
+              className="h-11 flex-1 rounded-xl bg-primary text-sm font-medium text-primary-foreground"
+            >
+              Recarregar
+            </button>
+            <button
+              type="button"
+              onClick={() => openLnPanel('ajuste')}
+              aria-expanded={lnPanel === 'ajuste'}
+              className="h-11 flex-1 rounded-xl border border-border text-sm font-medium"
+            >
+              Ajustar saldo
+            </button>
+          </div>
+          {lnPanel === 'recarga' && (
+            <div className="flex flex-col gap-3 rounded-xl bg-surface-2 p-3">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-sm text-muted">Quantos sats?</span>
+                <input
+                  autoComplete="off"
+                  inputMode="numeric"
+                  value={lnSats}
+                  onChange={(e) => setLnSats(e.target.value)}
+                  placeholder="0"
+                  className="field w-full bg-background"
+                />
+                {Number.isInteger(parseNumber(lnSats)) && parseNumber(lnSats) > 0 && (
+                  <span className="text-xs text-muted">≈ {fmtQty(parseNumber(lnSats) / 1e8, 8)} BTC</span>
+                )}
+              </label>
+              <DayField
+                label="Dia da recarga"
+                value={lnDate}
+                hint="Sem data: o registro fica sem dia. Não marca gráfico nenhum."
+                hintChosen="O registro fica com este dia. Não marca gráfico nenhum."
+                onChange={setLnDate}
+              />
+              <label className="flex flex-col gap-1.5">
+                <span className="text-sm text-muted">De onde veio? (opcional)</span>
+                <input
+                  autoComplete="off"
+                  value={lnReason}
+                  onChange={(e) => setLnReason(e.target.value)}
+                  maxLength={40}
+                  placeholder="Ex.: da BlueWallet"
+                  className="field w-full bg-background"
+                />
+              </label>
+              {lnError && (
+                <p role="alert" className="text-sm text-loss">
+                  {lnError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={saveTopUp}
+                className="h-11 rounded-xl bg-primary text-sm font-medium text-primary-foreground"
+              >
+                Salvar recarga
+              </button>
+            </div>
+          )}
+          {lnPanel === 'ajuste' && (
+            <div className="flex flex-col gap-3 rounded-xl bg-surface-2 p-3">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-sm text-muted">Saldo novo (sats)</span>
+                <input
+                  autoComplete="off"
+                  inputMode="numeric"
+                  value={lnAdjust}
+                  onChange={(e) => setLnAdjust(e.target.value)}
+                  placeholder="0"
+                  className="field w-full bg-background"
+                />
+                <span className="text-xs leading-relaxed text-muted">
+                  Sem data e sem registro: só o número muda.
+                </span>
+              </label>
+              {lnError && (
+                <p role="alert" className="text-sm text-loss">
+                  {lnError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={saveAdjust}
+                className="h-11 rounded-xl bg-primary text-sm font-medium text-primary-foreground"
+              >
+                Salvar ajuste
+              </button>
+            </div>
+          )}
+          {lnNotice && (
+            <p role="status" className="text-sm">
+              {lnNotice}
+            </p>
+          )}
+        </div>
+        {sortedTopUps.length === 0 ? (
+          <p className="rounded-2xl bg-surface p-4 text-sm text-muted">
+            Nada registrado ainda. Recarregue para começar.
+          </p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl bg-surface">
+            {sortedTopUps.map(({ topUp, index }) => (
+              <li key={index} className="flex min-h-14 items-center justify-between gap-3 px-4 py-2.5">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <MoveDot cls="receive" pending={false} />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-[15px] font-medium">
+                      {topUp.date ? fmtDay(topUp.date) : 'sem data'}
+                    </span>
+                    {topUp.reason && <span className="text-xs text-muted">{topUp.reason}</span>}
+                  </span>
+                </span>
+                <span className="tabular shrink-0 text-[15px] whitespace-nowrap">+{fmtSats(topUp.sats)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="px-1 text-xs text-muted">Gasto do dia a dia não aparece aqui. Só a recarga.</p>
       </section>
       )}
 
